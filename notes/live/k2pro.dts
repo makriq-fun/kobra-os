@@ -1,0 +1,2776 @@
+/dts-v1/;
+
+/ {
+	compatible = "allwinner,r528", "arm,sun8iw20p1";
+	model = "sun8iw20";
+	interrupt-parent = <0x01>;
+	#address-cells = <0x02>;
+	#size-cells = <0x02>;
+
+	power-management@ff000000 {
+		compatible = "allwinner,r528-pmu", "syscon", "simple-mfd";
+		reg = <0x00 0x7001000 0x00 0x400>;
+
+		power-controller {
+			compatible = "allwinner,r528-power-controller";
+			clocks = <0x09 0x04>;
+			resets = <0x09 0x02>;
+			clock-names = "ppu";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			phandle = <0x2e>;
+			reset-names = "ppu_rst";
+			#power-domain-cells = <0x01>;
+
+			pd_ve@1 {
+				reg = <0x01>;
+			};
+		};
+	};
+
+	ext32k_clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		clock-output-names = "ext-32k";
+		clock-frequency = <0x8000>;
+	};
+
+	reserved-memory {
+		ranges;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+
+		dsp_share_space {
+			reg = <0x00 0x42100000 0x00 0x10000>;
+		};
+
+		dsp0@42000000 {
+			no-map;
+			phandle = <0x5e>;
+			reg = <0x00 0x42000000 0x00 0x100000>;
+		};
+	};
+
+	rc16m_clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		clock-accuracy = <0x11e1a300>;
+		clock-output-names = "rc-16m";
+		clock-frequency = <0xf42400>;
+	};
+
+	cpu-opp-table {
+		compatible = "allwinner,sun50i-operating-points";
+		nvmem-cells = <0x07 0x08>;
+		phandle = <0x05>;
+		opp-shared;
+		nvmem-cell-names = "speed", "bin";
+
+		opp@480000000 {
+			opp-microvolt-a2 = <0xdbba0>;
+			opp-hz = <0x00 0x1c9c3800>;
+			opp-microvolt-b0 = <0xe7ef0>;
+			opp-microvolt-a0 = <0xdbba0>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xdbba0>;
+			opp-supported-hw = <0x03>;
+		};
+
+		opp@912000000 {
+			opp-microvolt-a2 = <0xdbba0>;
+			opp-hz = <0x00 0x365c0400>;
+			opp-microvolt-b0 = <0xe7ef0>;
+			opp-microvolt-a0 = <0xe7ef0>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xdbba0>;
+			opp-supported-hw = <0x03>;
+		};
+
+		opp@1200000000 {
+			opp-microvolt-a2 = <0xf4240>;
+			opp-hz = <0x00 0x47868c00>;
+			opp-microvolt-a0 = <0x10c8e0>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xf4240>;
+			opp-supported-hw = <0x01>;
+		};
+
+		opp@1104000000 {
+			opp-microvolt-a2 = <0xe7ef0>;
+			opp-hz = <0x00 0x41cdb400>;
+			opp-microvolt-b0 = <0xe7ef0>;
+			opp-microvolt-a0 = <0x100590>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xe7ef0>;
+			opp-supported-hw = <0x03>;
+		};
+
+		opp@1008000000 {
+			opp-microvolt-a2 = <0xdbba0>;
+			opp-hz = <0x00 0x3c14dc00>;
+			opp-microvolt-b0 = <0xe7ef0>;
+			opp-microvolt-a0 = <0xf4240>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xdbba0>;
+			opp-supported-hw = <0x03>;
+		};
+
+		opp@720000000 {
+			opp-microvolt-a2 = <0xdbba0>;
+			opp-hz = <0x00 0x2aea5400>;
+			opp-microvolt-b0 = <0xe7ef0>;
+			opp-microvolt-a0 = <0xdbba0>;
+			clock-latency-ns = <0x3b9b0>;
+			opp-microvolt-a1 = <0xdbba0>;
+			opp-supported-hw = <0x03>;
+		};
+	};
+
+	dsp0_gpio_int {
+		compatible = "allwinner,sun8iw20p1-dsp-gpio-int";
+		status = "okay";
+		pin-group = "PB", "PC", "PD", "PE", "PF", "PG";
+	};
+
+	iommu@2010000 {
+		compatible = "allwinner,sunxi-iommu";
+		clocks = <0x02 0x30>;
+		#iommu-cells = <0x02>;
+		clock-names = "iommu";
+		status = "okay";
+		interrupts = <0x00 0x40 0x04>;
+		phandle = <0x2f>;
+		reg = <0x00 0x2010000 0x00 0x1000>;
+		interrupt-names = "iommu-irq";
+	};
+
+	interrupt-controller@3020000 {
+		compatible = "arm,cortex-a15-gic", "arm,cortex-a9-gic";
+		device_type = "gic";
+		#interrupt-cells = <0x03>;
+		#address-cells = <0x00>;
+		interrupts = <0x01 0x09 0xf04>;
+		phandle = <0x01>;
+		reg = <0x00 0x3021000 0x00 0x1000 0x00 0x3022000 0x00 0x2000 0x00 0x3024000 0x00 0x2000 0x00 0x3026000 0x00 0x2000>;
+		interrupt-controller;
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x00 0x40000000 0x00 0x8000000>;
+	};
+
+	usb1-vbus {
+		regulator-enable-ramp-delay = <0x3e8>;
+		compatible = "regulator-fixed";
+		enable-active-high;
+		phandle = <0x5f>;
+		regulator-min-microvolt = <0x4c4b40>;
+		regulator-max-microvolt = <0x4c4b40>;
+		regulator-name = "usb1-vbus";
+	};
+
+	share_space@0x42100000 {
+		deice_tpye = "share_space0";
+		compatible = "allwinner,sun8iw20p1-dsp-share-space";
+		status = "okay";
+		#address-cells = <0x01>;
+		#size-cells = <0x01>;
+		reg = <0x42100000 0x1000 0x42101000 0x1000 0x42102000 0xe000 0x00 0x00>;
+	};
+
+	dcxo24M_clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		phandle = <0x0d>;
+		clock-output-names = "dcxo24M";
+		clock-frequency = <0x16e3600>;
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	firmware {
+
+		optee {
+			compatible = "linaro,optee-tz";
+			method = "smc";
+		};
+	};
+
+	pio-33 {
+		compatible = "regulator-fixed";
+		phandle = <0x10>;
+		regulator-min-microvolt = <0x325aa0>;
+		regulator-max-microvolt = <0x325aa0>;
+		regulator-name = "pio-33";
+	};
+
+	aliases {
+		pwm = "/soc@3000000/pwm@2000c00";
+		tv0 = "/soc@3000000/tv0@5600000";
+		twi3 = "/soc@3000000/twi@2502c00";
+		pwm7 = "/soc@3000000/pwm7@2000c17";
+		twi1 = "/soc@3000000/twi@2502400";
+		dsp0_gpio_int = "/dsp0_gpio_int";
+		spi0 = "/soc@3000000/spi@4025000";
+		pwm5 = "/soc@3000000/pwm5@2000c15";
+		serial5 = "/soc@3000000/uart@2501400";
+		pwm3 = "/soc@3000000/pwm3@2000c13";
+		serial3 = "/soc@3000000/uart@2500c00";
+		pwm1 = "/soc@3000000/pwm1@2000c11";
+		serial1 = "/soc@3000000/uart@2500400";
+		twi2 = "/soc@3000000/twi@2502800";
+		spi1 = "/soc@3000000/spi@4026000";
+		pwm6 = "/soc@3000000/pwm6@2000c16";
+		mmc2 = "/soc@3000000/sdmmc@4022000";
+		ir0 = "/soc@3000000/s_cir@7040000";
+		twi0 = "/soc@3000000/twi@2502000";
+		pwm4 = "/soc@3000000/pwm4@2000c14";
+		mmc0 = "/soc@3000000/sdmmc@4020000";
+		serial4 = "/soc@3000000/uart@2501000";
+		share_space0 = "/share_space@0x42100000";
+		pwm2 = "/soc@3000000/pwm2@2000c12";
+		dsp0 = "/dsp0";
+		serial2 = "/soc@3000000/uart@2500800";
+		pwm0 = "/soc@3000000/pwm0@2000c10";
+		serial0 = "/soc@3000000/uart@2500000";
+	};
+
+	chosen {
+		bootargs = "rootdelay=1 earlyprintk=sunxi-uart,0x02500000 clk_ignore_unused initcall_debug=0 console=ttyS0,115200 loglevel=0 root=/dev/mmcblk0p5 init=/sbin/init partitions=boot-resource@mmcblk0p1:env@mmcblk0p2:env-redund@mmcblk0p3:bootA@mmcblk0p4:rootfsA@mmcblk0p5:dsp0A@mmcblk0p6:bootB@mmcblk0p7:rootfsB@mmcblk0p8:dsp0B@mmcblk0p9:rootfs_data@mmcblk0p10:user@mmcblk0p11:private@mmcblk0p12:UDISK@mmcblk0p13 cma=8M snum= mac_addr= wifi_mac= bt_mac= specialstr= gpt=1 androidboot.hardware=sun8iw20p1 boot_type=7 androidboot.boot_type=7 gpt=1 uboot_message=2018.05(11/28/2023-07:07:29) mbr_offset=1032192 disp_reserve=522240,0x43eea000 androidboot.dramsize=128 ";
+		linux,initrd-start = <0x00 0x00>;
+		linux,initrd-end = <0x00 0x00>;
+	};
+
+	vdd-cpu {
+		compatible = "sunxi-pwm-regulator";
+		regulator-settling-time-us = <0xfa0>;
+		regulator-boot-on;
+		status = "okay";
+		phandle = <0x06>;
+		regulator-min-microvolt = "", "\f5";
+		regulator-max-microvolt = <0x118c30>;
+		regulator-always-on;
+		pwms = <0x7a 0x03 0x1388 0x01>;
+		regulator-name = "vdd_cpu";
+	};
+
+	thermal-zones {
+
+		cpu_thermal_zone {
+			thermal-sensors = <0x0a 0x00>;
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0x1f4>;
+			sustainable-power = <0x24d>;
+
+			trips {
+
+				trip-point@1 {
+					hysteresis = <0x00>;
+					temperature = <0x15f90>;
+					type = "passive";
+					phandle = <0x0b>;
+				};
+
+				cpu_crit@0 {
+					hysteresis = <0x00>;
+					temperature = <0x1adb0>;
+					type = "critical";
+				};
+
+				trip-point@0 {
+					hysteresis = <0x00>;
+					temperature = <0x11170>;
+					type = "passive";
+				};
+			};
+
+			cooling-maps {
+
+				map0 {
+					trip = <0x0b>;
+					contribution = <0x400>;
+					cooling-device = <0x0c 0xffffffff 0xffffffff>;
+				};
+			};
+		};
+	};
+
+	dump_reg@20000 {
+		compatible = "allwinner,sunxi-dump-reg";
+		reg = <0x00 0x20000 0x00 0x04>;
+	};
+
+	pio-18 {
+		compatible = "regulator-fixed";
+		phandle = <0x0f>;
+		regulator-min-microvolt = <0x1b7740>;
+		regulator-max-microvolt = <0x1b7740>;
+		regulator-name = "pio-18";
+	};
+
+	pmu {
+		compatible = "arm,cortex-a7-pmu";
+		interrupts = <0x00 0xac 0x04 0x00 0xad 0x04>;
+	};
+
+	dsp0 {
+		compatible = "allwinner,sun8iw20p1-dsp";
+		status = "okay";
+	};
+
+	cpus {
+		enable-method = "allwinner,sun8iw20p1";
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+
+		idle-states {
+			entry-method = "arm,psci";
+
+			cluster-sleep {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x1010000>;
+				phandle = <0x04>;
+				exit-latency-us = <0x4a>;
+				entry-latency-us = <0x2f>;
+				local-timer-stop;
+				min-residency-us = <0x1388>;
+			};
+
+			cpu-sleep {
+				compatible = "arm,idle-state";
+				arm,psci-suspend-param = <0x10000>;
+				phandle = <0x03>;
+				exit-latency-us = <0x3b>;
+				entry-latency-us = <0x2e>;
+				local-timer-stop;
+				min-residency-us = <0xdf2>;
+			};
+		};
+
+		cpu@1 {
+			compatible = "arm,cortex-a7", "arm,armv7";
+			clocks = <0x02 0x16>;
+			cpu-idle-states = <0x03 0x04>;
+			device_type = "cpu";
+			enable-method = "psci";
+			operating-points-v2 = <0x05>;
+			reg = <0x01>;
+			#cooling-cells = <0x02>;
+		};
+
+		cpu@0 {
+			compatible = "arm,cortex-a7", "arm,armv7";
+			clocks = <0x02 0x16>;
+			cpu-idle-states = <0x03 0x04>;
+			device_type = "cpu";
+			enable-method = "psci";
+			cpu-supply = <0x06>;
+			phandle = <0x0c>;
+			operating-points-v2 = <0x05>;
+			dynamic-power-coefficient = <0x9c>;
+			reg = <0x00>;
+			#cooling-cells = <0x02>;
+		};
+	};
+
+	soc@3000000 {
+		compatible = "simple-bus";
+		device_type = "soc";
+		ranges;
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+
+		ehci0-controller@0x04101000 {
+			compatible = "allwinner,sunxi-ehci0";
+			clocks = <0x02 0x68>;
+			resets = <0x02 0x2e 0x02 0x2a>;
+			clock-names = "bus_hci";
+			hci_ctrl_no = <0x00>;
+			status = "okay";
+			interrupts = <0x00 0x1e 0x04>;
+			reg = <0x00 0x4101000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x4100000 0x00 0x1000>;
+			reset-names = "hci", "phy";
+			drvvbus-supply = <0x5f>;
+		};
+
+		spdif@2036000 {
+			compatible = "allwinner,sunxi-spdif";
+			clocks = <0x02 0x11 0x02 0x5c 0x02 0x5e 0x02 0x12 0x02 0x14 0x02 0x04 0x02 0x5d>;
+			capture_cma = <0x80>;
+			resets = <0x02 0x27>;
+			#sound-dai-cells = <0x00>;
+			pinctrl-1 = <0x76>;
+			device_type = "spdif";
+			clock-names = "pll_audio0", "spdif", "spdif_bus", "pll_audio1", "pll_audio1_div5", "pll_periph", "spdif_rx";
+			rx_sync_en = <0x00>;
+			clk_parent = <0x01>;
+			status = "disabled";
+			interrupts = <0x00 0x17 0x04>;
+			dma-names = "tx", "rx";
+			phandle = <0x77>;
+			reg = <0x00 0x2036000 0x00 0x58>;
+			pinctrl-0 = <0x75>;
+			dmas = <0x27 0x02 0x27 0x02>;
+			pinctrl-names = "default", "sleep";
+			playback_cma = <0x80>;
+		};
+
+		gpadc@2009000 {
+			channel0_compare_higdata = <0x124f80>;
+			compatible = "allwinner,sunxi-gpadc";
+			clocks = <0x02 0x53>;
+			resets = <0x02 0x22>;
+			clock-names = "bus";
+			channel1_compare_lowdata = <0x704e0>;
+			status = "disabled";
+			channel_chd_select = <0x03>;
+			interrupts = <0x00 0x39 0x04>;
+			channel_num = <0x02>;
+			channel0_compare_lowdata = <0x19f0a0>;
+			channel1_compare_higdata = <0x124f80>;
+			channel_cld_select = <0x03>;
+			channel_data_select = <0x03>;
+			reg = <0x00 0x2009000 0x00 0x400>;
+			channel_compare_select = <0x03>;
+			channel_select = <0x03>;
+		};
+
+		ehci1-controller@0x04200000 {
+			compatible = "allwinner,sunxi-ehci1";
+			clocks = <0x02 0x69>;
+			resets = <0x02 0x2f 0x02 0x2b>;
+			clock-names = "bus_hci";
+			hci_ctrl_no = <0x01>;
+			status = "okay";
+			interrupts = <0x00 0x21 0x04>;
+			reg = <0x00 0x4200000 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x4100000 0x00 0x1000>;
+			reset-names = "hci", "phy";
+			drvvbus-supply = <0x5f>;
+		};
+
+		pwm2@2000c12 {
+			compatible = "allwinner,sunxi-pwm2";
+			pinctrl-1 = <0x47>;
+			status = "disabled";
+			phandle = <0x3c>;
+			reg = <0x00 0x2000c12 0x00 0x04>;
+			pinctrl-0 = <0x46>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		ccu@2001000 {
+			compatible = "allwinner,sun8iw20-ccu";
+			clocks = <0x0d 0x0e 0x03 0x0e 0x00>;
+			#reset-cells = <0x01>;
+			clock-names = "hosc", "losc", "iosc";
+			#clock-cells = <0x01>;
+			phandle = <0x02>;
+			reg = <0x00 0x2001000 0x00 0x1000>;
+		};
+
+		ledc@2008000 {
+			compatible = "allwinner,sunxi-leds";
+			clocks = <0x02 0x7d 0x02 0x7e>;
+			output_mode = "GRB";
+			t1h_ns = <0x320>;
+			resets = <0x02 0x3d>;
+			pinctrl-1 = <0x39>;
+			wait_data_time_ns = <0x927c0>;
+			led_count = <0x0c>;
+			wait_time1_ns = <0x54>;
+			clock-names = "clk_ledc", "clk_cpuapb";
+			t0l_ns = <0x320>;
+			status = "disabled";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x14 0x04>;
+			#size-cells = <0x00>;
+			dma-names = "rx", "tx";
+			wait_time0_ns = <0x54>;
+			t1l_ns = <0x140>;
+			reset_ns = <0x54>;
+			reg = <0x00 0x2008000 0x00 0x400>;
+			pinctrl-0 = <0x38>;
+			dmas = <0x27 0x2a 0x27 0x2a>;
+			reset-names = "ledc_reset";
+			t0h_ns = <0x12c>;
+			interrupt-names = "ledcirq";
+			pinctrl-names = "default", "sleep";
+		};
+
+		pwm6@2000c16 {
+			compatible = "allwinner,sunxi-pwm6";
+			pinctrl-1 = <0x4f>;
+			status = "okay";
+			phandle = <0x40>;
+			reg = <0x00 0x2000c16 0x00 0x04>;
+			pinctrl-0 = <0x4e>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		spi@4025000 {
+			spi_slave_mode = <0x00>;
+			spi_dbi_enable = <0x00>;
+			compatible = "allwinner,sun8i-spi";
+			spi0_cs_bitmap = <0x01>;
+			clocks = <0x02 0x04 0x02 0x4b 0x02 0x4d>;
+			resets = <0x02 0x1e>;
+			spi0_cs_number = <0x01>;
+			pinctrl-1 = <0x2a>;
+			device_type = "spi0";
+			clock-names = "pll", "mod", "bus";
+			status = "okay";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x0f 0x04>;
+			#size-cells = <0x00>;
+			dma-names = "tx", "rx";
+			reg = <0x00 0x4025000 0x00 0x1000>;
+			clock-frequency = <0x5f5e100>;
+			pinctrl-0 = <0x28 0x29>;
+			dmas = <0x27 0x16 0x27 0x16>;
+			pinctrl-names = "default", "sleep";
+
+			spi_board0@0 {
+				compatible = "wuke";
+				device_type = "spi-dbi";
+				status = "okay";
+				spi-rx-bus-width = <0x04>;
+				reg = <0x00>;
+				spi-tx-bus-width = <0x04>;
+				spi-max-frequency = <0x5f5e100>;
+			};
+		};
+
+		timer@2050000 {
+			compatible = "allwinner,sun4i-a10-timer";
+			clocks = <0x0d>;
+			device_type = "soc_timer";
+			interrupt-parent = <0x01>;
+			interrupts = <0x00 0x3b 0x04>;
+			reg = <0x00 0x2050000 0x00 0xa0>;
+		};
+
+		lcd0@5461000 {
+			lcd_model_name = "SLM4_3TFT480272_97_F_480x272";
+			compatible = "allwinner,sunxi-lcd0";
+			lcd_ht = <0x661>;
+			lcd_hv_srgb_seq = <0x00>;
+			lcd_cmap_en = <0x00>;
+			lcd_rb_swap = <0x00>;
+			lcd_vt = <0x128>;
+			lcd_vbp = <0x08>;
+			lcd_used = <0x01>;
+			pinctrl-1 = <0x5d>;
+			lcd_y = <0x110>;
+			lcd_gamma_en = <0x00>;
+			lcd_if = <0x00>;
+			lcd_pwm_freq = <0xc350>;
+			lcd_io_phase = <0x00>;
+			lcd_pwm_used = <0x01>;
+			lcd_driver_name = "default_lcd";
+			lcd_frm = <0x00>;
+			status = "okay";
+			lcd_height = <0x38>;
+			lcd_hbp = <0x2b>;
+			lcd_backlight = <0xff>;
+			lcd_width = <0x62>;
+			lcd_hv_if = <0x08>;
+			reg = <0x00 0x5461000 0x00 0xfff>;
+			pinctrl-0 = <0x5c>;
+			lcd_x = <0x1e0>;
+			lcd_pwm_ch = <0x06>;
+			lcd_dclk_freq = <0x1e>;
+			lcd_vspw = <0x04>;
+			lcd_hv_clk_phase = <0x00>;
+			pinctrl-names = "active", "sleep";
+			lcd_hv_sync_polarity = <0x00>;
+			lcd_hspw = <0x4b>;
+			lcd_pwm_pol = <0x00>;
+		};
+
+		codec@2030000 {
+			compatible = "allwinner,sunxi-internal-codec";
+			clocks = <0x02 0x0f 0x02 0x14 0x02 0x61 0x02 0x62 0x02 0x63>;
+			gpio-spk-pwr = <0x13 0x05 0x04 0x00>;
+			digital_vol = <0x00>;
+			resets = <0x02 0x29>;
+			pa_msleep_time = <0x78>;
+			adcdrc_cfg = <0x00>;
+			#sound-dai-cells = <0x00>;
+			dacdrc_cfg = <0x00>;
+			device_type = "codec";
+			clock-names = "pll_audio0", "pll_audio1_div5", "audio_clk_dac", "audio_clk_adc", "audio_clk_bus";
+			pa_pwr_level = <0x01>;
+			mic1gain = <0x1f>;
+			lineout_vol = <0x1a>;
+			rx_sync_en = <0x00>;
+			status = "disabled";
+			phandle = <0x60>;
+			adchpf_cfg = <0x01>;
+			mic2gain = <0x1f>;
+			dachpf_cfg = <0x00>;
+			reg = <0x00 0x2030000 0x00 0x34c>;
+			pa_level = <0x01>;
+			mic3gain = <0x1f>;
+			gpio-spk = <0x13 0x05 0x02 0x00>;
+			headphonegain = <0x03>;
+		};
+
+		ve@1c0e000 {
+			power-domains = <0x2e 0x01>;
+			compatible = "allwinner,sunxi-cedar-ve";
+			clocks = <0x02 0x26 0x02 0x25 0x02 0x33>;
+			resets = <0x02 0x05>;
+			clock-names = "bus_ve", "ve", "mbus_ve";
+			status = "okay";
+			interrupts = <0x00 0x42 0x04>;
+			reg = <0x00 0x1c0e000 0x00 0x1000 0x00 0x3000000 0x00 0x10 0x00 0x3001000 0x00 0x1000>;
+			iommus = <0x2f 0x00 0x01>;
+		};
+
+		sounddaudio2@20340a0 {
+			simple-audio-card,name = "snddaudio2";
+			compatible = "sunxi,simple-audio-card";
+			status = "disabled";
+			reg = <0x00 0x20340a0 0x00 0x04>;
+			simple-audio-card,format = "i2s";
+
+			simple-audio-card,cpu {
+				sound-dai = <0x74>;
+			};
+
+			simple-audio-card,codec {
+			};
+		};
+
+		daudio@2034000 {
+			pcm_lrck_period = <0x80>;
+			compatible = "allwinner,sunxi-daudio";
+			daudio_type = <0x00>;
+			clocks = <0x02 0x0f 0x02 0x57 0x02 0x5b 0x02 0x11 0x02 0x58>;
+			capture_cma = <0x80>;
+			mclk_div = <0x01>;
+			resets = <0x02 0x26>;
+			#sound-dai-cells = <0x00>;
+			rx_data_mode = <0x00>;
+			pinctrl-1 = <0x73>;
+			device_type = "daudio2";
+			tx_num = <0x04>;
+			sign_extend = <0x00>;
+			rx_chmap3 = <0x3020100>;
+			rx_chmap1 = <0xb0a0908>;
+			rx_sync_en = <0x00>;
+			tdm_config = <0x01>;
+			clk_parent = <0x00>;
+			slot_width_select = <0x20>;
+			status = "disabled";
+			tx_chmap0 = <0xfedcba98>;
+			interrupts = <0x00 0x1c 0x04>;
+			msb_lsb_first = <0x00>;
+			rx_num = <0x04>;
+			frametype = <0x00>;
+			dma-names = "tx", "rx";
+			tx_data_mode = <0x00>;
+			phandle = <0x74>;
+			reg = <0x00 0x2034000 0x00 0xa0>;
+			pinctrl-0 = <0x70 0x71 0x72>;
+			dmas = <0x27 0x05 0x27 0x05>;
+			rx_chmap2 = <0x7060504>;
+			pinctrl_used = <0x01>;
+			tdm_num = <0x02>;
+			asrc_function_en = <0x00>;
+			rx_chmap0 = <0xf0e0d0c>;
+			pinctrl-names = "default", "sleep";
+			tx_chmap1 = <0x76543210>;
+			playback_cma = <0x80>;
+		};
+
+		pinctrl_test@0 {
+			compatible = "allwinner,sunxi-pinctrl-test";
+			pinctrl-1 = <0x12>;
+			device_type = "pinctrl-test";
+			status = "disabled";
+			interrupt-parent = <0x13>;
+			interrupts = <0x01 0x01 0x04>;
+			reg = <0x00 0x00 0x00 0x00>;
+			pinctrl-0 = <0x11>;
+			test-gpios = <0x13 0x01 0x00 0x01>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		ce@03040000 {
+			compatible = "allwinner,sunxi-ce";
+			clocks = <0x02 0x24 0x02 0x23 0x02 0x34 0x02 0x05>;
+			resets = <0x02 0x04>;
+			clock-names = "bus_ce", "ce_clk", "mbus_ce", "pll_periph0_2x";
+			status = "okay";
+			interrupts = <0x00 0x34 0x01 0x00 0x35 0x01>;
+			device_name = "ce";
+			reg = <0x00 0x3040000 0x00 0xa0 0x00 0x3040800 0x00 0xa0>;
+			clock-frequency = <0x17d78400>;
+		};
+
+		usbc1@0 {
+			usb_wakeup_suspend = <0x00>;
+			device_type = "usbc1";
+			status = "okay";
+			usb_regulator_io = "nocare";
+		};
+
+		sounddaudio1@20330a0 {
+			simple-audio-card,name = "snddaudio1";
+			compatible = "sunxi,simple-audio-card";
+			status = "disabled";
+			reg = <0x00 0x20330a0 0x00 0x04>;
+			simple-audio-card,format = "i2s";
+
+			simple-audio-card,cpu {
+				sound-dai = <0x6f>;
+			};
+
+			simple-audio-card,codec {
+			};
+		};
+
+		ths@02009400 {
+			compatible = "allwinner,sun8iw20p1-ths";
+			clocks = <0x02 0x54>;
+			resets = <0x02 0x23>;
+			nvmem-cells = <0x78>;
+			#thermal-sensor-cells = <0x01>;
+			clock-names = "bus";
+			phandle = <0x0a>;
+			reg = <0x00 0x2009400 0x00 0x400>;
+			nvmem-cell-names = "calibration";
+		};
+
+		soundspdif@203605c {
+			simple-audio-card,name = "sndspdif";
+			compatible = "sunxi,simple-audio-card";
+			status = "disabled";
+			reg = <0x00 0x203605c 0x00 0x04>;
+
+			simple-audio-card,cpu {
+				sound-dai = <0x77>;
+			};
+
+			simple-audio-card,codec {
+			};
+		};
+
+		sounddaudio0@20320a0 {
+			simple-audio-card,name = "snddaudio0";
+			compatible = "sunxi,simple-audio-card";
+			status = "disabled";
+			reg = <0x00 0x20320a0 0x00 0x04>;
+			simple-audio-card,format = "i2s";
+
+			simple-audio-card,cpu {
+				sound-dai = <0x6a>;
+			};
+
+			simple-audio-card,codec {
+			};
+		};
+
+		dmic@2031000 {
+			compatible = "allwinner,sunxi-dmic";
+			clocks = <0x02 0x0f 0x02 0x5f 0x02 0x60>;
+			capture_cma = <0x100>;
+			resets = <0x02 0x28>;
+			#sound-dai-cells = <0x00>;
+			pinctrl-1 = <0x63>;
+			device_type = "dmic";
+			clock-names = "pll_audio", "dmic", "dmic_bus";
+			rx_chmap = <0x76543210>;
+			rx_sync_en = <0x00>;
+			data_vol = <0xb0>;
+			clk_parent = <0x01>;
+			status = "disabled";
+			interrupts = <0x00 0x18 0x04>;
+			dma-names = "rx";
+			phandle = <0x64>;
+			reg = <0x00 0x2031000 0x00 0x50>;
+			pinctrl-0 = <0x62>;
+			dmas = <0x27 0x08>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		pinctrl@2000000 {
+			vcc-pf-supply = <0x0f>;
+			compatible = "allwinner,sun8iw20-pinctrl";
+			clocks = <0x02 0x1a 0x0d 0x0e 0x03>;
+			vcc-pfo-supply = <0x10>;
+			device_type = "pio";
+			clock-names = "apb", "hosc", "losc";
+			gpio-controller;
+			#interrupt-cells = <0x03>;
+			interrupts = <0x00 0x45 0x04 0x00 0x47 0x04 0x00 0x49 0x04 0x00 0x4b 0x04 0x00 0x4d 0x04 0x00 0x4f 0x04>;
+			#size-cells = <0x00>;
+			phandle = <0x13>;
+			reg = <0x00 0x2000000 0x00 0x500>;
+			#gpio-cells = <0x03>;
+			interrupt-controller;
+
+			pwm6@1 {
+				pins = "PE15";
+				phandle = <0x4f>;
+				function = "gpio_out";
+				bias-pull-down;
+			};
+
+			ir1@0 {
+				pins = "PB0";
+				drive-strength = <0x0a>;
+				phandle = <0x5a>;
+				function = "ir";
+				bias-pull-up;
+			};
+
+			daudio2@1 {
+				pins = "PF1";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x71>;
+				function = "i2s2_dout";
+			};
+
+			daudio1_sleep@0 {
+				pins = "PG11", "PG12", "PG13", "PG14", "PG15";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x6e>;
+				function = "io_disabled";
+			};
+
+			pwm1@0 {
+				pins = "PG6";
+				drive-strength = <0x0a>;
+				phandle = <0x44>;
+				function = "pwm1";
+				bias-pull-up;
+			};
+
+			spi1@2 {
+				pins = "PB0", "PB8", "PB9", "PB10", "PB11", "PB12";
+				drive-strength = <0x0a>;
+				phandle = <0x2d>;
+				function = "gpio_in";
+			};
+
+			ledc@0 {
+				pins = "PF2";
+				drive-strength = <0x0a>;
+				phandle = <0x38>;
+				function = "ledc";
+			};
+
+			daudio0@2 {
+				pins = "PE13";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x68>;
+				function = "i2s0_dout";
+			};
+
+			sdc1@0 {
+				pins = "PG0", "PG1", "PG2", "PG3", "PG4", "PG5";
+				drive-strength = <0x1e>;
+				phandle = <0x25>;
+				function = "sdc1";
+				bias-pull-up;
+			};
+
+			uart0_pins@0 {
+				pins = "PE2", "PE3";
+				drive-strength = <0x0a>;
+				phandle = <0x14>;
+				function = "uart0";
+				bias-pull-up;
+			};
+
+			wlan@0 {
+				pins = "PG11";
+				phandle = <0x79>;
+				function = "clk_fanout1";
+			};
+
+			s_cir0@1 {
+				pins = "PB1";
+				phandle = <0x59>;
+				function = "gpio_in";
+			};
+
+			dmic@1 {
+				pins = "PB12", "PB11", "PB10", "PE14", "PB8";
+				allwinner,function = "io_disabled";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x63>;
+			};
+
+			twi0@0 {
+				pins = "PB10", "PB11";
+				drive-strength = <0x0a>;
+				phandle = <0x30>;
+				function = "twi0";
+			};
+
+			pwm4@0 {
+				pins = "PE10";
+				drive-strength = <0x0a>;
+				phandle = <0x4a>;
+				function = "pwm4";
+				bias-pull-down;
+			};
+
+			spi1@0 {
+				pins = "PB11", "PB10", "PB9";
+				drive-strength = <0x14>;
+				phandle = <0x2b>;
+				function = "spi1";
+			};
+
+			daudio0@0 {
+				pins = "PE17", "PE16", "PE15";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x66>;
+				function = "i2s0";
+			};
+
+			lvds0@1 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9";
+				bias-disable;
+				drive-strength = <0x1e>;
+				function = "io_disabled";
+			};
+
+			dsi2lane@1 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5";
+				bias-disable;
+				function = "io_disabled";
+			};
+
+			sdc0@4 {
+				pins = "PF0", "PF1", "PF3", "PF5";
+				drive-strength = <0x0a>;
+				phandle = <0x24>;
+				function = "jtag";
+				bias-pull-up;
+			};
+
+			pwm2@1 {
+				pins = "PG13";
+				bias-disable;
+				phandle = <0x47>;
+				function = "gpio_in";
+			};
+
+			twi3@0 {
+				pins = "PE16", "PE17";
+				drive-strength = <0x0a>;
+				phandle = <0x36>;
+				function = "twi3";
+			};
+
+			uart2_pins@1 {
+				pins = "PC0", "PC1";
+				phandle = <0x19>;
+				function = "gpio_in";
+			};
+
+			sdc2@1 {
+				pins = "PC2", "PC3", "PC4", "PC5", "PC6", "PC7";
+				phandle = <0x1f>;
+				function = "gpio_in";
+			};
+
+			pwm7@0 {
+				pins = "PG17";
+				drive-strength = <0x0a>;
+				phandle = <0x50>;
+				function = "pwm7";
+				bias-pull-up;
+			};
+
+			twi1@1 {
+				pins = "PE14", "PE15";
+				phandle = <0x33>;
+				function = "gpio_in";
+			};
+
+			sdc0@2 {
+				pins = "PF0", "PF1", "PF2", "PF3", "PF4", "PF5";
+				phandle = <0x22>;
+				function = "gpio_in";
+			};
+
+			pwm5@1 {
+				pins = "PG16";
+				phandle = <0x4d>;
+				function = "gpio_out";
+				bias-pull-down;
+			};
+
+			rgb24@0 {
+				pins = "PB2", "PB3", "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PB4", "PB5", "PD6", "PD7", "PD8", "PD9", "PD10", "PD11", "PB6", "PB7", "PD12", "PD13", "PD14", "PD15", "PD16", "PD17", "PD18", "PD19", "PD20", "PD21";
+				bias-disable;
+				drive-strength = <0x1e>;
+				function = "lcd0";
+			};
+
+			daudio1@1 {
+				pins = "PG14";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x6c>;
+				function = "i2s1_din";
+			};
+
+			test_pins@1 {
+				pins = "PB0", "PB1";
+				allwinner,drive = <0x01>;
+				allwinner,muxsel = <0x0f>;
+				phandle = <0x12>;
+				function = "io_disabled";
+				allwinner,pull = <0x01>;
+			};
+
+			daudio2_sleep@0 {
+				pins = "PF6", "PF3", "PF5", "PF1", "PF0";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x73>;
+				function = "io_disabled";
+			};
+
+			gmac@1 {
+				allwinner,function = "gpio_in";
+				allwinner,pins = "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PA8", "PA10", "PA11", "PA12", "PA13", "PA17", "PA18", "PA28", "PA29", "PA30", "PA31";
+				allwinner,drive = <0x01>;
+				allwinner,muxsel = <0x00>;
+				phandle = <0x1d>;
+				allwinner,pull = <0x00>;
+			};
+
+			pwm0@0 {
+				pins = "PG12";
+				drive-strength = <0x0a>;
+				phandle = <0x42>;
+				function = "pwm0";
+				bias-pull-up;
+			};
+
+			spi0@2 {
+				muxsel = <0x00>;
+				pins = "PC2", "PC3", "PC4", "PC5", "PC6", "PC7";
+				drive-strength = <0x0a>;
+				phandle = <0x2a>;
+				function = "gpio_in";
+			};
+
+			uart1_pins@1 {
+				pins = "PG6", "PG7";
+				phandle = <0x17>;
+				function = "gpio_in";
+			};
+
+			sdc0@0 {
+				pins = "PF0", "PF1", "PF2", "PF3", "PF4", "PF5";
+				allwinner,function = "sdc0";
+				allwinner,pins = "PF0", "PF1", "PF2", "PF3", "PF4", "PF5";
+				allwinner,drive = <0x03>;
+				drive-strength = <0x1e>;
+				allwinner,muxsel = <0x02>;
+				phandle = <0x20>;
+				function = "sdc0";
+				power-source = <0xce4>;
+				bias-pull-up;
+				allwinner,pull = <0x01>;
+			};
+
+			csi_mclk0@0 {
+				pins = "PE3";
+				drive-strength = <0x0a>;
+				phandle = <0x52>;
+				function = "csi0";
+			};
+
+			dsi4lane@0 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9";
+				bias-disable;
+				drive-strength = <0x1e>;
+				function = "dsi";
+			};
+
+			rgb18@0 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10", "PD11", "PD12", "PD13", "PD14", "PD15", "PD16", "PD17", "PD18", "PD19", "PD20", "PD21";
+				bias-disable;
+				drive-strength = <0x1e>;
+				phandle = <0x5c>;
+				function = "lcd0";
+			};
+
+			pwm3@0 {
+				pins = "PE9";
+				drive-strength = <0x0a>;
+				phandle = <0x48>;
+				function = "pwm3";
+				bias-pull-up;
+			};
+
+			ir1@1 {
+				pins = "PB0";
+				phandle = <0x5b>;
+				function = "gpio_in";
+			};
+
+			uart4_pins@0 {
+				pins = "PE4", "PE5";
+				drive-strength = <0x0a>;
+				phandle = <0x1a>;
+				function = "uart4";
+				bias-pull-up;
+			};
+
+			csi0@0 {
+				pins = "PE2", "PE0", "PE1", "PE4", "PE5", "PE6", "PE7", "PE8", "PE9", "PE10", "PE11";
+				drive-strength = <0x0a>;
+				phandle = <0x54>;
+				function = "ncsi0";
+			};
+
+			spi0@0 {
+				muxsel = <0x02>;
+				pins = "PC2", "PC4", "PC5";
+				drive-strength = <0x14>;
+				phandle = <0x28>;
+				function = "spi0";
+			};
+
+			daudio2@2 {
+				pins = "PF0";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x72>;
+				function = "i2s2_din";
+			};
+
+			pwm1@1 {
+				pins = "PG6";
+				bias-disable;
+				phandle = <0x45>;
+				function = "gpio_in";
+			};
+
+			ledc@1 {
+				pins = "PF2";
+				phandle = <0x39>;
+				function = "gpio_in";
+			};
+
+			twi2@0 {
+				pins = "PC0", "PC1";
+				drive-strength = <0x0a>;
+				phandle = <0x34>;
+				function = "twi2";
+			};
+
+			sdc1@1 {
+				pins = "PG0", "PG1", "PG2", "PG3", "PG4", "PG5";
+				phandle = <0x26>;
+				function = "gpio_in";
+			};
+
+			uart0_pins@1 {
+				pins = "PE2", "PE3";
+				phandle = <0x15>;
+				function = "gpio_in";
+			};
+
+			pwm6@0 {
+				pins = "PE15";
+				drive-strength = <0x0a>;
+				phandle = <0x4e>;
+				function = "pwm6";
+				bias-pull-down;
+			};
+
+			daudio2@0 {
+				pins = "PF6", "PF3", "PF5";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x70>;
+				function = "i2s2";
+			};
+
+			twi0@1 {
+				pins = "PB10", "PB11";
+				phandle = <0x31>;
+				function = "gpio_in";
+			};
+
+			pwm4@1 {
+				pins = "PE10";
+				phandle = <0x4b>;
+				function = "gpio_out";
+				bias-pull-down;
+			};
+
+			spi1@1 {
+				pins = "PB12", "PB8", "PB0";
+				drive-strength = <0x14>;
+				phandle = <0x2c>;
+				function = "spi1";
+				bias-pull-up;
+			};
+
+			daudio0@1 {
+				pins = "PE14";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x67>;
+				function = "i2s0_din";
+			};
+
+			s_cir0@0 {
+				pins = "PB1";
+				drive-strength = <0x0a>;
+				phandle = <0x58>;
+				function = "ir";
+				bias-pull-up;
+			};
+
+			dmic@0 {
+				pins = "PB12", "PB11", "PB10", "PE14", "PB8";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x62>;
+				function = "dmic";
+			};
+
+			twi3@1 {
+				pins = "PE16", "PE17";
+				phandle = <0x37>;
+				function = "gpio_in";
+			};
+
+			spdif@0 {
+				pins = "PG18";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x75>;
+				function = "spdif";
+			};
+
+			pwm7@1 {
+				pins = "PG17";
+				phandle = <0x51>;
+				function = "gpio_out";
+			};
+
+			lvds0@0 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9";
+				bias-disable;
+				drive-strength = <0x1e>;
+				function = "lvds0";
+			};
+
+			dsi2lane@0 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5";
+				bias-disable;
+				drive-strength = <0x1e>;
+				function = "dsi";
+			};
+
+			sdc0@3 {
+				pins = "PF2", "PF4";
+				drive-strength = <0x0a>;
+				phandle = <0x23>;
+				function = "uart0";
+				bias-pull-up;
+			};
+
+			daudio0_sleep@0 {
+				pins = "PE17", "PE16", "PE15", "PE14", "PE13";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x69>;
+				function = "io_disabled";
+			};
+
+			pwm2@0 {
+				pins = "PG13";
+				drive-strength = <0x0a>;
+				phandle = <0x46>;
+				function = "pwm2";
+				bias-pull-up;
+			};
+
+			rgb24@1 {
+				pins = "PB2", "PB3", "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PB4", "PB5", "PD6", "PD7", "PD8", "PD9", "PD10", "PD11", "PB6", "PB7", "PD12", "PD13", "PD14", "PD15", "PD16", "PD17", "PD18", "PD19", "PD20", "PD21";
+				bias-disable;
+				function = "io_disabled";
+			};
+
+			uart2_pins@0 {
+				pins = "PC0", "PC1";
+				drive-strength = <0x0a>;
+				phandle = <0x18>;
+				function = "uart2";
+				bias-pull-up;
+			};
+
+			daudio1@2 {
+				pins = "PG15";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x6d>;
+				function = "i2s1_dout";
+			};
+
+			sdc2@0 {
+				pins = "PC2", "PC3", "PC4", "PC5", "PC6", "PC7";
+				allwinner,function = "sdc2";
+				allwinner,pins = "PC2", "PC3", "PC4", "PC5", "PC6", "PC7";
+				allwinner,drive = <0x03>;
+				drive-strength = <0x1e>;
+				allwinner,muxsel = <0x03>;
+				phandle = <0x1e>;
+				function = "sdc2";
+				bias-pull-up;
+				allwinner,pull = <0x01>;
+			};
+
+			pwm0@1 {
+				pins = "PG12";
+				bias-disable;
+				phandle = <0x43>;
+				function = "gpio_in";
+			};
+
+			spdif_sleep@0 {
+				pins = "PG18";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x76>;
+				function = "io_disabled";
+			};
+
+			twi1@0 {
+				pins = "PE14", "PE15";
+				drive-strength = <0x0a>;
+				phandle = <0x32>;
+				function = "twi1";
+			};
+
+			uart1_pins@2 {
+				muxsel = <0x02>;
+				pins = "PG6", "PG7";
+				drive-strength = <0x0a>;
+				function = "uart1";
+				bias-pull-up;
+			};
+
+			sdc0@1 {
+				pins = "PF0", "PF1", "PF2", "PF3", "PF4", "PF5";
+				drive-strength = <0x1e>;
+				phandle = <0x21>;
+				function = "sdc0";
+				power-source = <0xce4>;
+				bias-pull-up;
+			};
+
+			csi_mclk0@1 {
+				pins = "PE3";
+				phandle = <0x53>;
+				function = "gpio_in";
+			};
+
+			pwm5@0 {
+				pins = "PG16";
+				drive-strength = <0x0a>;
+				phandle = <0x4c>;
+				function = "pwm5";
+				bias-pull-down;
+			};
+
+			daudio1@0 {
+				pins = "PG11", "PG12", "PG13";
+				bias-disable;
+				drive-strength = <0x14>;
+				phandle = <0x6b>;
+				function = "i2s1";
+			};
+
+			test_pins@0 {
+				allwinner,function = "test";
+				allwinner,pins = "PB0", "PB1";
+				allwinner,drive = <0x01>;
+				allwinner,muxsel = <0x09>;
+				phandle = <0x11>;
+				allwinner,pull = <0x01>;
+			};
+
+			dsi4lane@1 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9";
+				bias-disable;
+				function = "io_disabled";
+			};
+
+			rgb18@1 {
+				pins = "PD0", "PD1", "PD2", "PD3", "PD4", "PD5", "PD6", "PD7", "PD8", "PD9", "PD10", "PD11", "PD12", "PD13", "PD14", "PD15", "PD16", "PD17", "PD18", "PD19", "PD20", "PD21";
+				bias-disable;
+				phandle = <0x5d>;
+				function = "io_disabled";
+			};
+
+			gmac@0 {
+				allwinner,function = "gmac0";
+				allwinner,pins = "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PA8", "PA10", "PA11", "PA12", "PA13", "PA17", "PA18", "PA28", "PA29", "PA30", "PA31";
+				allwinner,drive = <0x01>;
+				allwinner,muxsel = <0x02>;
+				phandle = <0x1c>;
+				allwinner,pull = <0x00>;
+			};
+
+			pwm3@1 {
+				pins = "PE9";
+				bias-disable;
+				phandle = <0x49>;
+				function = "gpio_in";
+			};
+
+			uart4_pins@1 {
+				pins = "PE4", "PE5";
+				phandle = <0x1b>;
+				function = "gpio_in";
+			};
+
+			csi0@1 {
+				pins = "PE2", "PE0", "PE1", "PE4", "PE5", "PE6", "PE7", "PE8", "PE9", "PE10", "PE11";
+				drive-strength = <0x0a>;
+				phandle = <0x55>;
+				function = "io_disabled";
+			};
+
+			spi0@1 {
+				muxsel = <0x02>;
+				pins = "PC3", "PC7", "PC6";
+				drive-strength = <0x14>;
+				phandle = <0x29>;
+				function = "spi0";
+				bias-pull-up;
+			};
+
+			uart1_pins@0 {
+				pins = "PG6", "PG7";
+				drive-strength = <0x0a>;
+				phandle = <0x16>;
+				function = "uart1";
+				bias-pull-up;
+			};
+
+			twi2@1 {
+				pins = "PC0", "PC1";
+				phandle = <0x35>;
+				function = "gpio_in";
+			};
+		};
+
+		twi@2502800 {
+			compatible = "allwinner,sun8i-twi";
+			clocks = <0x02 0x47>;
+			resets = <0x02 0x1a>;
+			pinctrl-1 = <0x35>;
+			device_type = "twi2";
+			clock-names = "bus";
+			status = "disabled";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x0b 0x04>;
+			#size-cells = <0x00>;
+			twi_drv_used = <0x01>;
+			dma-names = "tx", "rx";
+			reg = <0x00 0x2502800 0x00 0x400>;
+			clock-frequency = <0x61a80>;
+			pinctrl-0 = <0x34>;
+			dmas = <0x27 0x2d 0x27 0x2d>;
+			pinctrl-names = "default", "sleep";
+
+			fts@38 {
+				focaltech,irq-gpio = <0x13 0x01 0x09 0x00>;
+				focaltech,keys = <0x8b 0x66 0x9e>;
+				focaltech,reset-gpio = <0x13 0x01 0x08 0x00>;
+				compatible = "focaltech,fts";
+				focaltech,display-coords = <0x00 0x00 0x140 0x1e0>;
+				focaltech,max-touch-number = <0x01>;
+				focaltech,key-number = <0x00>;
+				focaltech,key-x-coords = <0xc8 0x258 0x320>;
+				status = "disabled";
+				reg = <0x38>;
+				focaltech,key-y-coord = <0x7d0>;
+			};
+
+			ctp@14 {
+				compatible = "allwinner,goodix";
+				ctp_twi_addr = <0x14>;
+				ctp_screen_max_x = <0x320>;
+				device_type = "ctp";
+				ctp_name = "gt9xxnew_ts";
+				status = "disabled";
+				ctp_screen_max_y = <0x1e0>;
+				ctp_exchange_x_y_flag = <0x00>;
+				ctp_revert_y_flag = <0x00>;
+				ctp_twi_id = <0x02>;
+				reg = <0x14>;
+				ctp_wakeup = <0x13 0x01 0x08 0x00>;
+				ctp_revert_x_flag = <0x00>;
+				ctp_int_port = <0x13 0x01 0x09 0x00>;
+			};
+		};
+
+		eth@4500000 {
+			phy-rst = <0x13 0x00 0x0e 0x00>;
+			compatible = "allwinner,sunxi-gmac";
+			clocks = <0x02 0x50 0x02 0x4f>;
+			resets = <0x02 0x20>;
+			pinctrl-1 = <0x1d>;
+			device_type = "gmac0";
+			gmac-power2;
+			clock-names = "gmac", "ephy";
+			use_ephy25m = <0x01>;
+			gmac-power0;
+			status = "disabled";
+			interrupts = <0x00 0x2e 0x04>;
+			tx-delay = <0x07>;
+			reg = <0x00 0x4500000 0x00 0x10000 0x00 0x3000030 0x00 0x04>;
+			phy-mode = "rgmii";
+			pinctrl-0 = <0x1c>;
+			gmac-power1;
+			interrupt-names = "gmacirq";
+			pinctrl-names = "default", "sleep";
+			rx-delay = <0x1f>;
+		};
+
+		disp@5000000 {
+			dev0_output_mode = <0x04>;
+			boot_disp1 = <0x1040000>;
+			assigned-clock-parents = <0x02 0x05 0x02 0x04 0x02 0x0a 0x02 0x0d>;
+			screen1_output_format = <0x00>;
+			compatible = "allwinner,sunxi-disp";
+			clocks = <0x02 0x1d 0x02 0x1d 0x02 0x1e 0x02 0x1e 0x02 0x6c 0x02 0x6c 0x02 0x71 0x02 0x72 0x02 0x73 0x02 0x75 0x02 0x74 0x02 0x76 0x02 0x71 0x02 0x72>;
+			disp_para_zone = <0x01>;
+			resets = <0x02 0x01 0x02 0x01 0x02 0x32 0x02 0x32 0x02 0x35 0x02 0x36 0x02 0x37 0x02 0x38>;
+			screen1_output_cs = <0x101>;
+			screen0_output_mode = <0x04>;
+			dev1_screen_id = <0x01>;
+			dev1_output_mode = <0x0a>;
+			dev0_output_type = <0x01>;
+			boot_fb0 = "43eea000", "1e0", "110", "20", "780", "0", "0", "1e0", "110";
+			fb1_width = <0x00>;
+			clock-names = "clk_de0", "clk_de1", "clk_bus_de0", "clk_bus_de1", "clk_bus_dpss_top0", "clk_bus_dpss_top1", "clk_mipi_dsi0", "clk_bus_mipi_dsi0", "clk_tcon0", "clk_tcon1", "clk_bus_tcon0", "clk_bus_tcon1", "clk_mipi_dsi0", "clk_bus_mipi_dsi0";
+			screen1_output_mode = <0x0a>;
+			screen0_output_type = <0x01>;
+			dev1_output_type = <0x04>;
+			status = "okay";
+			boot_disp2 = <0x04>;
+			interrupts = <0x00 0x5a 0x04 0x00 0x5b 0x04 0x00 0x5c 0x04>;
+			assigned-clock-rates = <0x11e1a300 0x8f0d180 0x00 0x00>;
+			screen1_output_range = <0x02>;
+			screen1_output_eotf = <0x04>;
+			fb1_format = <0x00>;
+			screen1_output_type = <0x03>;
+			assigned-clocks = <0x02 0x1d 0x02 0x71 0x02 0x73 0x02 0x75>;
+			fb1_height = <0x00>;
+			def_output_dev = <0x00>;
+			screen1_output_bits = <0x00>;
+			fb0_format = <0x00>;
+			reg = <0x00 0x5000000 0x00 0x3fffff 0x00 0x5460000 0x00 0xfff 0x00 0x5461000 0x00 0xfff 0x00 0x5470000 0x00 0xfff 0x00 0x5450000 0x00 0x1fff>;
+			iommus = <0x2f 0x02 0x00>;
+			fb_base = <0x00>;
+			screen1_output_aspect_ratio = <0x08>;
+			dev1_do_hpd = <0x01>;
+			boot_disp = <0x104>;
+			reset-names = "rst_bus_de0", "rst_bus_de1", "rst_bus_dpss_top0", "rst_bus_dpss_top1", "rst_bus_mipi_dsi0", "rst_bus_tcon0", "rst_bus_tcon1", "rst_bus_lvds0";
+			fb0_height = <0x00>;
+			disp_init_enable = <0x01>;
+			dev0_screen_id = <0x00>;
+			screen1_output_scan = <0x00>;
+			fb0_width = <0x00>;
+			chn_cfg_mode = <0x01>;
+			dev0_do_hpd = <0x00>;
+			disp_mode = <0x00>;
+		};
+
+		keyboard@2009800 {
+			key3 = <0x2ee 0x1c>;
+			compatible = "allwinner,keyboard_1350mv";
+			clocks = <0x02 0x6b>;
+			key1 = <0x19a 0x72>;
+			resets = <0x02 0x31>;
+			wakeup-source;
+			key_cnt = <0x05>;
+			key4 = <0x370 0xac>;
+			status = "disabled";
+			interrupts = <0x00 0x3d 0x01>;
+			key2 = <0x24e 0x8b>;
+			key0 = <0xd2 0x73>;
+			reg = <0x00 0x2009800 0x00 0x400>;
+		};
+
+		pwm1@2000c11 {
+			compatible = "allwinner,sunxi-pwm1";
+			pinctrl-1 = <0x45>;
+			status = "disabled";
+			phandle = <0x3b>;
+			reg = <0x00 0x2000c11 0x00 0x04>;
+			pinctrl-0 = <0x44>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		vind@5800800 {
+			compatible = "allwinner,sunxi-vin-media", "simple-bus";
+			clocks = <0x02 0x7f 0x02 0x0c 0x02 0x80 0x0d 0x02 0x0b 0x02 0x81 0x02 0x36>;
+			resets = <0x02 0x3e>;
+			csi_isp = <0x137d9fc0>;
+			pinctrl-1 = <0x53>;
+			clock-names = "csi_top", "csi_top_src", "csi_mclk0", "csi_mclk0_24m", "csi_mclk0_pll", "csi_bus", "csi_mbus";
+			csi_top = <0x1406f400>;
+			ranges;
+			status = "disabled";
+			#address-cells = <0x02>;
+			#size-cells = <0x02>;
+			reg = <0x00 0x5800800 0x00 0x200 0x00 0x5800000 0x00 0x800>;
+			pinctrl-0 = <0x52>;
+			device_id = <0x00>;
+			reset-names = "csi_ret";
+			pinctrl-names = "mclk0-default", "mclk0-sleep";
+
+			csi@5801000 {
+				compatible = "allwinner,sunxi-csi";
+				pinctrl-1 = <0x55>;
+				status = "okay";
+				interrupts = <0x00 0x64 0x04>;
+				reg = <0x00 0x5801000 0x00 0x1000>;
+				iommus = <0x2f 0x01 0x01>;
+				pinctrl-0 = <0x54>;
+				device_id = <0x00>;
+				pinctrl-names = "default", "sleep";
+			};
+
+			flash@5809460 {
+				compatible = "allwinner,sunxi-flash";
+				flash0_flvdd = [00];
+				device_type = "flash0";
+				flash0_en;
+				status = "disabled";
+				phandle = <0x56>;
+				flash0_mode;
+				reg = <0x00 0x5809460 0x00 0x10>;
+				flash0_flvdd_vol;
+				device_id = <0x00>;
+				flash0_type = <0x02>;
+			};
+
+			vinc@5809000 {
+				vinc0_tdm_rx_sel = <0xff>;
+				compatible = "allwinner,sunxi-vin-core";
+				device_type = "vinc0";
+				vinc0_isp_tx_ch = <0x00>;
+				vinc0_isp_sel = <0x00>;
+				status = "okay";
+				vinc0_csi_sel = <0x00>;
+				interrupts = <0x00 0x5f 0x04>;
+				vinc0_front_sensor_sel = <0x01>;
+				vinc0_rear_sensor_sel = <0x00>;
+				vinc0_sensor_list = <0x00>;
+				reg = <0x00 0x5809000 0x00 0x200>;
+				iommus = <0x2f 0x01 0x01>;
+				device_id = <0x00>;
+				vinc0_mipi_sel = <0xff>;
+			};
+
+			actuator@5809450 {
+				compatible = "allwinner,sunxi-actuator";
+				actuator0_slave = <0x18>;
+				device_type = "actuator0";
+				actuator0_afvdd_vol = <0x2ab980>;
+				actuator0_name = "ad5820_act";
+				actuator0_afvdd = "afvcc-csi";
+				status = "disabled";
+				phandle = <0x57>;
+				actuator0_af_pwdn;
+				reg = <0x00 0x5809450 0x00 0x10>;
+			};
+
+			scaler@5809440 {
+				compatible = "allwinner,sunxi-scaler";
+				status = "okay";
+				reg = <0x00 0x5809440 0x00 0x10>;
+				device_id = <0xff>;
+			};
+
+			scaler@5809430 {
+				compatible = "allwinner,sunxi-scaler";
+				status = "okay";
+				reg = <0x00 0x5809430 0x00 0x10>;
+				device_id = <0xfe>;
+			};
+
+			isp@5809420 {
+				compatible = "allwinner,sunxi-isp";
+				status = "okay";
+				reg = <0x00 0x5809420 0x00 0x10>;
+				device_id = <0xff>;
+			};
+
+			isp@5809410 {
+				compatible = "allwinner,sunxi-isp";
+				status = "okay";
+				reg = <0x00 0x5809410 0x00 0x10>;
+				device_id = <0xfe>;
+			};
+
+			vinc@5809200 {
+				compatible = "allwinner,sunxi-vin-core";
+				vinc1_mipi_sel = <0xff>;
+				vinc1_front_sensor_sel = <0x01>;
+				device_type = "vinc1";
+				vinc1_tdm_rx_sel = <0xff>;
+				vinc1_rear_sensor_sel = <0x00>;
+				status = "okay";
+				interrupts = <0x00 0x60 0x04>;
+				vinc1_isp_tx_ch = <0x00>;
+				reg = <0x00 0x5809200 0x00 0x200>;
+				vinc1_isp_sel = <0x00>;
+				iommus = <0x2f 0x01 0x01>;
+				device_id = <0x01>;
+				vinc1_csi_sel = <0x00>;
+				vinc1_sensor_list = <0x00>;
+			};
+
+			sensor@5809480 {
+				compatible = "allwinner,sunxi-sensor";
+				sensor1_hflip = <0x00>;
+				sensor1_iovdd_vol;
+				act_handle;
+				sensor1_avdd-supply;
+				sensor1_sm_vs;
+				flash_handle;
+				sensor1_stby_mode = <0x00>;
+				device_type = "sensor1";
+				sensor1_fmt = <0x00>;
+				sensor1_dvdd-supply;
+				sensor1_pwdn = <0x13 0x04 0x06 0x01>;
+				sensor1_power_en;
+				sensor1_avdd_vol;
+				sensor1_iovdd-supply;
+				sensor1_mclk_id = <0x01>;
+				sensor1_twi_addr = <0x6c>;
+				status = "disabled";
+				sensor1_mname = "ov5647";
+				sensor1_pos = "front";
+				sensor1_reset = <0x13 0x04 0x07 0x01>;
+				sensor1_isp_used = <0x00>;
+				sensor1_vflip = <0x00>;
+				reg = <0x00 0x5809480 0x00 0x10>;
+				device_id = <0x01>;
+				sensor1_twi_cci_id = <0x03>;
+				sensor1_dvdd_vol;
+			};
+
+			sensor@5809470 {
+				sensor0_fmt = <0x00>;
+				compatible = "allwinner,sunxi-sensor";
+				sensor0_power_en;
+				sensor0_avdd_vol = <0x124f80>;
+				sensor0_dvdd-supply;
+				sensor0_mclk_id = <0x00>;
+				sensor0_twi_addr = <0x78>;
+				act_handle = <0x57>;
+				sensor0_mname = "ov5640";
+				flash_handle = <0x56>;
+				sensor0_iovdd-supply;
+				device_type = "sensor0";
+				sensor0_pos = "rear";
+				sensor0_reset;
+				sensor0_vflip = <0x00>;
+				sensor0_isp_used = <0x00>;
+				status = "okay";
+				sensor0_pwdn;
+				sensor0_dvdd_vol = <0x124f80>;
+				sensor0_twi_cci_id = <0x01>;
+				reg = <0x00 0x5809470 0x00 0x10>;
+				sensor0_hflip = <0x00>;
+				sensor0_iovdd_vol = <0x325aa0>;
+				device_id = <0x00>;
+				sensor0_sm_vs;
+				sensor0_stby_mode = <0x00>;
+				sensor0_avdd-supply;
+			};
+		};
+
+		sid@3006000 {
+			compatible = "allwinner,sun8iw20p1-sid", "allwinner,sunxi-sid";
+			#address-cells = <0x01>;
+			#size-cells = <0x01>;
+			reg = <0x00 0x3006000 0x00 0x1000>;
+
+			speedbin@00 {
+				phandle = <0x07>;
+				reg = <0x00 0x04>;
+			};
+
+			cpubin@28 {
+				phandle = <0x08>;
+				reg = <0x28 0x04>;
+			};
+
+			calib@14 {
+				phandle = <0x78>;
+				reg = <0x14 0x08>;
+			};
+
+			rotpk {
+				offset = <0x140>;
+				size = <0x04>;
+				reg = <0x00 0x00>;
+			};
+
+			chipid {
+				offset = <0x200>;
+				size = <0x10>;
+				reg = <0x00 0x00>;
+			};
+
+			secure_status {
+				offset = <0xa0>;
+				size = <0x04>;
+				reg = <0x00 0x00>;
+			};
+		};
+
+		pwm5@2000c15 {
+			compatible = "allwinner,sunxi-pwm5";
+			pinctrl-1 = <0x4d>;
+			status = "disabled";
+			phandle = <0x3f>;
+			reg = <0x00 0x2000c15 0x00 0x04>;
+			pinctrl-0 = <0x4c>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		sdmmc@4021000 {
+			no-mmc;
+			compatible = "allwinner,sunxi-mmc-v5p3x";
+			clocks = <0x0d 0x02 0x05 0x02 0x3a 0x02 0x3d>;
+			cap-sd-highspeed;
+			resets = <0x02 0x10>;
+			sunxi-dly-208M = <0x01 0x00 0x00 0x00 0x01>;
+			pinctrl-1 = <0x26>;
+			device_type = "sdc1";
+			cap-sdio-irq;
+			clock-names = "osc24m", "pll_periph", "mmc", "ahb";
+			keep-power-in-suspend;
+			status = "disabled";
+			interrupts = <0x00 0x29 0x04>;
+			bus-width = <0x04>;
+			sunxi-dly-104M = <0x01 0x00 0x00 0x00 0x01>;
+			no-sd;
+			reg = <0x00 0x4021000 0x00 0x1000>;
+			pinctrl-0 = <0x25>;
+			reset-names = "rst";
+			sunxi-dly-52M-ddr4 = <0x01 0x00 0x00 0x00 0x02>;
+			ignore-pm-notify;
+			max-frequency = <0x8f0d180>;
+			pinctrl-names = "default", "sleep";
+			ctl-spec-caps = <0x08>;
+		};
+
+		uart@2501400 {
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x44>;
+			resets = <0x02 0x17>;
+			uart5_type = <0x02>;
+			device_type = "uart5";
+			clock-names = "uart5";
+			status = "disabled";
+			interrupts = <0x00 0x07 0x04>;
+			sunxi,uart-fifosize = <0x100>;
+			reg = <0x00 0x2501400 0x00 0x400>;
+			uart5_port = <0x05>;
+		};
+
+		card2_boot_para@3 {
+			card_line = <0x04>;
+			card_ctrl = <0x02>;
+			sdc_tm4_hs400_max_freq = <0x64>;
+			device_type = "card2_boot_para";
+			sdc_ex_dly_used = <0x02>;
+			card_high_speed = <0x01>;
+			sdc_io_1v8 = <0x01>;
+			reg = <0x00 0x03 0x00 0x00>;
+			pinctrl-0 = <0x1e>;
+			sdc_tm4_hs200_max_freq = <0x96>;
+		};
+
+		rtp@2009c00 {
+			compatible = "allwinner,sun8i-ts";
+			clocks = <0x02 0x82 0x02 0x83>;
+			resets = <0x02 0x3f>;
+			allwinner,tp-sensitive-adjust = <0x08>;
+			allwinner,ts-attached;
+			clock-names = "mod", "bus";
+			status = "okay";
+			interrupts = <0x00 0x3e 0x04>;
+			allwinner,measurement-threshold = <0x3ff>;
+			reg = <0x00 0x2009c00 0x00 0x400>;
+			allwinner,filter-type = <0x03>;
+			clock-frequency = <0xf4240>;
+			allwinner,sample-div = <0x0a>;
+		};
+
+		sound@2031050 {
+			num-channels = <0x08>;
+			compatible = "dmic-codec";
+			#sound-dai-cells = <0x00>;
+			status = "disabled";
+			phandle = <0x65>;
+			reg = <0x00 0x2031050 0x00 0x04>;
+		};
+
+		twi@2502400 {
+			compatible = "allwinner,sun8i-twi";
+			clocks = <0x02 0x46>;
+			resets = <0x02 0x19>;
+			pinctrl-1 = <0x33>;
+			device_type = "twi1";
+			clock-names = "bus";
+			status = "disabled";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x0a 0x04>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x2502400 0x00 0x400>;
+			clock-frequency = <0x61a80>;
+			pinctrl-0 = <0x32>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		mbus-controller@3102000 {
+			compatible = "allwinner,sun8i-mbus";
+			#mbus-cells = <0x01>;
+			reg = <0x00 0x3102000 0x00 0x1000>;
+		};
+
+		rfkill@0 {
+			compatible = "allwinner,sunxi-rfkill";
+			power_en;
+			chip_en;
+			status = "disabled";
+			pinctrl-0 = <0x79>;
+			pinctrl-names = "default";
+
+			wlan@0 {
+				compatible = "allwinner,sunxi-wlan";
+				clocks = <0x02 0x92>;
+				wakeup-source;
+				clock-names = "32k-fanout1";
+				wlan_busnum = <0x01>;
+				wlan_regon = <0x13 0x04 0x11 0x00>;
+				wlan_hostwake = <0x13 0x06 0x0a 0x00>;
+			};
+
+			bt@0 {
+				compatible = "allwinner,sunxi-bt";
+				clocks = <0x02 0x92>;
+				clock-names = "32k-fanout1";
+				status = "disabled";
+				bt_rst_n = <0x13 0x06 0x12 0x01>;
+			};
+		};
+
+		ohci0-controller@0x04101400 {
+			compatible = "allwinner,sunxi-ohci0";
+			clocks = <0x02 0x66 0x02 0x64>;
+			resets = <0x02 0x2c 0x02 0x2a>;
+			clock-names = "bus_hci", "ohci";
+			hci_ctrl_no = <0x00>;
+			status = "okay";
+			interrupts = <0x00 0x1f 0x04>;
+			reg = <0x00 0x4101400 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x4100000 0x00 0x1000>;
+			reset-names = "hci", "phy";
+			drvvbus-supply = <0x5f>;
+		};
+
+		uart@2500800 {
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x41>;
+			resets = <0x02 0x14>;
+			pinctrl-1 = <0x19>;
+			device_type = "uart2";
+			clock-names = "uart2";
+			uart2_port = <0x02>;
+			status = "disabled";
+			interrupts = <0x00 0x04 0x04>;
+			uart2_type = <0x04>;
+			sunxi,uart-fifosize = <0x100>;
+			reg = <0x00 0x2500800 0x00 0x400>;
+			pinctrl-0 = <0x18>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		usbc0@0 {
+			rndis_wceis = <0x01>;
+			compatible = "allwinner,sunxi-otg-manager";
+			usb_wakeup_suspend = <0x00>;
+			enable-active-high;
+			device_type = "usbc0";
+			usb_port_type = <0x01>;
+			usb_det_vbus_gpio;
+			status = "okay";
+			usb_serial_unique = <0x00>;
+			usb_id_gpio;
+			usb_detect_mode = <0x01>;
+			usb_luns = <0x03>;
+			usb_regulator_io = "nocare";
+			usb_serial_number = "20080411";
+			usb_detect_type = <0x01>;
+		};
+
+		daudio@2033000 {
+			pcm_lrck_period = <0x80>;
+			compatible = "allwinner,sunxi-daudio";
+			clocks = <0x02 0x0f 0x02 0x56 0x02 0x5a>;
+			capture_cma = <0x80>;
+			mclk_div = <0x01>;
+			resets = <0x02 0x25>;
+			#sound-dai-cells = <0x00>;
+			rx_data_mode = <0x00>;
+			pinctrl-1 = <0x6e>;
+			device_type = "daudio1";
+			tx_num = <0x04>;
+			sign_extend = <0x00>;
+			rx_chmap3 = <0x3020100>;
+			clock-names = "pll_audio", "i2s1", "i2s1_bus";
+			rx_chmap1 = <0xb0a0908>;
+			rx_sync_en = <0x00>;
+			tdm_config = <0x01>;
+			clk_parent = <0x00>;
+			slot_width_select = <0x20>;
+			status = "disabled";
+			tx_chmap0 = <0xfedcba98>;
+			interrupts = <0x00 0x1b 0x04>;
+			msb_lsb_first = <0x00>;
+			rx_num = <0x04>;
+			frametype = <0x00>;
+			dma-names = "tx", "rx";
+			tx_data_mode = <0x00>;
+			phandle = <0x6f>;
+			reg = <0x00 0x2033000 0x00 0xa0>;
+			pinctrl-0 = <0x6b 0x6c 0x6d>;
+			dmas = <0x27 0x04 0x27 0x04>;
+			rx_chmap2 = <0x7060504>;
+			pinctrl_used = <0x00>;
+			tdm_num = <0x01>;
+			asrc_function_en = <0x00>;
+			rx_chmap0 = <0xf0e0d0c>;
+			pinctrl-names = "default", "sleep";
+			tx_chmap1 = <0x76543210>;
+			playback_cma = <0x80>;
+		};
+
+		btlpm@0 {
+			compatible = "allwinner,sunxi-btlpm";
+			bt_wake = <0x13 0x06 0x10 0x00>;
+			status = "disabled";
+			uart_index = <0x01>;
+			bt_hostwake = <0x13 0x06 0x11 0x00>;
+		};
+
+		hwspinlock@0x3005000 {
+			compatible = "allwinner,sunxi-hwspinlock";
+			clocks = <0x02 0x2b>;
+			#hwlock-cells = <0x01>;
+			resets = <0x02 0x0a>;
+			clock-names = "clk_hwspinlock_bus";
+			status = "disabled";
+			num-locks = <0x20>;
+			reg = <0x00 0x3005000 0x00 0x1000>;
+			reset-names = "rst";
+		};
+
+		ohci1-controller@0x04200400 {
+			compatible = "allwinner,sunxi-ohci1";
+			clocks = <0x02 0x67 0x02 0x65>;
+			resets = <0x02 0x2d 0x02 0x2b>;
+			clock-names = "bus_hci", "ohci";
+			hci_ctrl_no = <0x01>;
+			status = "okay";
+			interrupts = <0x00 0x22 0x04>;
+			reg = <0x00 0x4200400 0x00 0xfff 0x00 0x00 0x00 0x100 0x00 0x4100000 0x00 0x1000>;
+			reset-names = "hci", "phy";
+			drvvbus-supply = <0x5f>;
+		};
+
+		card0_boot_para@2 {
+			card_line = <0x04>;
+			card_ctrl = <0x00>;
+			device_type = "card0_boot_para";
+			card_high_speed = <0x01>;
+			reg = <0x00 0x02 0x00 0x00>;
+			pinctrl-0 = <0x20>;
+		};
+
+		sounddmic@2031060 {
+			simple-audio-card,name = "snddmic";
+			compatible = "sunxi,simple-audio-card";
+			status = "disabled";
+			simple-audio-card,capture_only;
+			reg = <0x00 0x2031060 0x00 0x04>;
+
+			simple-audio-card,cpu {
+				sound-dai = <0x64>;
+			};
+
+			simple-audio-card,codec {
+				sound-dai = <0x65>;
+			};
+		};
+
+		ir@2003000 {
+			compatible = "allwinner,ir_tx";
+			clocks = <0x02 0x52 0x0d 0x02 0x51>;
+			resets = <0x02 0x21>;
+			pinctrl-1 = <0x5b>;
+			clock-names = "bus", "pclk", "mclk";
+			status = "disabled";
+			interrupts = <0x00 0x13 0x04>;
+			reg = <0x00 0x2003000 0x00 0x400>;
+			pinctrl-0 = <0x5a>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		tv0@5600000 {
+			compatible = "allwinner,sunxi-tv";
+			clocks = <0x02 0x79 0x02 0x77 0x02 0x78>;
+			resets = <0x02 0x3a 0x02 0x39>;
+			device_type = "tv0";
+			clock-names = "clk_bus_tve_top", "clk_tve", "clk_bus_tve";
+			status = "okay";
+			reg = <0x00 0x5600000 0x00 0x3fff 0x00 0x5604000 0x00 0x3fff>;
+			reset-names = "rst_bus_tve_top", "rst_bus_tve";
+			pinctrl-names = "active", "sleep";
+		};
+
+		dma-controller@3002000 {
+			#dma-cells = <0x01>;
+			compatible = "allwinner,sun8iw20-dma";
+			dma-requests = <0x30>;
+			clocks = <0x02 0x27 0x02 0x32>;
+			resets = <0x02 0x06>;
+			clock-names = "bus", "mbus";
+			dma-channels = <0x08>;
+			interrupts = <0x00 0x32 0x04>;
+			phandle = <0x27>;
+			reg = <0x00 0x3002000 0x00 0x1000>;
+		};
+
+		twi@2502c00 {
+			compatible = "allwinner,sun8i-twi";
+			clocks = <0x02 0x48>;
+			resets = <0x02 0x1b>;
+			pinctrl-1 = <0x37>;
+			device_type = "twi3";
+			clock-names = "bus";
+			status = "disabled";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x0c 0x04>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x2502c00 0x00 0x400>;
+			clock-frequency = <0x61a80>;
+			pinctrl-0 = <0x36>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		pwm0@2000c10 {
+			compatible = "allwinner,sunxi-pwm0";
+			pinctrl-1 = <0x43>;
+			status = "disabled";
+			phandle = <0x3a>;
+			reg = <0x00 0x2000c10 0x00 0x04>;
+			pinctrl-0 = <0x42>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		msgbox@3003000 {
+			msgbox_amp_counts = <0x03>;
+			compatible = "sunxi,msgbox-amp";
+			rpmsg_write_channel-2 = <0x03>;
+			rpmsg_read_channel-1 = <0x00>;
+			clocks = <0x02 0x28>;
+			rpmsg_amp_remote-1 = <0x01>;
+			resets = <0x02 0x07>;
+			rpmsg_write_channel-0 = <0x01>;
+			msgbox_amp_local = <0x00>;
+			interrupts = <0x00 0x00 0x04 0x00 0x7b 0x04 0x00 0x82 0x04>;
+			rpmsg_read_channel-2 = <0x03>;
+			rpmsg_id = "sunxi,dsp-msgbox", "sunxi,dsp-power-msgbox", "rpmsg_chrdev";
+			rpmsg_amp_remote-2 = <0x01>;
+			rpmsg_write_channel-1 = <0x00>;
+			rpmsg_read_channel-0 = <0x01>;
+			rpmsg_amp_remote-0 = <0x01>;
+			reg = <0x00 0x3003000 0x00 0x1000 0x00 0x1701000 0x00 0x1000 0x00 0x601f000 0x00 0x1000>;
+			reset-names = "rst";
+		};
+
+		uart@2501000 {
+			uart4_port = <0x04>;
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x43>;
+			resets = <0x02 0x16>;
+			pinctrl-1 = <0x1b>;
+			device_type = "uart4";
+			clock-names = "uart4";
+			uart4_type = <0x02>;
+			status = "disabled";
+			interrupts = <0x00 0x06 0x04>;
+			sunxi,uart-fifosize = <0x100>;
+			reg = <0x00 0x2501000 0x00 0x400>;
+			pinctrl-0 = <0x1a>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		pwm4@2000c14 {
+			compatible = "allwinner,sunxi-pwm4";
+			pinctrl-1 = <0x4b>;
+			status = "okay";
+			phandle = <0x3e>;
+			reg = <0x00 0x2000c14 0x00 0x04>;
+			pinctrl-0 = <0x4a>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		dummy_cpudai@203034c {
+			compatible = "allwinner,sunxi-dummy-cpudai";
+			capture_cma = <0x100>;
+			device_type = "cpudai";
+			tx_fifo_size = <0x80>;
+			status = "disabled";
+			dma-names = "tx", "rx";
+			adc_txdata = <0x2030040>;
+			dac_txdata = <0x2030020>;
+			phandle = <0x61>;
+			reg = <0x00 0x203034c 0x00 0x04>;
+			dmas = <0x27 0x07 0x27 0x07>;
+			rx_fifo_size = <0x100>;
+			playback_cma = <0x80>;
+		};
+
+		s_cir@7040000 {
+			compatible = "allwinner,s_cir";
+			clocks = <0x09 0x06 0x0d 0x09 0x05>;
+			supply = [00];
+			resets = <0x09 0x03>;
+			pinctrl-1 = <0x59>;
+			clock-names = "bus", "pclk", "mclk";
+			status = "disabled";
+			interrupts = <0x00 0x97 0x04>;
+			reg = <0x00 0x7040000 0x00 0x400>;
+			pinctrl-0 = <0x58>;
+			pinctrl-names = "default", "sleep";
+			supply_vol = [00];
+		};
+
+		lcd_fb0@0 {
+			compatible = "allwinner,sunxi-lcd_fb0";
+			status = "okay";
+			pinctrl-names = "active", "sleep";
+		};
+
+		deinterlace@5400000 {
+			assigned-clock-parents = <0x02 0x05>;
+			compatible = "allwinner,sunxi-deinterlace";
+			clocks = <0x02 0x1f 0x02 0x20 0x02 0x05>;
+			resets = <0x02 0x02>;
+			clock-names = "clk_di", "pll_periph", "clk_bus_di";
+			status = "okay";
+			interrupts = <0x00 0x58 0x04>;
+			assigned-clock-rates = <0x11e1a300>;
+			assigned-clocks = <0x02 0x1f>;
+			reg = <0x00 0x5400000 0x00 0xffff>;
+			iommus = <0x2f 0x04 0x01>;
+			reset-names = "rst_bus_di";
+		};
+
+		watchdog@20500A0 {
+			compatible = "allwinner,sun6i-a31-wdt";
+			interrupts = <0x00 0x3f 0x04>;
+			reg = <0x00 0x20500a0 0x00 0x20>;
+		};
+
+		r_ccu@7010000 {
+			compatible = "allwinner,sun8iw20-r-ccu";
+			clocks = <0x0d 0x0e 0x03 0x0e 0x00 0x02 0x04>;
+			#reset-cells = <0x01>;
+			clock-names = "hosc", "losc", "iosc", "pll-periph0";
+			#clock-cells = <0x01>;
+			phandle = <0x09>;
+			reg = <0x00 0x7010000 0x00 0x240>;
+		};
+
+		dsp0@0 {
+			compatible = "sunxi,sunxi-remote-proc";
+			clocks = <0x02 0x85>;
+			resets = <0x02 0x40>;
+			ranges = <0x400000 0x400000 0x10000 0x420000 0x420000 0x8000 0x440000 0x440000 0x8000 0x42000000 0x12000000 0x100000 0x400000 0x20028000 0x10000 0x420000 0x20038000 0x8000 0x440000 0x20040000 0x8000 0x42000000 0x32000000 0x100000>;
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x68 0x01>;
+			memory-region = <0x5e>;
+			#size-cells = <0x01>;
+		};
+
+		twi@2502000 {
+			compatible = "allwinner,sun8i-twi";
+			clocks = <0x02 0x45>;
+			resets = <0x02 0x18>;
+			pinctrl-1 = <0x31>;
+			device_type = "twi0";
+			clock-names = "bus";
+			status = "disabled";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x09 0x04>;
+			#size-cells = <0x00>;
+			twi_drv_used = <0x01>;
+			dma-names = "tx", "rx";
+			reg = <0x00 0x2502000 0x00 0x400>;
+			clock-frequency = <0x61a80>;
+			pinctrl-0 = <0x30>;
+			dmas = <0x27 0x2b 0x27 0x2b>;
+			pinctrl-names = "default", "sleep";
+
+			ac108@3B {
+				pga_gain = <0x1f>;
+				compatible = "Allwinner,MicArray_0";
+				power_voltage = <0x325aa0>;
+				#sound-dai-cells = <0x00>;
+				device_type = "MicArray_0";
+				regulator_used = <0x00>;
+				debug_mode = <0x00>;
+				ref_pga_used = <0x01>;
+				power_gpio_used = <0x00>;
+				ref_channel = <0x03>;
+				status = "disabled";
+				ref_pga_gain = <0x10>;
+				lrck_period = <0x80>;
+				reg = <0x3b>;
+				reset_gpio_used = <0x00>;
+				regulator_name = "vcc-3v3";
+				twi_bus = <0x01>;
+				slot_width = <0x20>;
+			};
+		};
+
+		pwm@2000c00 {
+			compatible = "allwinner,sunxi-pwm";
+			clocks = <0x02 0x2f>;
+			resets = <0x02 0x0d>;
+			sunxi-pwms = <0x3a 0x3b 0x3c 0x3d 0x3e 0x3f 0x40 0x41>;
+			pwm-base = <0x00>;
+			phandle = <0x7a>;
+			pwm-number = <0x08>;
+			reg = <0x00 0x2000c00 0x00 0x400>;
+			#pwm-cells = <0x03>;
+		};
+
+		sdmmc@4020000 {
+			no-sdio;
+			cap-mmc-highspeed;
+			compatible = "allwinner,sunxi-mmc-v5p3x";
+			clocks = <0x0d 0x02 0x05 0x02 0x39 0x02 0x3c>;
+			pinctrl-3 = <0x23 0x24>;
+			cap-sd-highspeed;
+			resets = <0x02 0x0f>;
+			pinctrl-1 = <0x21>;
+			device_type = "sdc0";
+			clock-names = "osc24m", "pll_periph", "mmc", "ahb";
+			cd-gpios = <0x13 0x05 0x06 0x11>;
+			cap-wait-while-busy;
+			status = "okay";
+			interrupts = <0x00 0x28 0x04>;
+			req-page-count = <0x02>;
+			bus-width = <0x04>;
+			no-sd;
+			pinctrl-2 = <0x22>;
+			sunxi-power-save-mode;
+			reg = <0x00 0x4020000 0x00 0x1000>;
+			pinctrl-0 = <0x20>;
+			reset-names = "rst";
+			non-removable;
+			cd-used-24M;
+			max-frequency = <0x8f0d180>;
+			pinctrl-names = "default", "mmc_1v8", "sleep", "uart_jtag";
+			ctl-spec-caps = <0x08>;
+		};
+
+		rtc@7090000 {
+			compatible = "allwinner,sun8iw20-rtc";
+			clocks = <0x09 0x07 0x0e 0x06 0x0e 0x08>;
+			resets = <0x09 0x04>;
+			wakeup-source;
+			device_type = "rtc";
+			clock-names = "r-ahb-rtc", "rtc-1k", "rtc-spi";
+			interrupts = <0x00 0x90 0x04>;
+			reg = <0x00 0x7090000 0x00 0x320>;
+			gpr_cur_pos = <0x06>;
+		};
+
+		uart@2500400 {
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x40>;
+			resets = <0x02 0x13>;
+			pinctrl-1 = <0x17>;
+			device_type = "uart1";
+			clock-names = "uart1";
+			status = "okay";
+			uart1_port = <0x01>;
+			interrupts = <0x00 0x03 0x04>;
+			sunxi,uart-fifosize = <0x100>;
+			reg = <0x00 0x2500400 0x00 0x400>;
+			pinctrl-0 = <0x16>;
+			uart1_type = <0x04>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		addr_mgt@0 {
+			compatible = "allwinner,sunxi-addr_mgt";
+			status = "disabled";
+			type_addr_bt = <0x00>;
+			type_addr_eth = <0x00>;
+			type_addr_wifi = <0x00>;
+		};
+
+		g2d@5410000 {
+			compatible = "allwinner,sunxi-g2d";
+			clocks = <0x02 0x22 0x02 0x21 0x02 0x37>;
+			resets = <0x02 0x03>;
+			clock-names = "bus", "g2d", "mbus_g2d";
+			status = "okay";
+			interrupts = <0x00 0x59 0x04>;
+			reg = <0x00 0x5410000 0x00 0x3ffff>;
+			iommus = <0x2f 0x03 0x01>;
+		};
+
+		spi@4026000 {
+			spi_slave_mode = <0x00>;
+			spi_dbi_enable = <0x00>;
+			compatible = "allwinner,sun8i-spi";
+			clocks = <0x02 0x04 0x02 0x4c 0x02 0x4e>;
+			resets = <0x02 0x1f>;
+			pinctrl-1 = <0x2d>;
+			device_type = "spi1";
+			clock-names = "pll", "mod", "bus";
+			spi1_cs_bitmap = <0x01>;
+			status = "okay";
+			#address-cells = <0x01>;
+			interrupts = <0x00 0x10 0x04>;
+			spi1_cs_number = <0x01>;
+			#size-cells = <0x00>;
+			dma-names = "tx", "rx";
+			reg = <0x00 0x4026000 0x00 0x1000>;
+			clock-frequency = <0x5f5e100>;
+			pinctrl-0 = <0x2b 0x2c>;
+			dmas = <0x27 0x17 0x27 0x17>;
+			pinctrl-names = "default", "sleep";
+
+			spi_board1@0 {
+				compatible = "wuke";
+				device_type = "spi-dbi";
+				status = "okay";
+				spi-rx-bus-width = <0x04>;
+				reg = <0x00>;
+				spi-tx-bus-width = <0x04>;
+				spi-max-frequency = <0x5f5e100>;
+			};
+		};
+
+		udc-controller@0x04100000 {
+			compatible = "allwinner,sunxi-udc";
+			clocks = <0x02 0x6a>;
+			resets = <0x02 0x30 0x02 0x2a>;
+			clock-names = "bus_otg";
+			status = "okay";
+			interrupts = <0x00 0x1d 0x04>;
+			reg = <0x00 0x4100000 0x00 0x1000 0x00 0x00 0x00 0x100>;
+			reset-names = "otg", "phy";
+		};
+
+		uart@2500c00 {
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x42>;
+			resets = <0x02 0x15>;
+			uart3_port = <0x03>;
+			device_type = "uart3";
+			clock-names = "uart3";
+			uart3_type = <0x04>;
+			status = "disabled";
+			interrupts = <0x00 0x05 0x04>;
+			sunxi,uart-fifosize = <0x100>;
+			reg = <0x00 0x2500c00 0x00 0x400>;
+		};
+
+		pwm3@2000c13 {
+			compatible = "allwinner,sunxi-pwm3";
+			pinctrl-1 = <0x49>;
+			status = "disabled";
+			phandle = <0x3d>;
+			reg = <0x00 0x2000c13 0x00 0x04>;
+			pinctrl-0 = <0x48>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		daudio@2032000 {
+			pcm_lrck_period = <0x80>;
+			compatible = "allwinner,sunxi-daudio";
+			clocks = <0x02 0x0f 0x02 0x55 0x02 0x59>;
+			capture_cma = <0x80>;
+			mclk_div = <0x01>;
+			resets = <0x02 0x24>;
+			#sound-dai-cells = <0x00>;
+			rx_data_mode = <0x00>;
+			pinctrl-1 = <0x69>;
+			device_type = "daudio0";
+			tx_num = <0x04>;
+			sign_extend = <0x00>;
+			rx_chmap3 = <0x3020100>;
+			clock-names = "pll_audio", "i2s0", "i2s0_bus";
+			rx_chmap1 = <0xb0a0908>;
+			rx_sync_en = <0x00>;
+			tdm_config = <0x01>;
+			clk_parent = <0x00>;
+			slot_width_select = <0x20>;
+			status = "disabled";
+			tx_chmap0 = <0xfedcba98>;
+			interrupts = <0x00 0x1a 0x04>;
+			msb_lsb_first = <0x00>;
+			rx_num = <0x04>;
+			frametype = <0x00>;
+			dma-names = "tx", "rx";
+			tx_data_mode = <0x00>;
+			phandle = <0x6a>;
+			reg = <0x00 0x2032000 0x00 0xa0>;
+			pinctrl-0 = <0x66 0x67 0x68>;
+			dmas = <0x27 0x03 0x27 0x03>;
+			rx_chmap2 = <0x7060504>;
+			pinctrl_used = <0x00>;
+			tdm_num = <0x00>;
+			asrc_function_en = <0x00>;
+			rx_chmap0 = <0xf0e0d0c>;
+			pinctrl-names = "default", "sleep";
+			tx_chmap1 = <0x76543210>;
+			playback_cma = <0x80>;
+		};
+
+		pwm7@2000c17 {
+			compatible = "allwinner,sunxi-pwm7";
+			pinctrl-1 = <0x51>;
+			status = "disabled";
+			phandle = <0x41>;
+			reg = <0x00 0x2000c17 0x00 0x04>;
+			pinctrl-0 = <0x50>;
+			reg_base = <0x2000c00>;
+			pinctrl-names = "active", "sleep";
+		};
+
+		platform@45000004 {
+			debug_mode = <0x08>;
+			eraseflag = <0x01>;
+			reg = <0x00 0x45000004 0x00 0x00>;
+			next_work = <0x03>;
+		};
+
+		sound@2030340 {
+			compatible = "allwinner,sunxi-codec-machine";
+			device_type = "sndcodec";
+			jack_enable = <0x01>;
+			status = "disabled";
+			interrupts = <0x00 0x19 0x04>;
+			reg = <0x00 0x2030340 0x00 0x04>;
+			sunxi,audio-codec = <0x60>;
+			hp_detect_case = <0x00>;
+			sunxi,cpudai-controller = <0x61>;
+		};
+
+		uart@2500000 {
+			compatible = "allwinner,sun8i-uart";
+			clocks = <0x02 0x3f>;
+			resets = <0x02 0x12>;
+			pinctrl-1 = <0x15>;
+			device_type = "uart0";
+			clock-names = "uart0";
+			status = "disabled";
+			interrupts = <0x00 0x02 0x04>;
+			sunxi,uart-fifosize = <0x40>;
+			uart0_port = <0x00>;
+			reg = <0x00 0x2500000 0x00 0x400>;
+			pinctrl-0 = <0x14>;
+			uart0_type = <0x02>;
+			pinctrl-names = "default", "sleep";
+		};
+
+		rpaf-dsp@203034c {
+			compatible = "allwinner,rpaf-dsp0";
+			device_type = "sunxi_rpaf_dsp0";
+			dsp_id = <0x00>;
+			status = "disabled";
+		};
+
+		rtc_ccu@7090000 {
+			compatible = "allwinner,sun8iw20-rtc-ccu";
+			device_type = "rtc-ccu";
+			#clock-cells = <0x01>;
+			phandle = <0x0e>;
+			reg = <0x00 0x7090000 0x00 0x320>;
+		};
+
+		target@45000008 {
+			storage_type = <0x07>;
+			burn_key = <0x01>;
+			boot_clock = <0x3f0>;
+			dragonboard_test = <0x00>;
+			reg = <0x00 0x45000008 0x00 0x00>;
+		};
+
+		sram_ctrl@3000000 {
+			compatible = "allwinner,sram_ctrl";
+			reg = <0x00 0x3000000 0x00 0x16c>;
+
+			soc_id {
+				mask = <0x01>;
+				offset = <0x200>;
+				shift = <0x16>;
+			};
+
+			soc_bin {
+				mask = <0x3ff>;
+				offset = <0x00>;
+				shift = <0x00>;
+			};
+
+			soc_ver {
+				mask = <0x07>;
+				offset = <0x24>;
+				ver_a = <0x18590000>;
+				ver_d = <0x18590003>;
+				shift = <0x00>;
+				ver_b = <0x18590002>;
+			};
+		};
+
+		sdmmc@4022000 {
+			sdc_tm4_sm1_freq1 = <0x00>;
+			no-sdio;
+			cap-mmc-highspeed;
+			sdc_tm4_sm4_freq1_cmd = <0x00>;
+			sdc_tm4_sm4_freq1 = <0x04>;
+			compatible = "allwinner,sunxi-mmc-v4p6x";
+			clocks = <0x0d 0x02 0x05 0x02 0x3b 0x02 0x3e>;
+			sunxi-dis-signal-vol-sw;
+			mmc-ddr-1_8v;
+			mmc-bootpart-noacc;
+			resets = <0x02 0x11>;
+			sdc_tm4_sm0_freq0 = <0x00>;
+			pinctrl-1 = <0x1f>;
+			device_type = "sdc2";
+			sdc_tm4_sm3_freq0 = <0x5000000>;
+			clock-names = "osc24m", "pll_periph", "mmc", "ahb";
+			sdc_tm4_sm2_freq1 = <0x00>;
+			status = "disabled";
+			interrupts = <0x00 0x2a 0x04>;
+			req-page-count = <0x02>;
+			sdc_tm4_sm1_freq0 = <0x00>;
+			bus-width = <0x04>;
+			sdc_tm4_sm4_freq0 = <0x50000>;
+			mmc-cache-ctrl;
+			mmc-high-capacity-erase-size;
+			no-sd;
+			sdc_tm4_sm0_freq1 = <0x00>;
+			sunxi-power-save-mode;
+			cap-cmd23;
+			sdc_tm4_sm3_freq1 = <0x05>;
+			reg = <0x00 0x4022000 0x00 0x1000>;
+			pinctrl-0 = <0x1e>;
+			sdc_tm4_sm4_freq0_cmd = <0x00>;
+			reset-names = "rst";
+			non-removable;
+			sdc_tm4_sm2_freq0 = <0x00>;
+			cap-erase;
+			max-frequency = <0x8f0d180>;
+			mmc-hs200-1_8v;
+			pinctrl-names = "default", "sleep";
+			ctl-spec-caps = <0x308>;
+		};
+	};
+
+	dram {
+		compatible = "allwinner,dram";
+		clocks = <0x02 0x02>;
+		clock-names = "pll_ddr";
+		dram_para_00_ = <0x318>;
+		dram_para_01_ = <0x03>;
+		dram_para_02_ = <0x7b7bfb>;
+		dram_para_03_ = <0x00>;
+		dram_para_04_ = <0x10d2>;
+		dram_para_05_ = <0x800000>;
+		dram_para_06_ = <0x1c70>;
+		dram_para_07_ = <0x42>;
+		dram_para_08_ = <0x18>;
+		dram_para_09_ = <0x00>;
+		dram_para_10_ = <0x4a2195>;
+		dram_para_11_ = <0x2423190>;
+		dram_para_12_ = <0x8b018>;
+		dram_para_13_ = <0xb4787896>;
+		dram_para_14_ = <0x2000>;
+		dram_para_15_ = <0x48484848>;
+		dram_para_16_ = <0x48>;
+		dram_para_17_ = <0x1620121e>;
+		dram_para_18_ = <0x00>;
+		dram_para_19_ = <0x00>;
+		dram_para_20_ = <0x00>;
+		dram_para_21_ = <0x450000>;
+		dram_para_22_ = <0x34>;
+		dram_para_23_ = <0xb4006103>;
+		dram_para_24_ = <0x00>;
+		dram_para_25_ = <0x00>;
+		dram_para_26_ = <0x00>;
+		dram_para_27_ = <0x00>;
+		dram_para_28_ = <0x00>;
+		dram_para_29_ = <0x00>;
+		dram_para_30_ = <0x00>;
+		dram_para_31_ = <0x00>;
+	};
+
+	kbuf_driver {
+		compatible = "allwinner,kbuf-driver";
+		status = "okay";
+	};
+
+	timer_arch {
+		arm,no-tick-in-suspend;
+		compatible = "arm,armv7-timer";
+		interrupt-parent = <0x01>;
+		interrupts = <0x01 0x0d 0x308 0x01 0x0e 0x308 0x01 0x0b 0x308 0x01 0x0a 0x308>;
+		arm,cpu-registers-not-fw-configured;
+		clock-frequency = <0x16e3600>;
+	};
+};

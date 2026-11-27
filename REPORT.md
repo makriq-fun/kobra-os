@@ -2,7 +2,9 @@
 
 **Плата:** Trigorilla Spe A V1.0.0  
 **Прошивка:** 3.1.5 (образ `AC104_K2Pro_1.1.0_3.1.5_update.zip`)  
-**Принтер:** 192.168.3.45. Payload доставлен через USB с согласия владельца; прошивка не менялась. На момент отчёта работают: `/app/app` (8887/8888), dropbear (22, key-only); 2323 закрыт после hardening.  
+**Принтер:** 192.168.3.45. Payload доставлен через USB с согласия владельца; прошивка не менялась. На момент отчёта работают: `/app/app` (UI/cloud; локального TCP-API нет), `tinatest` (8887/8888), dropbear (22, key-only); 2323 закрыт после hardening.
+> **Поправка 2026-11-27:** порты 8887/8888 принадлежат тестовому фреймворку `tinatest` (`tt`), а не `/app/app`; у приложения нет локального TCP-API (только UDP 45783 и исходящие cloud-соединения). Подробный разбор архитектуры, DSP и Klipper — в [ARCHITECTURE_REPORT.md](ARCHITECTURE_REPORT.md).
+
 **Итог:** найден, воспроизведён на живом принтере и закреплён практический root-вектор через **Zip Slip в обработчике `update_firmware.zip`**. Разборка, UART, FEL и замена eMMC не нужны. Доставка — USB-флешка с `update.bin`; после перезагрузки поднимается root-shell, затем ставится dropbear. Чистая перезагрузка без флешки подтвердила persistence. Альтернативная доставка — OTA/MQTT (статически подтверждена, на живом принтере не проверена).
 
 ---
@@ -28,8 +30,8 @@
 Проверено на живом принтере (192.168.3.45, 3.1.5, Spe A V1.0.0):
 
 - payload `update.bin` доставлен через USB; после перезагрузки root-shell поднялся на 2323, `id` → `uid=0(root)`;
-- первый последующий reboot потерял 2323 (причина точно не установлена; принтер остался рабочим, 8887/8888 были живы). Recovery-payload восстановил rootshell, поставил dropbear и ключ;
-- чистая перезагрузка **без USB**: через ~24 с поднялись 8887/8888 (`/app/app`), 2323 (rootshell), 22 (dropbear). SSH по ed25519-ключу: `uid=0(root)`. `S99swupdate_autorun` md5 совпадает с recovery-скриптом, `.stock` и `/etc/rc.local` не изменены;
+- первый последующий reboot потерял 2323 (причина точно не установлена; принтер остался рабочим, `/app/app` и `tinatest` были живы). Recovery-payload восстановил rootshell, поставил dropbear и ключ;
+- чистая перезагрузка **без USB**: через ~24 с поднялись `/app/app` (UI), `tinatest` (8887/8888), 2323 (rootshell), 22 (dropbear). SSH по ed25519-ключу: `uid=0(root)`. `S99swupdate_autorun` md5 совпадает с recovery-скриптом, `.stock` и `/etc/rc.local` не изменены;
 - это доказывает persistence overlay: root-доступ не зависит от флешки.
 
 `2323` закрыт: hardened-версия `S99swupdate_autorun` (md5 `a411da7d...`) запускает только dropbear, без rootshell. Бинарник `/opt/bin/rootshell` оставлен для ручного аварийного запуска; для этого нужно явно запустить его и при необходимости разрешить 2323 в iptables. Предыдущая recovery-версия `S99` сохранена как `.recovery` (md5 `52f168...`), штатная — как `.stock`.
@@ -289,7 +291,7 @@ host=pc
 
 ### 3.7. Полный payload, recovery, hardening и persistence на реальном принтере
 
-Первый payload (9 840 байт, SHA-256 `e6afc41a...`) записал 423-байтовый `S99` с запуском `rootshell`. После записи на USB и перезагрузки root-shell поднялся на `192.168.3.45:2323`; `id` → `uid=0(root)`. Однако следующий reboot потерял 2323: принтер остался жив, `/app/app` слушал 8887/8888, но 22/2323 были закрыты. Точная причина не установлена; наиболее вероятны незавершённый `sync` overlay перед выключением и гонка с обработкой `update.bin`. Прошивка и `/etc/rc.local` при этом не менялись.
+Первый payload (9 840 байт, SHA-256 `e6afc41a...`) записал 423-байтовый `S99` с запуском `rootshell`. После записи на USB и перезагрузки root-shell поднялся на `192.168.3.45:2323`; `id` → `uid=0(root)`. Однако следующий reboot потерял 2323: принтер остался жив, `/app/app` работал (UI), 8887/8888 слушал `tinatest`, но 22/2323 были закрыты. Точная причина не установлена; наиболее вероятны незавершённый `sync` overlay перед выключением и гонка с обработкой `update.bin`. Прошивка и `/etc/rc.local` при этом не менялись.
 
 Для восстановления собран `exploit/recovery_update.bin` (2 780 736 байт, SHA-256 `fce6c1df...`):
 
@@ -302,7 +304,7 @@ host=pc
 
 | Проверка | Результат |
 |---|---|
-| 8887/8888 | open, `/app/app` PID 1391 |
+| 8887/8888 | open, `tinatest` PID 1469 (не `/app/app`) |
 | 2323 | open, `/opt/bin/rootshell` PID 1478, `uid=0` |
 | 22 | open, dropbear PID 1490, key-only |
 | SSH ed25519 | `Pubkey auth succeeded`, `uid=0(root)` |
@@ -314,7 +316,7 @@ host=pc
 
 | Проверка | Результат |
 |---|---|
-| 8887/8888 | open, `/app/app` PID 1392 (через ~50 с) |
+| 8887/8888 | open, `tinatest` PID 1469 (через ~50 с); `/app/app` — UI, без локального TCP |
 | 2323 | **closed**, процесса rootshell нет |
 | 22 | open, dropbear PID 1474, key-only (через ~54 с) |
 | SSH ed25519 | `Pubkey auth succeeded`, `uid=0(root)` |
@@ -475,8 +477,8 @@ tar zxf setup.tar.gz
 
 ## 6. Сеть и скрытые сервисы
 
-- `192.168.3.45`: штатно открыты **8887/tcp** и **8888/tcp** (`/app/app`); после установки dropbear — 22/tcp; 2323/tcp был открыт recovery-версией, сейчас закрыт hardened-версией `S99`. 80/443/1883/9883/18910/20001 закрыты. MAC `bc:fd:0c:c4:2c:48` (Shenzhen Phaten — Wi-Fi модуль).
-- В приложении есть Mongoose HTTP/WebSocket (`mg_http_upload`, `authMode`, `access_token`) и AWS Kinesis WebRTC/libwebsockets; 8888, вероятно, локальный HTTP/upload, 8887 — WebRTC/служебный. Анонимного root-доступа через них не найдено; для полноценного анализа нужен LAN mode/учётные данные.
+- `192.168.3.45`: штатно открыты **8887/tcp** и **8888/tcp** (`tinatest`, тестовый фреймворк Tina — **не** API принтера); после установки dropbear — 22/tcp; 2323/tcp был открыт recovery-версией, сейчас закрыт hardened-версией `S99`. 80/443/1883/9883/18910/20001 закрыты. MAC `bc:fd:0c:c4:2c:48` (Shenzhen Phaten — Wi-Fi модуль).
+- `/app/app` не поднимает локальный TCP-API: в текущем cloud-режиме он слушает UDP 45783 и держит исходящие соединения. Mongoose/WebSocket (`mg_http_upload`, `authMode`, `access_token`), AWS Kinesis и libwebsockets относятся к cloud/WebRTC/LAN-инфраструктуре; для полноценного анализа нужен LAN mode/учётные данные. Анонимного root-доступа через 8887/8888 не найдено.
 - OTA/MQTT: `mqtt-universe.anycubic.com:8883`, клиентские сертификаты `/user/client.crt`, `/user/client.key`; в cloud-режиме без сертификата принтера сообщения не подделать. LAN mode (9883) в текущей сети не наблюдался.
 - Штатного SSH/telnet/dropbear в rootfs нет; root-доступ получен через найденную уязвимость. Dropbear с glibc 2.27 поставлен в `/opt` и запускается из `S99`.
 
@@ -489,7 +491,7 @@ tar zxf setup.tar.gz
 - payload доставлен через USB; root-shell на 2323 получен;
 - recovery-payload восстановил доступ после неудачного reboot и поставил dropbear;
 - SSH key-only проверен, persistence подтверждён чистой перезагрузкой без USB;
-- 2323 закрыт: hardened `S99` (1 243 байта, md5 `a411...`) без автозапуска rootshell; текущий rootshell убит; hardened boot проверен (22/8887/8888, 2323 closed);
+- 2323 закрыт: hardened `S99` (1 243 байта, md5 `a411...`) без автозапуска rootshell; текущий rootshell убит; hardened boot проверен (22 + `tinatest` 8887/8888, 2323 closed);
 - `/etc/rc.local` и штатный `S99` backup не изменены.
 
 ### 7.2. Что осталось
@@ -549,10 +551,10 @@ tar zxf setup.tar.gz
 | SSH ed25519, key-only | подтверждено: `Pubkey auth succeeded`, `uid=0(root)` |
 | S99 hardened | 1 243 байта, md5 `a411da7d...`, `sh -n` OK |
 | 2323 после hardening | **closed**, процесса rootshell нет |
-| Persistence после reboot без USB | подтверждено: hardened boot 22/8887/8888 через ~54 с, 2323 closed |
+| Persistence после reboot без USB | подтверждено: hardened boot 22 + `tinatest` 8887/8888 через ~54 с, 2323 closed |
 | Подпись SWUpdate | не преодолевалась; payload без SWU |
 | Rinkhals Spe B `aGVscF9zb3Nf` | в Spe A 3.1.5 отсутствует |
-| Сеть 8887/8888 | open, `/app/app` работает; root через них не найден |
+| Сеть 8887/8888 | open, `tinatest`; `/app/app` — UDP 45783; root через них не найден |
 
 ## 10. Файлы
 

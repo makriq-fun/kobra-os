@@ -1,0 +1,19 @@
+Warning: Permanently added '192.168.3.45' (ED25519) to the list of known hosts.
+** WARNING: connection is not using a post-quantum key exchange algorithm.
+** This session may be vulnerable to "store now, decrypt later" attacks.
+** The server may need to be upgraded. See https://openssh.com/pq.html
+ls: /usr/bin/python*: No such file or directory
+ls: /usr/bin/opkg: No such file or directory
+ls: /usr/bin/gcc: No such file or directory
+ls: /usr/bin/cc: No such file or directory
+===
+===
+===
+Filesystem                Size      Used Available Use% Mounted on
+overlayfs:/overlay      119.9M      9.0M    108.3M   8% /
+/dev/by-name/rootfs_data
+                        119.9M      9.0M    108.3M   8% /overlay
+/dev/by-name/user       119.9M      1.5M    115.9M   1% /user
+/dev/by-name/UDISK        6.5G    639.9M      5.9G  10% /mnt/UDISK
+===
+3.17 3.14 2.99 4/109 2321

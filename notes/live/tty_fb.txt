@@ -1,0 +1,86 @@
+Warning: Permanently added '192.168.3.45' (ED25519) to the list of known hosts.
+** WARNING: connection is not using a post-quantum key exchange algorithm.
+** This session may be vulnerable to "store now, decrypt later" attacks.
+** The server may need to be upgraded. See https://openssh.com/pq.html
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 console -> ../../devices/virtual/tty/console
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 ptmx -> ../../devices/virtual/tty/ptmx
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty -> ../../devices/virtual/tty/tty
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty0 -> ../../devices/virtual/tty/tty0
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty1 -> ../../devices/virtual/tty/tty1
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty10 -> ../../devices/virtual/tty/tty10
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty11 -> ../../devices/virtual/tty/tty11
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty12 -> ../../devices/virtual/tty/tty12
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty13 -> ../../devices/virtual/tty/tty13
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty14 -> ../../devices/virtual/tty/tty14
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty15 -> ../../devices/virtual/tty/tty15
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty16 -> ../../devices/virtual/tty/tty16
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty17 -> ../../devices/virtual/tty/tty17
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty18 -> ../../devices/virtual/tty/tty18
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty19 -> ../../devices/virtual/tty/tty19
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty2 -> ../../devices/virtual/tty/tty2
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty20 -> ../../devices/virtual/tty/tty20
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty21 -> ../../devices/virtual/tty/tty21
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty22 -> ../../devices/virtual/tty/tty22
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty23 -> ../../devices/virtual/tty/tty23
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty24 -> ../../devices/virtual/tty/tty24
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty25 -> ../../devices/virtual/tty/tty25
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty26 -> ../../devices/virtual/tty/tty26
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty27 -> ../../devices/virtual/tty/tty27
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty28 -> ../../devices/virtual/tty/tty28
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty29 -> ../../devices/virtual/tty/tty29
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty3 -> ../../devices/virtual/tty/tty3
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty30 -> ../../devices/virtual/tty/tty30
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty31 -> ../../devices/virtual/tty/tty31
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty32 -> ../../devices/virtual/tty/tty32
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty33 -> ../../devices/virtual/tty/tty33
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty34 -> ../../devices/virtual/tty/tty34
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty35 -> ../../devices/virtual/tty/tty35
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty36 -> ../../devices/virtual/tty/tty36
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty37 -> ../../devices/virtual/tty/tty37
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty38 -> ../../devices/virtual/tty/tty38
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty39 -> ../../devices/virtual/tty/tty39
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty4 -> ../../devices/virtual/tty/tty4
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty40 -> ../../devices/virtual/tty/tty40
+lrwxrwxrwx    1 root     root             0 Nov 28 01:53 tty41 -> ../../devices/virtual/tty/tty41
+===SERIAL
+===FB
+480,544
+32
+===INPUT
+I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+N: Name="sunxi-ts"
+P: Phys=sunxi_ts/input0
+S: Sysfs=/devices/platform/soc@3000000/2009c00.rtp/input/input0
+U: Uniq=
+H: Handlers=event0 
+B: PROP=0
+B: EV=b
+B: KEY=400 0 0 0 0 0 0 0 0 0 0
+B: ABS=3
+
+===BOOTRES
+-rwxrwxrwx    1 root     root        522294 Jan  1  1980 bootlogo.bmp
+-rwxrwxrwx    1 root     root        391734 Jan  1  1980 bootlogo_1.bmp
+-rwxrwxrwx    1 root     root           512 Jan  1  1980 magic.bin
+===MODULES
+8723du.ko
+8821cu.ko
+fuse.ko
+ipt_REJECT.ko
+iptable_filter.ko
+rtk_btusb.ko
+xt_LOG.ko
+xt_TCPMSS.ko
+xt_comment.ko
+xt_limit.ko
+===TOUCH
+module_raw input
+module skip nhead=1 ntail=1
+module pthres pmin=1
+module debounce drop_threshold=40
+module median depth=5
+module iir N=6 D=10
+module dejitter delta=100
+module linear
+
+8279 -3 -1412288 12 -4941 18807080 65536 480 272

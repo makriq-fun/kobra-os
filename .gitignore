@@ -13,3 +13,13 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# Large/proprietary live dumps (reproducible from the device/firmware)
+/notes/live/app
+/notes/live/dsp0A.bin
+/notes/live/dsp0B.bin
+/notes/live/boot0.bin
+/notes/live/bootA.bin
+/notes/live/env.bin
+/notes/live/dt.tar
+/notes/live/dsp_dictionary.bin
