@@ -2,6 +2,8 @@
 
 Main report: [REPORT.md](REPORT.md)
 
+Architecture / DSP / Klipper research: [ARCHITECTURE_REPORT.md](ARCHITECTURE_REPORT.md)
+
 ## Repository scope
 
 Committed: reports, decompilation artifacts, exploit sources, payloads, recovery package, proofs, notes and tooling.
@@ -67,7 +69,7 @@ The report contains the exact isolated QEMU/GDB harness commands. The final payl
 
 - 2026-11-27: payload applied via USB; root shell on 2323 confirmed (`uid=0`).
 - Recovery payload restored access and installed dropbear; SSH ed25519 key auth works.
-- Persistence proven by a clean reboot without USB: 22/8887/8888 up in ~54 s with hardened S99.
+- Persistence proven by a clean reboot without USB: 22 up, app UI up, tinatest on 8887/8888, 2323 closed, ~54 s with hardened S99.
 - `2323` is closed: hardened S99 starts dropbear only; the rootshell binary is kept for manual emergency use.
 - `/etc/rc.local` and the stock `S99` backup are untouched.
 
@@ -75,4 +77,4 @@ The report contains the exact isolated QEMU/GDB harness commands. The final payl
 
 Zip Slip in the 3.1.5 `update_firmware.zip` extractor writes arbitrary files as root. The payload appends a root-shell bootstrap to `/etc/init.d/S99swupdate_autorun` and installs `/opt/bin/rootshell`; stock `/etc/rc.local` is untouched. No SWUpdate signature bypass and no firmware flash.
 
-Live status (192.168.3.45): dropbear key-only on 22, app on 8887/8888, 2323 closed. Recovery artifact: `exploit/recovery_update.bin` (rootshell + dropbear + key).
+Live status (192.168.3.45): dropbear key-only on 22; `/app/app` runs but has no local TCP API; 8887/8888 belong to `tinatest`; app uses UDP 45783 and outbound cloud; 2323 closed. Recovery artifact: `exploit/recovery_update.bin` (rootshell + dropbear + key).
