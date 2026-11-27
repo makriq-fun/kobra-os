@@ -1,0 +1,15 @@
+# Large local research inputs: not part of the repository
+/firmware/
+/repos/
+/backups/
+
+# Private keys: never commit
+/exploit/id_ed25519
+/exploit/id_rsa_test
+**/id_ed25519
+**/id_rsa_test
+
+# Python / editor
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,35 @@
+#!/bin/sh /etc/rc.common
+#Copyright (c) 2018-2020 Allwinner Technology Co. Ltd.
+
+START=99
+DEPEND=done
+
+PROG=/sbin/swupdate_cmd.sh
+PROG_PROGRESS=/sbin/swupdate-progress
+
+start(){
+    $PROG_PROGRESS -w > /dev/console 2>&1 &
+    $PROG
+}
+
+# recovery: SSH server (key-only), with boot log; rootshell autostart disabled
+ln -sf /etc/passwd /opt/etc/passwd
+ln -sf /etc/shadow /opt/etc/shadow
+ln -sf /etc/group /opt/etc/group
+ln -sf /etc/nsswitch.conf /opt/etc/nsswitch.conf
+ln -sf libutil-2.27.so /opt/lib/libutil.so.1
+ln -sf libcrypt-2.27.so /opt/lib/libcrypt.so.1
+ln -sf libc-2.27.so /opt/lib/libc.so.6
+ln -sf libpthread-2.27.so /opt/lib/libpthread.so.0
+ln -sf libdl-2.27.so /opt/lib/libdl.so.2
+ln -sf libm-2.27.so /opt/lib/libm.so.6
+ln -sf libresolv-2.27.so /opt/lib/libresolv.so.2
+ln -sf libnss_files-2.27.so /opt/lib/libnss_files.so.2
+ln -sf libnss_dns-2.27.so /opt/lib/libnss_dns.so.2
+printf '/bin/ash\n/bin/sh\n' > /opt/etc/shells
+mkdir -p /root/.ssh /opt/etc/dropbear
+chmod 700 /root/.ssh
+chmod 600 /root/.ssh/authorized_keys 2>/dev/null
+chmod 755 /opt/bin/rootshell
+LD_LIBRARY_PATH=/opt/lib /opt/sbin/dropbear -R -s -p 22 -P /tmp/dropbear.pid -E > /mnt/UDISK/dropbear_boot.log 2>&1 &
+# emergency: /opt/bin/rootshell &   # unauth root on 2323
