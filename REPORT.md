@@ -566,7 +566,7 @@ tar zxf setup.tar.gz
 - `hardened_S99swupdate_autorun` — hardened `S99` (1 243 байта, md5 `a411da7d...`), без автозапуска rootshell.
 - `dropbear_pkg.tar.gz`, `dropbear_pkg/` — dropbear + glibc 2.27 package.
 - `exploit/build_update_bin.py` — сборщик.
-- `exploit/id_ed25519*` — ключ, authorized в `/root/.ssh/authorized_keys`; SSH key-only.
+- `exploit/id_ed25519.pub` — публичный ключ, authorized в `/root/.ssh/authorized_keys`; приватный `id_ed25519` в репозиторий не коммитится.
 - `persist_S99.sh` — старый вариант автозапуска dropbear без recovery-симлинков.
 - `artifacts/proof/` — декомпиляция, логи, извлечённые файлы, ZIP, маркер, `recovery_session.txt`, `hardening_session.txt`.
 - `artifacts/decomp`, `decomp2` — полная декомпиляция затронутых функций.
