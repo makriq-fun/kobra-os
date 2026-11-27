@@ -40,7 +40,7 @@
 
 ### 2.1. Материалы
 
-Сохранены в `research/`:
+Сохранены в корне репозитория:
 
 - `repos/kobra2-fw-tools` — cardil/kobra2-fw-tools;
 - `repos/stealch-kobra2-fw-tools` — форк kobra2-fw-tools;
@@ -203,7 +203,7 @@ FUN_0025fc6c(src, dst,
 
 ### 3.4. Тест в изолированной среде
 
-Собран `research/exploit/update.bin` (9 840 байт):
+Собран `exploit/update.bin` (9 840 байт):
 
 ```text
 header: 14 17 0b 17 03 01 05 00 ...
@@ -356,7 +356,7 @@ id
 8. SSH после recovery:
 
 ```bash
-ssh -F /dev/null -i research/exploit/id_ed25519 root@192.168.3.45
+ssh -F /dev/null -i exploit/id_ed25519 root@192.168.3.45
 ```
 
 Штатный `rc.local` по-прежнему запускает `/app/app`, поэтому даже при сбое нашего init-скрипта принтер должен нормально подняться. Root-shell запускается из `S99swupdate_autorun` (S99, после `S95done`).
@@ -398,7 +398,7 @@ strstr(url, "anycubicloud.com")
 ### 4.3. Сборка payload
 
 ```bash
-cd research/exploit
+cd exploit
 ./build_update_bin.py payload update.bin
 ```
 
@@ -556,27 +556,27 @@ tar zxf setup.tar.gz
 
 ## 10. Файлы
 
-- `research/exploit/update_marker.bin` — безопасный маркерный payload (256 байт).
-- `research/exploit/marker_payload/` — исходник маркера.
-- `research/exploit/update.bin` — первый payload (9 840 байт), SHA-256 `e6afc41a...`; ставит 423-байтовый `S99` с rootshell.
-- `research/exploit/recovery_update.bin` — recovery-payload (2 780 736 байт), SHA-256 `fce6c1df...`; rootshell + dropbear + ключ.
-- `research/exploit/update_rc_local.bin` — старый вариант с заменой `/etc/rc.local` (9 488 байт, не рекомендуется).
-- `research/exploit/payload/` — `etc/init.d/S99swupdate_autorun` (423 байта), `.stock`, `opt/bin/rootshell`.
-- `research/recovery_payload/` — recovery-версия `S99` (1 236 байт), `opt/bin/rootshell`, `opt/sbin/dropbear`, `opt/lib/*2.27*`, host keys, `authorized_keys`.
-- `research/hardened_S99swupdate_autorun` — hardened `S99` (1 243 байта, md5 `a411da7d...`), без автозапуска rootshell.
-- `research/dropbear_pkg.tar.gz`, `research/dropbear_pkg/` — dropbear + glibc 2.27 package.
-- `research/exploit/build_update_bin.py` — сборщик.
-- `research/exploit/id_ed25519*` — ключ, authorized в `/root/.ssh/authorized_keys`; SSH key-only.
-- `research/persist_S99.sh` — старый вариант автозапуска dropbear без recovery-симлинков.
-- `research/artifacts/proof/` — декомпиляция, логи, извлечённые файлы, ZIP, маркер, `recovery_session.txt`, `hardening_session.txt`.
-- `research/artifacts/decomp`, `decomp2` — полная декомпиляция затронутых функций.
-- `research/tools/` — `DumpRefs.java`, `Callers.java`, preload-harness, decrypt-скрипты.
-- `research/firmware/K2P_3.1.5/rootfs-pristine` — чистый rootfs 3.1.5.
-- `research/firmware/K2P_3.1.5/rootfs-ext` — тестовый rootfs с результатами эксплуатации.
-- `research/notes/` — сырые выгрузки, сканы, заметки.
+- `exploit/update_marker.bin` — безопасный маркерный payload (256 байт).
+- `exploit/marker_payload/` — исходник маркера.
+- `exploit/update.bin` — первый payload (9 840 байт), SHA-256 `e6afc41a...`; ставит 423-байтовый `S99` с rootshell.
+- `exploit/recovery_update.bin` — recovery-payload (2 780 736 байт), SHA-256 `fce6c1df...`; rootshell + dropbear + ключ.
+- `exploit/update_rc_local.bin` — старый вариант с заменой `/etc/rc.local` (9 488 байт, не рекомендуется).
+- `exploit/payload/` — `etc/init.d/S99swupdate_autorun` (423 байта), `.stock`, `opt/bin/rootshell`.
+- `recovery_payload/` — recovery-версия `S99` (1 236 байт), `opt/bin/rootshell`, `opt/sbin/dropbear`, `opt/lib/*2.27*`, host keys, `authorized_keys`.
+- `hardened_S99swupdate_autorun` — hardened `S99` (1 243 байта, md5 `a411da7d...`), без автозапуска rootshell.
+- `dropbear_pkg.tar.gz`, `dropbear_pkg/` — dropbear + glibc 2.27 package.
+- `exploit/build_update_bin.py` — сборщик.
+- `exploit/id_ed25519*` — ключ, authorized в `/root/.ssh/authorized_keys`; SSH key-only.
+- `persist_S99.sh` — старый вариант автозапуска dropbear без recovery-симлинков.
+- `artifacts/proof/` — декомпиляция, логи, извлечённые файлы, ZIP, маркер, `recovery_session.txt`, `hardening_session.txt`.
+- `artifacts/decomp`, `decomp2` — полная декомпиляция затронутых функций.
+- `tools/` — `DumpRefs.java`, `Callers.java`, preload-harness, decrypt-скрипты.
+- `firmware/K2P_3.1.5/rootfs-pristine` — чистый rootfs 3.1.5.
+- `firmware/K2P_3.1.5/rootfs-ext` — тестовый rootfs с результатами эксплуатации.
+- `notes/` — сырые выгрузки, сканы, заметки.
 
 ## 11. Итоговая рекомендация
 
-Root на Spe A 3.1.5 получен **без разборки** через Zip Slip в `update_firmware.zip`; на живом принтере работает dropbear/SSH (22, key-only), 2323 закрыт hardened-версией `S99`, persistence подтверждён чистой перезагрузкой без USB. Для повторения — `research/exploit/update.bin`; для восстановления — `research/exploit/recovery_update.bin`.
+Root на Spe A 3.1.5 получен **без разборки** через Zip Slip в `update_firmware.zip`; на живом принтере работает dropbear/SSH (22, key-only), 2323 закрыт hardened-версией `S99`, persistence подтверждён чистой перезагрузкой без USB. Для повторения — `exploit/update.bin`; для восстановления — `exploit/recovery_update.bin`.
 
 Ближайшие действия: сделать бэкап `/user`, `/etc` и eMMC, сохранить `swupdate_public.pem`. Только после бэкапа — свой ключ SWUpdate и custom SWU. Rinkhals в исходном виде к Spe A неприменим (Spe B/RV1106/uClibc, отсутствует `channel`/`aGVscF9zb3Nf`); правильный путь — пересборка компонентов под ARMv7/glibc 2.23 или Rinkhals-подобный стек поверх нашей root-базы.

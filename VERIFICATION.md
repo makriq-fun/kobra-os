@@ -22,7 +22,7 @@
 
 AES-256-CBC (без паддинга, тело кратно 16) с ключом/IV из `FUN_00023cb0` расшифровывает заводской `update.bin` в **валидный ZIP с `update/update.swu`** (55 830 016 байт). Ключи `78B6A614...` / `54E37626...` — настоящие заводские.
 
-`research/exploit/update.bin` (9 488 байт, sha256 `5ef4c529...`): magic/версия/байт7=00/size=9456/MD5 тела — все поля корректны, расшифровка моим openssl даёт ZIP, побайтно равный `artifacts/proof/update_firmware.zip`, с записями `../../etc/rc.local`, `../../etc/rc.local.stock`, `../../opt/bin/rootshell`, содержимое каждой равно файлам из `payload/` (sha256 сверены).
+`exploit/update.bin` (9 488 байт, sha256 `5ef4c529...`): magic/версия/байт7=00/size=9456/MD5 тела — все поля корректны, расшифровка моим openssl даёт ZIP, побайтно равный `artifacts/proof/update_firmware.zip`, с записями `../../etc/rc.local`, `../../etc/rc.local.stock`, `../../opt/bin/rootshell`, содержимое каждой равно файлам из `payload/` (sha256 сверены).
 
 ### 2. Zip Slip в `FUN_001e7f18` — подтверждено (и сильнее, чем заявлено)
 
