@@ -7,8 +7,8 @@ use std::io;
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, c_int, PollFd, RawFd, Termios, F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK,
-    O_RDWR, POLLIN, POLLOUT, TCSANOW,
+    self, c_int, PollFd, RawFd, Termios, F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR,
+    POLLIN, POLLOUT, TCSANOW,
 };
 
 pub struct Pty {
@@ -75,10 +75,7 @@ impl Pty {
         }
 
         crate::log_info!("pty: master fd {} slave {}", master, slave_path);
-        Ok(Self {
-            master,
-            slave_path,
-        })
+        Ok(Self { master, slave_path })
     }
 
     pub fn fd(&self) -> RawFd {
@@ -184,9 +181,28 @@ impl Drop for Pty {
     }
 }
 
-/// Create a symlink for a stable Klipper `serial:` path.
-pub fn link_pty(link: &str, target: &str) -> io::Result<()> {
-    let _ = std::fs::remove_file(link);
-    std::os::unix::fs::symlink(target, link)?;
-    Ok(())
+/// A symlink created by this process. Refuse to overwrite an existing path.
+pub struct PtyLink {
+    path: String,
+    target: String,
+}
+
+impl PtyLink {
+    pub fn create(path: &str, target: &str) -> io::Result<Self> {
+        std::os::unix::fs::symlink(target, path)?;
+        Ok(Self {
+            path: path.into(),
+            target: target.into(),
+        })
+    }
+}
+
+impl Drop for PtyLink {
+    fn drop(&mut self) {
+        if std::fs::read_link(&self.path)
+            .is_ok_and(|path| path == std::path::Path::new(&self.target))
+        {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }

@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use dsp_bridge::klipper::{
-    decode_uint, encode_frame, encode_uint, FrameParser, KlipperClient, Link,
-    LinkStats, RESP_CLOCK, RESP_CONFIG, RESP_IDENTIFY, RESP_UPTIME,
+    decode_uint, encode_frame, encode_uint, FrameParser, KlipperClient, Link, LinkStats,
+    RESP_CLOCK, RESP_CONFIG, RESP_IDENTIFY, RESP_UPTIME,
 };
 
 const DICTIONARY: &str = r#"{
@@ -35,7 +35,7 @@ struct MockDsp {
 impl MockDsp {
     fn new() -> Self {
         Self {
-            dictionary: DICTIONARY.as_bytes().to_vec(),
+            dictionary: miniz_oxide::deflate::compress_to_vec_zlib(DICTIONARY.as_bytes(), 6),
             ..Default::default()
         }
     }
@@ -82,7 +82,7 @@ impl MockDsp {
             }
             _ => return,
         };
-        let frame = encode_frame(seq & 0x0f, &body);
+        let frame = encode_frame((seq + 1) & 0x0f, &body);
         self.out.extend(frame);
     }
 }

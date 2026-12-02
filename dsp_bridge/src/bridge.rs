@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
-use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLOUT};
+use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{FrameParser, Link, LinkStats};
+use crate::klipper::{Link, LinkStats};
 use crate::lock::InstanceLock;
 use crate::proc;
-use crate::pty::link_pty;
+use crate::pty::PtyLink;
 use crate::watchdog::Watchdog;
 
 pub static STOP: AtomicBool = AtomicBool::new(false);
@@ -63,37 +63,37 @@ impl Default for BridgeConfig {
 }
 
 pub struct Bridge {
-    _lock: InstanceLock,
     host: HostIo,
     dsp: DspTransport,
     watchdog: Option<Watchdog>,
     cfg: BridgeConfig,
-    link_path: Option<String>,
-    host_parser: FrameParser,
-    dsp_parser: FrameParser,
-    to_dsp: VecDeque<u8>,
-    to_host: VecDeque<u8>,
-    seen_host: bool,
-    host_frames: u64,
-    dsp_frames: u64,
-    invalid_host: u64,
-    invalid_dsp: u64,
+    _pty_link: Option<PtyLink>,
+    _lock: InstanceLock,
 }
 
 impl Bridge {
     pub fn open(cfg: BridgeConfig) -> Result<Self> {
+        if cfg.max_spill == 0 {
+            return Err(Error::invalid("spill limit must be positive"));
+        }
+        DspTransport::check_platform()?;
         install_signal_handlers();
         let lock = InstanceLock::acquire(&cfg.lock_path)?;
 
-        if proc::app_running() {
-            if cfg.takeover {
-                proc::stop_stock_apps(Duration::from_secs(8))?;
-            } else {
-                return Err(Error::busy(
-                    "factory /app/app is running; stop it or pass --takeover",
-                ));
-            }
+        if cfg.takeover || proc::app_running()? {
+            return Err(Error::busy(
+                "factory app takeover is unsafe; exclusive ownership is required",
+            ));
         }
+        let host = if let Some(bind) = &cfg.tcp_bind {
+            HostIo::open_tcp(bind)?
+        } else {
+            HostIo::open_pty()?
+        };
+        let pty_link = match (&cfg.pty_link, host.slave_path()) {
+            (Some(link), Some(slave)) => Some(PtyLink::create(link, slave)?),
+            _ => None,
+        };
 
         let watchdog = if cfg.no_watchdog {
             crate::log_warn!("watchdog: disabled by --no-watchdog");
@@ -105,23 +105,7 @@ impl Bridge {
             )?)
         };
 
-        let link_path = cfg.pty_link.clone();
-        let host = if let Some(bind) = &cfg.tcp_bind {
-            HostIo::open_tcp(bind)?
-        } else {
-            HostIo::open_pty()?
-        };
-
-        crate::log_info!("bridge: opening DSP transport");
         let dsp = DspTransport::open(cfg.dsp.clone())?;
-
-        if let (Some(link), Some(slave)) = (&cfg.pty_link, host.slave_path()) {
-            if let Err(e) = link_pty(link, slave) {
-                crate::log_warn!("pty: cannot create link {link}: {e}");
-            } else {
-                crate::log_info!("pty: {link} -> {slave}");
-            }
-        }
         if let Some(path) = host.slave_path() {
             println!("PTY_READY {path}");
             use std::io::Write;
@@ -134,236 +118,64 @@ impl Bridge {
             dsp,
             watchdog,
             cfg,
-            link_path,
-            host_parser: FrameParser::new(),
-            dsp_parser: FrameParser::new(),
-            to_dsp: VecDeque::with_capacity(4096),
-            to_host: VecDeque::with_capacity(4096),
-            seen_host: false,
-            host_frames: 0,
-            dsp_frames: 0,
-            invalid_host: 0,
-            invalid_dsp: 0,
+            _pty_link: pty_link,
         })
     }
 
     pub fn run(mut self) -> Result<()> {
-        crate::log_info!("bridge: running (Ctrl-C to stop)");
-        let mut host_buf = [0u8; 4096];
-        let mut dsp_buf = [0u8; 4096];
-        let mut last_stats = Instant::now();
-        let mut last_empty_log = Instant::now();
-
-        while !STOP.load(Ordering::SeqCst) {
-            let host_fd = self.host.fd();
-            let dsp_fd = self.dsp.rpmsg_fd();
-            let mut events = POLLIN;
-            if !self.to_host.is_empty() {
-                events |= POLLOUT;
-            }
-            let mut fds = [
-                PollFd {
-                    fd: host_fd,
-                    events,
-                    revents: 0,
-                },
-                PollFd {
-                    fd: dsp_fd,
-                    events: POLLIN,
-                    revents: 0,
-                },
-            ];
-            let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 2, 10) };
-            if rc < 0 {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() == Some(ffi::EINTR) {
-                    continue;
+        let watchdog = &mut self.watchdog;
+        pump(
+            &mut self.host,
+            &mut self.dsp,
+            self.cfg.max_spill,
+            self.cfg.reconnect_grace,
+            &STOP,
+            || {
+                if let Some(watchdog) = watchdog {
+                    watchdog.feed()?;
                 }
-                return Err(Error::Io(e));
-            }
-
-            let host_revents = fds[0].revents;
-            let dsp_revents = fds[1].revents;
-
-            if host_revents & (POLLIN | POLLHUP | POLLERR) != 0 {
-                match self.host.read(&mut host_buf) {
-                    Ok(0) => {
-                        if self.seen_host {
-                            self.handle_host_loss()?;
-                        } else if last_empty_log.elapsed() > Duration::from_secs(5) {
-                            crate::log_debug!("bridge: waiting for Klipper on host fd");
-                            last_empty_log = Instant::now();
-                        }
-                    }
-                    Ok(n) => {
-                        self.seen_host = true;
-                        for frame in self.host_parser.feed(&host_buf[..n]) {
-                            self.host_frames += 1;
-                            crate::log_trace!(
-                                "host->dsp frame len={} id={}",
-                                frame.len(),
-                                frame.get(2).copied().unwrap_or(0)
-                            );
-                        }
-                        self.to_dsp.extend(&host_buf[..n]);
-                    }
-                    Err(e) if e.is_eio() => {
-                        if self.seen_host {
-                            self.handle_host_loss()?;
-                        }
-                    }
-                    Err(e) if e.is_eagain() || e.is_interrupted() => {}
-                    Err(e) => return Err(e),
-                }
-            }
-
-            if dsp_revents & (POLLIN | POLLERR | POLLHUP) != 0 {
-                let _ = self.dsp.poll_doorbell(0)?;
-            }
-
-            // Always drain the response ring: a doorbell can be coalesced or
-            // lost, the header is authoritative.
-            loop {
-                match self.dsp.read(&mut dsp_buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        for frame in self.dsp_parser.feed(&dsp_buf[..n]) {
-                            self.dsp_frames += 1;
-                            crate::log_trace!(
-                                "dsp->host frame len={} id={}",
-                                frame.len(),
-                                frame.get(2).copied().unwrap_or(0)
-                            );
-                        }
-                        self.to_host.extend(&dsp_buf[..n]);
-                    }
-                    Err(e) if e.is_eagain() => break,
-                    Err(e) => return Err(e),
-                }
-            }
-
-            // Host -> DSP.
-            while !self.to_dsp.is_empty() {
-                let (a, b) = self.to_dsp.as_slices();
-                let chunk = if a.is_empty() { b } else { a };
-                let n = self.dsp.write(chunk)?;
-                if n == 0 {
-                    break;
-                }
-                self.to_dsp.drain(..n);
-            }
-
-            // DSP -> host.
-            while !self.to_host.is_empty() {
-                let (a, b) = self.to_host.as_slices();
-                let chunk = if a.is_empty() { b } else { a };
-                let n = self.host.write(chunk)?;
-                if n == 0 {
-                    break;
-                }
-                self.to_host.drain(..n);
-            }
-
-            if self.to_dsp.len() > self.cfg.max_spill {
-                return Err(Error::protocol(format!(
-                    "host->DSP spill exceeded {} bytes; Klipper is not being serviced",
-                    self.cfg.max_spill
-                )));
-            }
-            if self.to_host.len() > self.cfg.max_spill {
-                return Err(Error::protocol(format!(
-                    "DSP->host spill exceeded {} bytes; host is not reading",
-                    self.cfg.max_spill
-                )));
-            }
-
-            self.dsp.check_health()?;
-
-            if let Some(wd) = self.watchdog.as_mut() {
-                wd.feed();
-            }
-
-            if last_stats.elapsed() > Duration::from_secs(5) {
-                let st = self.dsp.stats();
-                crate::log_info!(
-                    "stats: host_frames={} dsp_frames={} host->dsp={}B dsp->host={}B doorbells={} spill(d2h={} h2d={})",
-                    self.host_frames,
-                    self.dsp_frames,
-                    st.bytes_to_dsp,
-                    st.bytes_from_dsp,
-                    st.doorbells,
-                    self.to_host.len(),
-                    self.to_dsp.len()
-                );
-                last_stats = Instant::now();
-            }
-        }
-
-        crate::log_info!("bridge: stop requested");
+                Ok(())
+            },
+        )?;
         Ok(())
     }
-
-    fn handle_host_loss(&mut self) -> Result<()> {
-        crate::log_warn!(
-            "bridge: host disconnected ({} frames seen), DSP is no longer serviced",
-            self.host_frames
-        );
-        if self.cfg.reconnect_grace.is_zero() {
-            return Err(Error::Io(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "Klipper closed the PTY",
-            )));
-        }
-        let start = Instant::now();
-        let mut buf = [0u8; 256];
-        while start.elapsed() < self.cfg.reconnect_grace {
-            if STOP.load(Ordering::SeqCst) {
-                return Ok(());
-            }
-            match self.host.read(&mut buf) {
-                Ok(0) => {}
-                Ok(n) => {
-                    crate::log_info!("bridge: host reconnected, {n} bytes buffered");
-                    self.seen_host = true;
-                    self.to_dsp.extend(&buf[..n]);
-                    return Ok(());
-                }
-                Err(e) if e.is_eio() || e.is_eagain() || e.is_interrupted() => {}
-                Err(e) => return Err(e),
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        Err(Error::Io(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "Klipper did not reconnect within grace period",
-        )))
-    }
 }
 
-impl Drop for Bridge {
-    fn drop(&mut self) {
-        if let Some(path) = &self.link_path {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
-
-/// Run a bridge against an arbitrary `Link`; used by the test harness.
+/// Run the production byte pump with a software or hardware link.
 pub fn run_loop_generic<L: Link>(
     host: &mut HostIo,
     dsp: &mut L,
     max_spill: usize,
     stop: Arc<AtomicBool>,
 ) -> Result<LinkStats> {
-    let mut to_dsp: VecDeque<u8> = VecDeque::new();
-    let mut to_host: VecDeque<u8> = VecDeque::new();
-    let mut hb = [0u8; 4096];
-    let mut db = [0u8; 4096];
-    while !stop.load(Ordering::SeqCst) {
+    pump(host, dsp, max_spill, Duration::ZERO, &stop, || Ok(()))
+}
+
+pub(crate) fn pump<L: Link>(
+    host: &mut HostIo,
+    dsp: &mut L,
+    limit: usize,
+    reconnect_grace: Duration,
+    stop: &AtomicBool,
+    mut on_tick: impl FnMut() -> Result<()>,
+) -> Result<LinkStats> {
+    if limit == 0 {
+        return Err(Error::invalid("spill limit must be positive"));
+    }
+    let mut to_dsp = VecDeque::new();
+    let mut to_host = VecDeque::new();
+    let mut buffer = [0u8; 4096];
+    let mut seen_host = false;
+    let mut disconnect = None;
+    const STALL: Duration = Duration::from_secs(5);
+    let mut stalled = [None, None];
+
+    while !stop.load(Ordering::Relaxed) {
         let mut fds = [
             PollFd {
                 fd: host.fd(),
-                events: POLLIN,
+                events: (if to_dsp.len() < limit { POLLIN } else { 0 })
+                    | (if to_host.is_empty() { 0 } else { POLLOUT }),
                 revents: 0,
             },
             PollFd {
@@ -372,55 +184,103 @@ pub fn run_loop_generic<L: Link>(
                 revents: 0,
             },
         ];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 2, 10) };
+        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), fds.len() as _, 10) };
         if rc < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(ffi::EINTR) {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
-            return Err(Error::Io(e));
+            return Err(error.into());
         }
-        if fds[0].revents & (POLLIN | POLLHUP | POLLERR) != 0 {
-            match host.read(&mut hb) {
+        let host_events = fds[0].revents;
+        let dsp_events = fds[1].revents;
+        if host_events & POLLNVAL != 0 || dsp_events & (POLLERR | POLLHUP | POLLNVAL) != 0 {
+            return Err(Error::protocol("transport descriptor closed or failed"));
+        }
+        if dsp_events & POLLIN != 0 {
+            dsp.wait_event(0)?;
+        }
+
+        let mut disconnected = host_events & (POLLHUP | POLLERR) != 0;
+        if host_events & POLLIN != 0 && to_dsp.len() < limit {
+            let room = buffer.len().min(limit - to_dsp.len());
+            match host.read(&mut buffer[..room]) {
+                Ok(0) if host.slave_path().is_none() => disconnected = true,
                 Ok(0) => {}
-                Ok(n) => to_dsp.extend(&hb[..n]),
-                Err(e) if e.is_eio() => return Ok(dsp.stats()),
+                Ok(n) => {
+                    seen_host = true;
+                    disconnect = None;
+                    to_dsp.extend(&buffer[..n]);
+                }
+                Err(e) if e.is_eio() => disconnected = true,
                 Err(e) if e.is_eagain() || e.is_interrupted() => {}
                 Err(e) => return Err(e),
             }
         }
-        if fds[1].revents & POLLIN != 0 {
-            let _ = dsp.wait_event(0)?;
-        }
-        loop {
-            let n = dsp.recv(&mut db)?;
-            if n == 0 {
-                break;
+
+        if disconnected {
+            if seen_host || host.slave_path().is_none() {
+                let since = disconnect.get_or_insert_with(Instant::now);
+                if since.elapsed() >= reconnect_grace || !to_dsp.is_empty() || !to_host.is_empty() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Klipper disconnected",
+                    )
+                    .into());
+                }
+            } else {
+                on_tick()?;
             }
-            to_host.extend(&db[..n]);
+            // PTY HUP is level-triggered before the first slave open.
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
         }
-        while !to_dsp.is_empty() {
-            let (a, b) = to_dsp.as_slices();
-            let chunk = if a.is_empty() { b } else { a };
-            let n = dsp.send(chunk)?;
-            if n == 0 {
-                break;
+
+        if let Some(since) = disconnect {
+            if since.elapsed() >= reconnect_grace {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Klipper did not reconnect within grace period",
+                )
+                .into());
             }
-            to_dsp.drain(..n);
-        }
-        while !to_host.is_empty() {
-            let (a, b) = to_host.as_slices();
-            let chunk = if a.is_empty() { b } else { a };
-            let n = host.write(chunk)?;
-            if n == 0 {
-                break;
-            }
-            to_host.drain(..n);
-        }
-        if to_dsp.len() > max_spill || to_host.len() > max_spill {
-            return Err(Error::protocol("spill limit exceeded"));
+            continue;
         }
         dsp.check_health()?;
+        // Poll indices even when a doorbell was coalesced or lost.
+        if to_host.len() < limit {
+            let room = buffer.len().min(limit - to_host.len());
+            let n = dsp.recv(&mut buffer[..room])?;
+            to_host.extend(&buffer[..n]);
+        }
+        let sent = drain(&mut to_dsp, |bytes| dsp.send(bytes))?;
+        let received = drain(&mut to_host, |bytes| host.write(bytes))?;
+        for (index, (empty, progress)) in
+            [(to_dsp.is_empty(), sent), (to_host.is_empty(), received)]
+                .into_iter()
+                .enumerate()
+        {
+            if empty || progress {
+                stalled[index] = None;
+            } else if stalled[index].get_or_insert_with(Instant::now).elapsed() >= STALL {
+                return Err(Error::timeout("bridge queue made no progress for 5s"));
+            }
+        }
+        on_tick()?;
     }
     Ok(dsp.stats())
+}
+
+fn drain(queue: &mut VecDeque<u8>, mut write: impl FnMut(&[u8]) -> Result<usize>) -> Result<bool> {
+    let (a, b) = queue.as_slices();
+    let chunk = if a.is_empty() { b } else { a };
+    if chunk.is_empty() {
+        return Ok(false);
+    }
+    let n = write(chunk)?;
+    if n > chunk.len() {
+        return Err(Error::protocol("write count exceeds supplied buffer"));
+    }
+    queue.drain(..n);
+    Ok(n != 0)
 }

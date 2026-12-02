@@ -75,31 +75,37 @@ pub struct FrameParser {
 
 impl FrameParser {
     pub fn new() -> Self {
-        Self { buf: Vec::with_capacity(256) }
+        Self {
+            buf: Vec::with_capacity(256),
+        }
     }
 
     pub fn feed(&mut self, data: &[u8]) -> Vec<Vec<u8>> {
         self.buf.extend_from_slice(data);
         let mut out = Vec::new();
-        loop {
-            if self.buf.len() < 2 {
-                break;
-            }
-            let len = self.buf[0] as usize;
-            if !(MESSAGE_MIN..=MESSAGE_MAX).contains(&len) {
-                self.buf.remove(0);
+        let mut consumed = 0;
+        while consumed < self.buf.len() {
+            let tail = &self.buf[consumed..];
+            // Reject invalid headers before waiting for a full candidate.
+            if !(MESSAGE_MIN..=MESSAGE_MAX).contains(&(tail[0] as usize)) {
+                consumed += 1;
                 continue;
             }
-            if self.buf.len() < len {
-                break;
-            }
-            if check_frame(&self.buf[..len]) <= 0 {
-                self.buf.remove(0);
+            if tail.len() >= 2 && tail[1] & !MESSAGE_SEQ_MASK != MESSAGE_DEST {
+                consumed += 1;
                 continue;
             }
-            let frame: Vec<u8> = self.buf.drain(..len).collect();
-            out.push(frame);
+            match check_frame(tail) {
+                0 => break,
+                -1 => consumed += 1,
+                n => {
+                    let len = n as usize;
+                    out.push(tail[..len].to_vec());
+                    consumed += len;
+                }
+            }
         }
+        self.buf.drain(..consumed);
         out
     }
 
@@ -128,32 +134,34 @@ pub fn encode_uint(value: u32, out: &mut Vec<u8>) {
 }
 
 pub fn decode_uint(data: &[u8], pos: &mut usize) -> Result<u32> {
-    let mut value: u32 = 0;
-    let mut count = 0;
-    loop {
-        if *pos >= data.len() {
-            return Err(Error::protocol("truncated varint"));
-        }
-        let c = data[*pos];
+    let first = *data
+        .get(*pos)
+        .ok_or_else(|| Error::protocol("truncated varint"))?;
+    let mut value = u32::from(first & 0x7f);
+    if first & 0x60 == 0x60 {
+        value |= !0x7f;
+    }
+    for count in 0..5 {
+        let c = *data
+            .get(*pos)
+            .ok_or_else(|| Error::protocol("truncated varint"))?;
         *pos += 1;
-        value = (value << 7) | (c & 0x7f) as u32;
-        count += 1;
-        if c & 0x80 == 0 {
-            break;
+        if count != 0 {
+            value = (value << 7) | u32::from(c & 0x7f);
         }
-        if count >= 5 {
-            return Err(Error::protocol("varint too long"));
+        if c & 0x80 == 0 {
+            return Ok(value);
         }
     }
-    Ok(value)
+    Err(Error::protocol("varint too long"))
 }
 
 pub fn decode_byte(data: &[u8], pos: &mut usize) -> Result<u8> {
-    Ok(decode_uint(data, pos)? as u8)
+    u8::try_from(decode_uint(data, pos)?).map_err(|_| Error::protocol("byte out of range"))
 }
 
 pub fn decode_short(data: &[u8], pos: &mut usize) -> Result<u16> {
-    Ok(decode_uint(data, pos)? as u16)
+    u16::try_from(decode_uint(data, pos)?).map_err(|_| Error::protocol("short out of range"))
 }
 
 pub fn decode_string(data: &[u8], pos: &mut usize) -> Result<Vec<u8>> {
@@ -172,28 +180,15 @@ pub fn decode_string(data: &[u8], pos: &mut usize) -> Result<Vec<u8>> {
 
 /// Find a command or response id in the Klipper JSON dictionary.
 pub fn lookup_id(dictionary: &str, name: &str) -> Option<u8> {
-    let exact = format!("\"{name}\"");
-    let prefix = format!("\"{name} ");
-    let start = dictionary
-        .find(&exact)
-        .or_else(|| dictionary.find(&prefix))?;
-    let rest = &dictionary[start..];
-    let colon = rest.find(':')?;
-    let mut digits = rest[colon + 1..].trim_start();
-    if let Some(stripped) = digits.strip_prefix('-') {
-        digits = stripped;
-    }
-    let n: u32 = digits
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect::<String>()
-        .parse()
-        .ok()?;
-    if n <= u8::MAX as u32 {
-        Some(n as u8)
-    } else {
-        None
-    }
+    let value: serde_json::Value = serde_json::from_str(dictionary).ok()?;
+    ["commands", "responses"].iter().find_map(|section| {
+        value[section].as_object()?.iter().find_map(|(format, id)| {
+            if format.split_whitespace().next()? != name {
+                return None;
+            }
+            u8::try_from(id.as_u64()?).ok().filter(|id| *id < 128)
+        })
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -244,7 +239,7 @@ impl<L: Link> KlipperClient<L> {
     pub fn new(link: L) -> Self {
         Self {
             link,
-            seq: 1,
+            seq: 0,
             frame_buf: VecDeque::new(),
             parser: FrameParser::new(),
             dictionary: String::new(),
@@ -261,27 +256,17 @@ impl<L: Link> KlipperClient<L> {
         &self.dictionary
     }
 
-    fn next_seq(&mut self) -> u8 {
-        let s = self.seq;
-        self.seq = (self.seq + 1) & MESSAGE_SEQ_MASK;
-        if self.seq == 0 {
-            self.seq = 1;
-        }
-        s
-    }
-
-    fn send_payload(&mut self, payload: &[u8]) -> Result<()> {
-        let frame = encode_frame(self.next_seq(), payload);
+    fn send_frame(&mut self, frame: &[u8], deadline: u64) -> Result<()> {
         let mut off = 0;
         while off < frame.len() {
+            if crate::time::now_ms() >= deadline {
+                return Err(Error::timeout("link stalled while sending"));
+            }
             let n = self.link.send(&frame[off..])?;
             if n == 0 {
-                if !self.link.wait_event(10)? {
-                    return Err(Error::timeout("link stalled while sending"));
-                }
-            } else {
-                off += n;
+                self.link.wait_event(2)?;
             }
+            off += n;
         }
         Ok(())
     }
@@ -317,58 +302,75 @@ impl<L: Link> KlipperClient<L> {
     }
 
     /// Wait for a response with `response_id`, discarding unrelated frames.
-    pub fn request(
+    pub fn request(&mut self, payload: &[u8], response_id: u8, timeout_ms: i32) -> Result<Vec<u8>> {
+        self.exchange(payload, Some(response_id), timeout_ms)
+    }
+
+    fn exchange(
         &mut self,
         payload: &[u8],
-        response_id: u8,
+        response_id: Option<u8>,
         timeout_ms: i32,
     ) -> Result<Vec<u8>> {
-        self.send_payload(payload)?;
+        if payload.len() > MESSAGE_MAX - MESSAGE_MIN {
+            return Err(Error::invalid("Klipper payload exceeds 59 bytes"));
+        }
         let deadline = crate::time::now_ms() + timeout_ms.max(0) as u64;
-        loop {
-            let remain = deadline.saturating_sub(crate::time::now_ms()) as i32;
-            if remain == 0 {
-                return Err(Error::timeout(format!(
-                    "no response id {} for {:?}",
-                    response_id,
-                    payload.first().copied()
-                )));
+        let next = (self.seq + 1) & MESSAGE_SEQ_MASK;
+        let frame = encode_frame(self.seq, payload);
+        let mut acknowledged = false;
+        while crate::time::now_ms() < deadline {
+            if !acknowledged {
+                self.send_frame(&frame, deadline)?;
             }
-            if let Some(frame) = self.next_frame(remain)? {
-                if frame.len() == MESSAGE_MIN {
-                    // Plain ack/nak: not a data response.
+            let until = if acknowledged {
+                deadline
+            } else {
+                deadline.min(crate::time::now_ms() + 100)
+            };
+            while crate::time::now_ms() < until {
+                let remain = until.saturating_sub(crate::time::now_ms()) as i32;
+                let Some(reply) = self.next_frame(remain)? else {
+                    break;
+                };
+                let seq = reply[1] & MESSAGE_SEQ_MASK;
+                if !acknowledged && reply.len() == MESSAGE_MIN && seq == self.seq {
+                    break; // NAK: receiver still expects this sequence.
+                }
+                if seq != next {
                     continue;
                 }
-                if frame.len() > 2 && frame[2] == response_id {
-                    return Ok(frame);
+                if !acknowledged {
+                    self.seq = next;
+                    acknowledged = true;
                 }
-                crate::log_debug!("klipper: ignoring frame id={}", frame.get(2).copied().unwrap_or(0));
+                if response_id.is_none()
+                    || (reply.len() > MESSAGE_MIN && Some(reply[2]) == response_id)
+                {
+                    return Ok(reply);
+                }
             }
         }
+        Err(Error::timeout(format!(
+            "no Klipper response for {:?}",
+            payload.first()
+        )))
     }
 
     pub fn raw_send(&mut self, payload: &[u8]) -> Result<()> {
-        self.send_payload(payload)
+        self.exchange(payload, None, 1000).map(|_| ())
     }
 
     pub fn identify(&mut self, timeout_ms: i32) -> Result<()> {
         let mut dictionary = Vec::new();
         let mut offset = 0usize;
-        let cmd = lookup_id(
-            "{\"identify offset=%u count=%c\": 1}",
-            "identify",
-        )
-        .unwrap_or(1);
         loop {
-            let mut payload = vec![cmd];
+            let mut payload = vec![1]; // Klipper's bootstrap ID is fixed.
             encode_uint(offset as u32, &mut payload);
             payload.push(40);
             let frame = self.request(&payload, RESP_IDENTIFY, timeout_ms)?;
-            // `frame` starts at length; payload begins at index 2.
-            let mut pos = 2;
-            let id = frame[pos];
-            let _ = id;
-            pos += 1;
+            let frame = &frame[..frame.len() - MESSAGE_TRAILER_SIZE];
+            let mut pos = 3;
             let got_off = decode_uint(&frame, &mut pos)? as usize;
             if got_off != offset {
                 return Err(Error::protocol(format!(
@@ -377,6 +379,9 @@ impl<L: Link> KlipperClient<L> {
                 )));
             }
             let data = decode_string(&frame, &mut pos)?;
+            if data.len() > 40 || pos != frame.len() {
+                return Err(Error::protocol("malformed identify response"));
+            }
             if data.is_empty() {
                 break;
             }
@@ -386,7 +391,17 @@ impl<L: Link> KlipperClient<L> {
                 return Err(Error::protocol("identify dictionary too large"));
             }
         }
-        self.dictionary = String::from_utf8_lossy(&dictionary).to_string();
+        let json =
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&dictionary, 1024 * 1024)
+                .map_err(|_| Error::protocol("invalid or oversized zlib identify dictionary"))?;
+        let dictionary =
+            String::from_utf8(json).map_err(|_| Error::protocol("non-UTF-8 dictionary"))?;
+        let value: serde_json::Value = serde_json::from_str(&dictionary)
+            .map_err(|_| Error::protocol("invalid dictionary JSON"))?;
+        if !value["commands"].is_object() || !value["responses"].is_object() {
+            return Err(Error::protocol("missing Klipper command/response table"));
+        }
+        self.dictionary = dictionary;
         crate::log_info!(
             "klipper: dictionary {} bytes, version={}",
             self.dictionary.len(),
@@ -395,9 +410,15 @@ impl<L: Link> KlipperClient<L> {
         Ok(())
     }
 
+    fn id(&self, name: &str) -> Result<u8> {
+        lookup_id(&self.dictionary, name)
+            .ok_or_else(|| Error::protocol(format!("Klipper dictionary lacks {name}")))
+    }
+
     pub fn get_uptime(&mut self, timeout_ms: i32) -> Result<Uptime> {
-        let id = lookup_id(&self.dictionary, "get_uptime").unwrap_or(12);
-        let frame = self.request(&[id], RESP_UPTIME, timeout_ms)?;
+        let id = self.id("get_uptime")?;
+        let frame = self.request(&[id], self.id("uptime")?, timeout_ms)?;
+        let frame = &frame[..frame.len() - MESSAGE_TRAILER_SIZE];
         let mut pos = 3; // skip len,seq,id
         let high = decode_uint(&frame, &mut pos)?;
         let clock = decode_uint(&frame, &mut pos)?;
@@ -405,15 +426,17 @@ impl<L: Link> KlipperClient<L> {
     }
 
     pub fn get_clock(&mut self, timeout_ms: i32) -> Result<u32> {
-        let id = lookup_id(&self.dictionary, "get_clock").unwrap_or(40);
-        let frame = self.request(&[id], RESP_CLOCK, timeout_ms)?;
+        let id = self.id("get_clock")?;
+        let frame = self.request(&[id], self.id("clock")?, timeout_ms)?;
+        let frame = &frame[..frame.len() - MESSAGE_TRAILER_SIZE];
         let mut pos = 3;
         decode_uint(&frame, &mut pos)
     }
 
     pub fn get_config(&mut self, timeout_ms: i32) -> Result<ConfigInfo> {
-        let id = lookup_id(&self.dictionary, "get_config").unwrap_or(59);
-        let frame = self.request(&[id], RESP_CONFIG, timeout_ms)?;
+        let id = self.id("get_config")?;
+        let frame = self.request(&[id], self.id("config")?, timeout_ms)?;
+        let frame = &frame[..frame.len() - MESSAGE_TRAILER_SIZE];
         let mut pos = 3;
         let is_config = decode_byte(&frame, &mut pos)?;
         let crc = decode_uint(&frame, &mut pos)?;
@@ -428,14 +451,15 @@ impl<L: Link> KlipperClient<L> {
     }
 
     pub fn reset(&mut self) -> Result<()> {
-        let id = lookup_id(&self.dictionary, "reset").unwrap_or(34);
-        self.raw_send(&[id])
+        let id = self.id("reset")?;
+        // A reset can complete before the MCU sends an ACK. Do not retry it.
+        self.send_frame(&encode_frame(self.seq, &[id]), crate::time::now_ms() + 1000)
     }
 
     pub fn finalize_config(&mut self, crc: u32, timeout_ms: i32) -> Result<ConfigInfo> {
-        let alloc = lookup_id(&self.dictionary, "allocate_oids").unwrap_or(18);
+        let alloc = self.id("allocate_oids")?;
         self.raw_send(&[alloc, 0])?;
-        let fin = lookup_id(&self.dictionary, "finalize_config").unwrap_or(2);
+        let fin = self.id("finalize_config")?;
         let mut payload = vec![fin];
         encode_uint(crc, &mut payload);
         self.raw_send(&payload)?;

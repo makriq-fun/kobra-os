@@ -1,12 +1,11 @@
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dsp_bridge::dsp::{AddrSource, DspConfig, DspTransport};
 use dsp_bridge::error::{Error, Result};
-use dsp_bridge::klipper::{KlipperClient, Link};
+use dsp_bridge::klipper::KlipperClient;
 use dsp_bridge::log::Level;
-use dsp_bridge::{bridge, ffi, klipper, log, proc, pty, ring, share, watchdog};
+use dsp_bridge::{bridge, ffi, klipper, lock::InstanceLock, log, proc, pty, ring, share};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -52,6 +51,8 @@ USAGE:\n\
   dsp_bridge probe [options]       map the DSP transport and handshake\n\
   dsp_bridge lowlevel [options]    talk Klipper MCU protocol directly\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
+  dsp_bridge simulate SOCKET [--drop-doorbells]\n\
+  dsp_bridge sim-probe SOCKET\n\
   dsp_bridge version | help\n\
 \n\
 DSP OPTIONS:\n\
@@ -67,7 +68,6 @@ DSP OPTIONS:\n\
   --skip-handshake         initialise rings but do not wait for DSP state\n\
 \n\
 PROCESS OPTIONS:\n\
-  --takeover               stop /app/app before opening the DSP\n\
   --no-watchdog            do not own /dev/watchdog\n\
   --disarm-on-exit         magic-close the watchdog on clean exit\n\
   --lock PATH              instance lock (default /tmp/dsp_bridge.lock)\n\
@@ -250,14 +250,10 @@ fn set_log_level(opts: &Opts) {
 }
 
 fn preflight(opts: &Opts) -> Result<()> {
-    if proc::app_running() {
-        if opts.takeover {
-            proc::stop_stock_apps(Duration::from_secs(8))?;
-        } else {
-            return Err(Error::busy(
-                "factory /app/app is running; pass --takeover or boot into test mode",
-            ));
-        }
+    if opts.takeover || proc::app_running()? {
+        return Err(Error::busy(
+            "factory app takeover is unsafe; exclusive ownership is required",
+        ));
     }
     Ok(())
 }
@@ -281,21 +277,7 @@ fn cmd_probe(opts: Opts) -> Result<()> {
     }
 
     preflight(&opts)?;
-
-    // The factory app may have owned the watchdog.  Own it briefly and disarm
-    // on exit so a probe cannot reboot the printer.
-    let _wd = if opts.no_watchdog {
-        None
-    } else {
-        match watchdog::Watchdog::take_over(true, Duration::from_secs(5)) {
-            Ok(w) => Some(Arc::new(Mutex::new(w))),
-            Err(e) => {
-                dsp_bridge::log_warn!("watchdog: not available for probe: {e}");
-                None
-            }
-        }
-    };
-    let _feeder = _wd.as_ref().map(|w| watchdog::WatchdogFeeder::spawn(w.clone()));
+    let _lock = InstanceLock::acquire(&opts.lock_path)?;
 
     let cfg = opts.dsp_config()?;
     let mut t = DspTransport::open(cfg)?;
@@ -319,19 +301,13 @@ fn cmd_probe(opts: Opts) -> Result<()> {
 
 fn cmd_lowlevel(opts: Opts) -> Result<()> {
     set_log_level(&opts);
+    if opts.reset && opts.config_crc.is_some() {
+        return Err(Error::invalid(
+            "--reset and --config-crc require separate sessions",
+        ));
+    }
     preflight(&opts)?;
-    let _wd = if opts.no_watchdog {
-        None
-    } else {
-        match watchdog::Watchdog::take_over(true, Duration::from_secs(5)) {
-            Ok(w) => Some(Arc::new(Mutex::new(w))),
-            Err(e) => {
-                dsp_bridge::log_warn!("watchdog: not available: {e}");
-                None
-            }
-        }
-    };
-    let _feeder = _wd.as_ref().map(|w| watchdog::WatchdogFeeder::spawn(w.clone()));
+    let _lock = InstanceLock::acquire(&opts.lock_path)?;
 
     let cfg = opts.dsp_config()?;
     let transport = DspTransport::open(cfg)?;
@@ -346,7 +322,7 @@ fn cmd_lowlevel(opts: Opts) -> Result<()> {
     if opts.reset {
         dsp_bridge::log_warn!("lowlevel: sending reset");
         client.reset()?;
-        std::thread::sleep(Duration::from_millis(200));
+        return Ok(());
     }
 
     if let Some(crc) = opts.config_crc {
@@ -377,12 +353,10 @@ fn cmd_lowlevel(opts: Opts) -> Result<()> {
 
     if let Some(ms) = opts.hold_ms {
         let until = Instant::now() + Duration::from_millis(ms);
-        let mut buf = [0u8; 256];
         while Instant::now() < until {
             if let Some(frame) = client.next_frame(50)? {
                 dsp_bridge::log_info!("lowlevel: unsolicited frame {:02x?}", frame);
             }
-            let _ = client.link_mut().recv(&mut buf)?;
         }
     }
     Ok(())
@@ -406,6 +380,13 @@ fn cmd_selftest(opts: Opts) -> Result<()> {
     if !selftest_protocol() {
         failures += 1;
     }
+    println!("selftest: mmap offset");
+    if let Err(error) = selftest_mmap() {
+        eprintln!("  mmap offset: {error}");
+        failures += 1;
+    } else {
+        println!("  mmap offset: ok");
+    }
     println!("selftest: pty");
     if !selftest_pty() {
         failures += 1;
@@ -414,7 +395,9 @@ fn cmd_selftest(opts: Opts) -> Result<()> {
         println!("selftest: PASS");
         Ok(())
     } else {
-        Err(Error::invalid(format!("{failures} selftest group(s) failed")))
+        Err(Error::invalid(format!(
+            "{failures} selftest group(s) failed"
+        )))
     }
 }
 
@@ -426,9 +409,13 @@ fn selftest_ring() -> bool {
     let r = unsafe { ring::SharedRing::new(aligned.0.as_mut_ptr()) };
     r.init(ring::DATA_START as u32, ring::DATA_START as u32, 1);
     let data: Vec<u8> = (0..3000).map(|i| (i % 251) as u8).collect();
-    let wrote = r.write(&data);
+    let Ok(wrote) = r.write(&data) else {
+        return false;
+    };
     let mut out = vec![0u8; wrote];
-    let read = r.read(&mut out);
+    let Ok(read) = r.read(&mut out) else {
+        return false;
+    };
     let ok = wrote == data.len() && read == data.len() && out == data;
     println!("  ring roundtrip: {}", if ok { "ok" } else { "FAIL" });
     ok
@@ -441,6 +428,33 @@ fn selftest_protocol() -> bool {
         && frame[frame.len() - 1] == 0x7e;
     println!("  frame crc/sync: {}", if ok { "ok" } else { "FAIL" });
     ok
+}
+
+fn selftest_mmap() -> Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::FileExt;
+    let file = std::fs::File::open("/proc/self/exe")?;
+    let mut expected = [0; 32];
+    file.read_exact_at(&mut expected, 4096)?;
+    let mapping = unsafe {
+        ffi::cvt_ptr(ffi::mmap(
+            std::ptr::null_mut(),
+            4096,
+            ffi::PROT_READ,
+            ffi::MAP_SHARED,
+            file.as_raw_fd(),
+            4096,
+        ))?
+    };
+    let matches =
+        unsafe { std::slice::from_raw_parts(mapping.cast::<u8>(), expected.len()) } == expected;
+    unsafe {
+        ffi::cvt(ffi::munmap(mapping, 4096))?;
+    }
+    if !matches {
+        return Err(Error::invalid("mmap returned the wrong file offset"));
+    }
+    Ok(())
 }
 
 fn selftest_pty() -> bool {
@@ -561,13 +575,14 @@ fn selftest_pty_inner() -> Result<()> {
     Ok(())
 }
 
-
 fn cmd_memdump(opts: Opts) -> Result<()> {
     set_log_level(&opts);
     let (addr, buf) = if opts.share_dump {
         (0x42100000u64, share::ShareSpace::read_page_only()?)
     } else {
-        let addr = opts.mem_addr.ok_or_else(|| Error::invalid("--addr is required"))?;
+        let addr = opts
+            .mem_addr
+            .ok_or_else(|| Error::invalid("--addr is required"))?;
         let len = opts.mem_len.unwrap_or(0x1000);
         use std::io::{Read, Seek, SeekFrom};
         let mut f = std::fs::OpenOptions::new().read(true).open("/dev/mem")?;
@@ -581,7 +596,11 @@ fn cmd_memdump(opts: Opts) -> Result<()> {
         let mut ascii = String::new();
         for b in chunk {
             hex.push_str(&format!("{:02x} ", b));
-            ascii.push(if (0x20..0x7f).contains(b) { *b as char } else { '.' });
+            ascii.push(if (0x20..0x7f).contains(b) {
+                *b as char
+            } else {
+                '.'
+            });
         }
         println!("{:08x}  {:<48}  {}", addr as usize + i * 16, hex, ascii);
     }
@@ -598,6 +617,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if cmd == "simulate" || cmd == "sim-probe" {
+        let result = match (cmd, &argv[2..]) {
+            ("simulate", [socket]) => dsp_bridge::sim::run(socket.as_ref(), false),
+            ("simulate", [socket, flag]) if flag == "--drop-doorbells" => {
+                dsp_bridge::sim::run(socket.as_ref(), true)
+            }
+            ("sim-probe", [socket]) => dsp_bridge::sim::probe(socket.as_ref()),
+            _ => Err(Error::invalid("simulation requires a Unix socket path")),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("dsp_bridge: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
     let mut rest = argv.iter().skip(2);
     let opts = match parse_opts(&mut rest) {
         Ok(o) => o,

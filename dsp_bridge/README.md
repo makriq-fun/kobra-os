@@ -1,97 +1,38 @@
 # dsp_bridge
 
-Транспортный мост между заводской прошивкой DSP HiFi4 (Klipper MCU) на
-Anycubic Kobra 2 Pro / Trigorilla Spe A V1.0.0 и оригинальным Klipper-host.
+Транспортный мост между оригинальным Klipper-host и заводским DSP HiFi4 на Anycubic Kobra 2 Pro с Trigorilla Spe A V1.0.0. В локальном стенде оригинальный Klipper `28f60f7e` достигает `ready` с заводским словарём через PTY, общий цикл Rust-моста и программный DSP. Обмен с физическим DSP остаётся предметом отдельной квалификации.
 
-**Статус:** прототип. Изолированные тесты и кросс-сборка пройдены. Живой
-низкоуровневый обмен с DSP ещё не подтверждён: принтер выведен из строя
-тестовым режимом без Wi-Fi и ожидает физического восстановления. Подробности —
-[`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) и
-[`docs/RECOVERY.md`](docs/RECOVERY.md).
+## Локальный стенд
 
-## Что делает
+Работайте из каталога `dsp_bridge`. Укажите пути к локальному checkout upstream и к исходному zlib-блоку из собственного архива. Дамп DSP и словарь не нужны для сборки. Из имеющегося локального образа DSP блок можно получить скриптом `../tools/extract_dsp.py DSP_IMAGE OUT_DIR`. Ожидаемый SHA-256 блока приведён в [отчёте](docs/TEST_REPORT.md).
 
-```
-Klipper host
-   │  /dev/pts/N  (serial)
-   ▼
-dsp_bridge
-   ├─ PTY master              (pty.rs)
-   ├─ ArmBuf/DspBuf rings     (ring.rs, kbuf.rs)
-   ├─ /dev/dsp_debug          (share.rs)
-   └─ rpmsg "msgbox_demo"     (rpmsg.rs)
-   ▼
-заводской DSP (Klipper MCU), без перепрошивки
+```sh
+nix flake check
+nix develop -c cargo test --locked
+bridge=$(nix build .#host --no-link --print-out-paths)
+legacy=$(nix build .#klipper-python2 --no-link --print-out-paths)
+nix develop -c unshare -Urn python3 scripts/check_klipper.py \
+    /path/to/klipper 28f60f7e /path/to/dsp_dictionary.zlib \
+    --bridge "$bridge/bin/dsp_bridge" --python "$legacy/bin/klipper-python2" \
+    --probe --drop-doorbells
 ```
 
-Мост не патчит Klipper: host видит обычный последовательный порт. Байты
-перекладываются в разделяемые кольца DSP, doorbell — 4-байтовый rpmsg.
+Сценарий берёт исходники через `git archive` по заданному коммиту, запускает их из временного каталога и проверяет состояние через локальный Unix-сокет Klipper. Конфигурация `kinematics: none` содержит только MCU и базовые параметры. `--probe` дополнительно проводит сеанс Rust-клиента до запуска upstream. Симулятор теряет один допустимый пакет, чтобы проверить повтор. `unshare -Urn` требует доступных пользовательских пространств имён. Checkout и сборка зависимостей подготавливаются до входа в это окружение.
 
-## Сборка
+Для ручной отладки запустите `python3 scripts/fake_dsp.py SOCKET DICTIONARY`, затем в другом терминале `dsp_bridge simulate SOCKET`. Команда печатает путь PTY, который можно указать в `serial`. Для проверки только протокола Rust-клиента используйте `dsp_bridge sim-probe SOCKET` вместо PTY-режима.
 
-Требуется Nix с flakes.
+## Сборка ARMv7
 
-```bash
-nix build .#armv7          # статический ARMv7 musl бинарник
-file result/bin/dsp_bridge
+```sh
+nix build .#armv7
+qemu-arm result/bin/dsp_bridge selftest
 ```
 
-Хостовые тесты:
+Кросс-сборка использует официальные Rust и std 1.99.1, зафиксированные источники Cargo, musl и `ld.lld`. Команды `simulate` и `sim-probe` работают через Unix-сокет. Операции с реальными драйверами описаны как отдельный этап в [плане аппаратных проверок](docs/HW_TEST_PLAN.md).
 
-```bash
-nix develop
-cargo test
-```
+- [Транспорт и предположения о драйверах](docs/ARCHITECTURE.md)
+- [Воспроизводимые результаты](docs/TEST_REPORT.md)
+- [Совместимость с более новым Klipper](docs/KLIPPER_COMPAT.md)
+- [Восстановление](docs/RECOVERY.md)
 
-`nix build .#armv7` использует официальный Rust 1.99.1 и официальный
-`rust-std` для `armv7-unknown-linux-musleabihf`; линковка — `ld.lld`,
-`-C link-self-contained=yes`. Итог — статический ELF без зависимости от
-glibc 2.23 заводского rootfs.
-
-## Команды
-
-```bash
-dsp_bridge selftest                    # проверка ring/CRC/PTY на самом устройстве
-dsp_bridge probe --share-only          # read-only: 0x34-байтовый descriptor
-dsp_bridge probe --takeover            # захват DSP, mmap, handshake (только после остановки app)
-dsp_bridge lowlevel --takeover         # identify, get_uptime, get_clock, get_config
-dsp_bridge bridge --pty-link /tmp/klipper-pty
-dsp_bridge bridge --tcp-bind 0.0.0.0:7777   # стенд: сырой поток DSP по TCP
-dsp_bridge memdump --share             # дамп share page (если mmap разрешён)
-```
-
-Ключевые опции:
-
-| Опция | Назначение |
-|---|---|
-| `--takeover` | остановить `/app/app` (опасно, см. ниже) |
-| `--no-watchdog` | не владеть `/dev/watchdog` |
-| `--disarm-on-exit` | magic-close watchdog при штатном выходе |
-| `--addr-source info\|kbuf` | какие адреса колец публиковать DSP (по умолчанию `info`, как factory app) |
-| `--reconnect-grace-ms` | ждать переподключения Klipper к PTY |
-| `--tcp-bind` | тестовый TCP-режим вместо PTY |
-| `--log-level` | `error/warn/info/debug/trace` |
-
-## Безопасность
-
-- **Не убивать `/app/app` через SIGTERM.** На этой прошивке это приводит к
-  kernel oops в `sunxi_rpmsg_destroy_edp`. Захват DSP — только загрузкой без
-  запуска app (флаг в `rc.local`) либо через будущий штатный handover.
-- DSP не перепрошивается, ядро/загрузчик/разделы не меняются.
-- Нагреватели, двигатели и печать не активируются: для первых тестов
-  используется `kinematics: none` и только `identify/get_*`.
-- Watchdog: мост забирает `/dev/watchdog` и кормит его; при зависании моста
-  плата перезагружается. При потере Klipper мост прекращает обслуживание DSP.
-- Один владелец DSP: flock `/tmp/dsp_bridge.lock` + проверка `/app/app`.
-
-## Документация
-
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — транспорт, кольца, handshake, цикл моста.
-- [`docs/KLIPPER_COMPAT.md`](docs/KLIPPER_COMPAT.md) — различия с актуальным Klipper.
-- [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) — что проверено и чем закончилось.
-- [`docs/RECOVERY.md`](docs/RECOVERY.md) — текущее восстановление и безопасный test-mode.
-
-## Лицензия
-
-GPL-3.0-or-later. Заводская DSP-прошивка не распространяется; мост лишь
-общается с уже запущенным DSP.
+GPL-3.0-or-later.

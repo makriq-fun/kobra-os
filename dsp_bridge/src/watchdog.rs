@@ -1,15 +1,8 @@
-//! Hardware watchdog ownership.
-//!
-//! The factory app owns `/dev/watchdog` (16 s timeout on this board).  Once
-//! the bridge takes over, it must feed the watchdog or the board resets.  A
-//! hang or a crash of the bridge therefore becomes a controlled printer reset
-//! instead of a silent half-alive DSP session.
+//! Hardware watchdog adapter for a separately qualified bridge session.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
@@ -37,9 +30,7 @@ impl Watchdog {
         })
     }
 
-    /// Try to open the watchdog for a bounded amount of time.  This is used
-    /// right after stopping the factory app: its descriptor may take a moment
-    /// to disappear.
+    /// Wait briefly for exclusive device ownership.
     pub fn take_over(disarm_on_drop: bool, timeout: Duration) -> Result<Self> {
         let start = Instant::now();
         loop {
@@ -47,9 +38,7 @@ impl Watchdog {
                 Ok(w) => return Ok(w),
                 Err(Error::Io(e)) if e.raw_os_error() == Some(crate::ffi::EBUSY) => {
                     if start.elapsed() > timeout {
-                        return Err(Error::busy(
-                            "watchdog is still held by the factory app; reboot into test mode",
-                        ));
+                        return Err(Error::busy("watchdog device remained busy"));
                     }
                     thread::sleep(Duration::from_millis(100));
                 }
@@ -58,15 +47,12 @@ impl Watchdog {
         }
     }
 
-    pub fn feed(&mut self) {
-        if self.last_feed.elapsed() < Duration::from_millis(1000) {
-            return;
+    pub fn feed(&mut self) -> Result<()> {
+        if self.last_feed.elapsed() >= Duration::from_secs(1) {
+            self.file.write_all(b"\0")?;
+            self.last_feed = Instant::now();
         }
-        // Any write refreshes the timer.  Keep the payload tiny.
-        if let Err(e) = self.file.write_all(b"\0") {
-            crate::log_error!("watchdog: feed failed: {e}");
-        }
-        self.last_feed = Instant::now();
+        Ok(())
     }
 }
 
@@ -74,47 +60,13 @@ impl Drop for Watchdog {
     fn drop(&mut self) {
         if self.disarm_on_drop {
             // Magic close: disable the watchdog before releasing the fd.
-            let _ = self.file.write_all(b"V");
-            crate::log_info!("watchdog: disarmed on exit");
+            if let Err(error) = self.file.write_all(b"V") {
+                crate::log_warn!("watchdog: magic-close write failed: {error}");
+            }
         } else {
             crate::log_warn!(
                 "watchdog: released armed; board will reset unless the kernel takes over"
             );
-        }
-    }
-}
-
-
-/// Background feeder for long diagnostic operations (identify, config).
-pub struct WatchdogFeeder {
-    stop: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-impl WatchdogFeeder {
-    pub fn spawn(wd: Arc<Mutex<Watchdog>>) -> Self {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop2 = stop.clone();
-        let handle = thread::spawn(move || {
-            while !stop2.load(Ordering::SeqCst) {
-                if let Ok(mut guard) = wd.lock() {
-                    guard.feed();
-                }
-                thread::sleep(Duration::from_millis(500));
-            }
-        });
-        Self {
-            stop,
-            handle: Some(handle),
-        }
-    }
-}
-
-impl Drop for WatchdogFeeder {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
         }
     }
 }

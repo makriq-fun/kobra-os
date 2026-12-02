@@ -8,6 +8,8 @@ Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) an
 [eMMC backup and recovery](safe-firmware/RESTORE.md). See the
 [one-shot network trial](safe-firmware/PILOT.md) for the on-device procedure.
 
+[DSP bridge and local Klipper simulator](dsp_bridge/README.md)
+
 ## Repository scope
 
 Committed: reports, decompilation artifacts, exploit sources, payloads, recovery package, proofs, notes and tooling.

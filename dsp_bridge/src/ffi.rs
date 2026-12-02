@@ -6,10 +6,10 @@
 #![allow(non_camel_case_types)]
 
 pub use core::ffi::c_int;
-use core::ffi::{c_char, c_long, c_ulong, c_void};
+use core::ffi::{c_char, c_ulong, c_void};
 
 pub type RawFd = c_int;
-pub type OffT = c_long;
+pub type OffT = i64;
 
 pub const PROT_READ: c_int = 0x1;
 pub const PROT_WRITE: c_int = 0x2;
@@ -19,6 +19,10 @@ pub const O_RDWR: c_int = 0x2;
 pub const O_NOCTTY: c_int = 0x100;
 pub const O_NONBLOCK: c_int = 0x800;
 pub const O_CLOEXEC: c_int = 0x80000;
+#[cfg(target_arch = "arm")]
+pub const O_NOFOLLOW: c_int = 0x8000;
+#[cfg(not(target_arch = "arm"))]
+pub const O_NOFOLLOW: c_int = 0x20000;
 
 pub const F_GETFL: c_int = 3;
 pub const F_SETFL: c_int = 4;
@@ -83,6 +87,10 @@ extern "C" {
     pub fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
     pub fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
     pub fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+    #[cfg_attr(
+        all(target_pointer_width = "32", target_env = "gnu"),
+        link_name = "mmap64"
+    )]
     pub fn mmap(
         addr: *mut c_void,
         length: usize,

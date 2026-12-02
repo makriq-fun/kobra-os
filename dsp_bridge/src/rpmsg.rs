@@ -3,16 +3,17 @@
 //! The factory DSP exposes an endpoint named `msgbox_demo`.  Doorbells are
 //! exactly four bytes: two little-endian u16 indices packed into a u32.
 
-use std::ffi::CString;
-use std::fs;
-use std::io;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, c_int, PollFd, RawFd, POLLIN, RPMSG_CREATE_EPT_IOCTL, EAGAIN, EEXIST, O_CLOEXEC,
-    O_RDWR,
+    self, PollFd, RawFd, O_NONBLOCK, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT,
+    RPMSG_CREATE_EPT_IOCTL,
 };
 
 #[repr(C)]
@@ -33,225 +34,180 @@ impl Default for RpmsgEndpointInfo {
     }
 }
 
+const _: () = assert!(size_of::<RpmsgEndpointInfo>() == 40);
+
 pub struct RpmsgEndpoint {
-    ept_fd: RawFd,
-    ctrl_fd: RawFd,
+    endpoint: File,
+    _control: File,
     name: String,
-    created: bool,
 }
 
 impl RpmsgEndpoint {
+    pub(crate) fn ensure_absent(name: &str) -> Result<()> {
+        if find_endpoint_dev(name)?.is_some() {
+            return Err(Error::busy(
+                "matching rpmsg endpoint already exists; refusing reuse",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn create(name: &str, src: u32, dst: u32) -> Result<Self> {
-        if name.len() >= 32 {
-            return Err(Error::invalid("rpmsg endpoint name too long"));
+        if name.is_empty() || name.len() >= 32 || name.as_bytes().contains(&0) {
+            return Err(Error::invalid("invalid rpmsg endpoint name"));
         }
-        let ctrl_path = CString::new("/dev/rpmsg_ctrl0").unwrap();
-        let ctrl_fd = unsafe { ffi::open(ctrl_path.as_ptr(), O_RDWR | O_CLOEXEC) };
-        if ctrl_fd < 0 {
-            return Err(Error::Io(io::Error::last_os_error()));
-        }
+        let control = open("/dev/rpmsg_ctrl0")?;
+        Self::ensure_absent(name)?;
 
-        let mut info = RpmsgEndpointInfo::default();
-        info.name[..name.len()].copy_from_slice(name.as_bytes());
-        info.src = src;
-        info.dst = dst;
-
-        let mut created = true;
-        let rc = unsafe {
-            ffi::ioctl(
-                ctrl_fd,
-                RPMSG_CREATE_EPT_IOCTL,
-                &mut info as *mut RpmsgEndpointInfo,
-            )
+        let mut info = RpmsgEndpointInfo {
+            src,
+            dst,
+            ..Default::default()
         };
-        if rc < 0 {
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(EEXIST) {
-                created = false;
-                crate::log_warn!("rpmsg: endpoint {name} already exists, reusing it");
-            } else {
-                unsafe {
-                    let _ = ffi::close(ctrl_fd);
-                }
-                return Err(Error::Io(err));
-            }
+        info.name[..name.len()].copy_from_slice(name.as_bytes());
+        unsafe {
+            ffi::cvt(ffi::ioctl(
+                control.as_raw_fd(),
+                RPMSG_CREATE_EPT_IOCTL,
+                &mut info,
+            ))?;
         }
-
-        // The character device is created asynchronously by the kernel.
-        let start = Instant::now();
-        let mut last_err = None;
+        let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            match find_endpoint_dev(name) {
-                Ok(Some(dev)) => {
-                    let cdev = CString::new(dev.clone()).unwrap();
-                    let ept_fd = unsafe { ffi::open(cdev.as_ptr(), O_RDWR | O_CLOEXEC) };
-                    if ept_fd >= 0 {
-                        crate::log_info!(
-                            "rpmsg: endpoint {} at {} (src={} dst=0x{:08x})",
-                            name,
-                            dev,
-                            src,
-                            dst
-                        );
+            if let Some(path) = find_endpoint_dev(name)? {
+                match open(&path) {
+                    Ok(endpoint) => {
                         return Ok(Self {
-                            ept_fd,
-                            ctrl_fd,
-                            name: name.to_string(),
-                            created,
-                        });
+                            endpoint,
+                            _control: control,
+                            name: name.into(),
+                        })
                     }
-                    last_err = Some(io::Error::last_os_error());
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
                 }
-                Ok(None) => {}
-                Err(e) => last_err = Some(e),
             }
-            if start.elapsed() > Duration::from_secs(2) {
-                unsafe {
-                    let _ = ffi::close(ctrl_fd);
-                }
-                return Err(Error::Io(last_err.unwrap_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "rpmsg endpoint not found")
-                })));
+            if Instant::now() >= deadline {
+                return Err(Error::timeout(
+                    "new rpmsg node did not appear; driver may retain it",
+                ));
             }
             thread::sleep(Duration::from_millis(10));
         }
     }
 
     pub fn fd(&self) -> RawFd {
-        self.ept_fd
+        self.endpoint.as_raw_fd()
     }
     pub fn name(&self) -> &str {
         &self.name
     }
     pub fn created(&self) -> bool {
-        self.created
+        true
     }
 
     pub fn send(&self, value: u32) -> Result<()> {
-        let buf = value.to_le_bytes();
-        let mut written = 0usize;
-        while written < 4 {
-            let rc = unsafe {
-                ffi::write(
-                    self.ept_fd,
-                    buf[written..].as_ptr() as *const _,
-                    4 - written,
-                )
-            };
-            if rc < 0 {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() == Some(EAGAIN) {
-                    thread::sleep(Duration::from_millis(1));
-                    continue;
+        let data = value.to_le_bytes();
+        let start = Instant::now();
+        loop {
+            match (&self.endpoint).write(&data) {
+                Ok(4) => return Ok(()),
+                Ok(_) => return Err(Error::protocol("short rpmsg datagram write")),
+                Err(error)
+                    if error.kind() == io::ErrorKind::WouldBlock
+                        || error.kind() == io::ErrorKind::Interrupted =>
+                {
+                    if start.elapsed() >= Duration::from_millis(25) {
+                        return Err(Error::timeout("rpmsg doorbell not writable"));
+                    }
+                    self.poll(POLLOUT, 1)?;
                 }
-                return Err(Error::Io(e));
+                Err(error) => return Err(error.into()),
             }
-            written += rc as usize;
         }
-        Ok(())
     }
 
-    /// Non-blocking receive.  Returns `None` when no doorbell is pending.
     pub fn try_recv(&self) -> Result<Option<u32>> {
-        let mut fds = [PollFd {
-            fd: self.ept_fd,
-            events: POLLIN,
-            revents: 0,
-        }];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 1, 0) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(crate::ffi::EINTR) {
-                return Ok(None);
-            }
-            return Err(Error::Io(e));
-        }
-        if rc == 0 {
+        self.recv_timeout(0)
+    }
+
+    pub fn recv_timeout(&self, timeout_ms: i32) -> Result<Option<u32>> {
+        if !self.poll(POLLIN, timeout_ms.max(0))? {
             return Ok(None);
         }
-        let mut buf = [0u8; 4];
-        let mut got = 0usize;
-        while got < 4 {
-            let n = unsafe {
-                ffi::read(
-                    self.ept_fd,
-                    buf[got..].as_mut_ptr() as *mut _,
-                    4 - got,
-                )
-            };
-            if n < 0 {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() == Some(EAGAIN) {
-                    return Ok(None);
-                }
-                return Err(Error::Io(e));
+        // An extra byte detects an oversized packet even if the driver truncates.
+        let mut data = [0; 5];
+        match (&self.endpoint).read(&mut data) {
+            Ok(4) => Ok(Some(u32::from_le_bytes(data[..4].try_into().unwrap()))),
+            Ok(_) => Err(Error::protocol(
+                "rpmsg doorbell datagram must have four bytes",
+            )),
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock
+                    || error.kind() == io::ErrorKind::Interrupted =>
+            {
+                Ok(None)
             }
-            if n == 0 {
-                return Err(Error::protocol("rpmsg EOF"));
-            }
-            got += n as usize;
+            Err(error) => Err(error.into()),
         }
-        Ok(Some(u32::from_le_bytes(buf)))
     }
 
-    pub fn recv_timeout(&self, timeout_ms: c_int) -> Result<Option<u32>> {
-        let mut fds = [PollFd {
-            fd: self.ept_fd,
-            events: POLLIN,
+    fn poll(&self, events: i16, timeout_ms: i32) -> Result<bool> {
+        let mut fd = PollFd {
+            fd: self.fd(),
+            events,
             revents: 0,
-        }];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 1, timeout_ms) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(crate::ffi::EINTR) {
-                return Ok(None);
-            }
-            return Err(Error::Io(e));
-        }
-        if rc == 0 {
-            return Ok(None);
-        }
-        self.try_recv()
-    }
-}
-
-impl Drop for RpmsgEndpoint {
-    fn drop(&mut self) {
-        unsafe {
-            if self.ept_fd >= 0 {
-                let _ = ffi::close(self.ept_fd);
-            }
-            if self.ctrl_fd >= 0 {
-                let _ = ffi::close(self.ctrl_fd);
-            }
-        }
-    }
-}
-
-fn find_endpoint_dev(name: &str) -> io::Result<Option<String>> {
-    let dir = fs::read_dir("/sys/class/rpmsg")?;
-    for entry in dir {
-        let entry = entry?;
-        let fname = entry.file_name();
-        let fname = fname.to_string_lossy();
-        if !fname.starts_with("rpmsg") {
-            continue;
-        }
-        let path = entry.path().join("name");
-        let content = match fs::read(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
         };
-        if content.is_empty() {
+        if unsafe { ffi::poll(&mut fd, 1, timeout_ms) } < 0 {
+            let error = io::Error::last_os_error();
+            return if error.kind() == io::ErrorKind::Interrupted {
+                Ok(false)
+            } else {
+                Err(error.into())
+            };
+        }
+        if fd.revents & (POLLERR | POLLHUP | POLLNVAL) != 0 {
+            return Err(Error::protocol("rpmsg descriptor closed or failed"));
+        }
+        Ok(fd.revents & events != 0)
+    }
+}
+
+fn open(path: &str) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+}
+
+fn find_endpoint_dev(name: &str) -> Result<Option<String>> {
+    let mut device = None;
+    for entry in fs::read_dir("/sys/class/rpmsg")? {
+        let entry = entry?;
+        let file_name = entry.file_name();
+        let file_name = file_name.to_string_lossy();
+        if !file_name
+            .strip_prefix("rpmsg")
+            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
+        {
             continue;
         }
-        let mut end = content.len();
-        while end > 0 && (content[end - 1] == 0 || content[end - 1] == b'\n' || content[end - 1] == b' ') {
-            end -= 1;
-        }
-        if &content[..end] == name.as_bytes() {
-            return Ok(Some(format!("/dev/{fname}")));
+        let bytes = match fs::read(entry.path().join("name")) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let end = bytes
+            .iter()
+            .position(|&b| b == 0 || b == b'\n')
+            .unwrap_or(bytes.len());
+        if &bytes[..end] == name.as_bytes() {
+            if device.is_some() {
+                return Err(Error::busy("ambiguous rpmsg endpoint name"));
+            }
+            device = Some(format!("/dev/{file_name}"));
         }
     }
-    Ok(None)
+    Ok(device)
 }

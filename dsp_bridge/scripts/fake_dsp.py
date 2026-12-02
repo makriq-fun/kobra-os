@@ -1,161 +1,211 @@
 #!/usr/bin/env python3
-"""Minimal Klipper MCU emulator for host-side integration tests.
+"""Klipper MCU serial protocol model for the local bridge Unix socket."""
 
-It speaks the same serial framing as the factory DSP and serves the real
-dictionary extracted from dsp0A.  It is *not* a hardware model: it exists to
-prove that Klipper 28f60f7e can identify, configure and clock-sync through the
-same byte stream the bridge carries.
-"""
 import argparse
 import json
+from pathlib import Path
 import socket
 import time
+import zlib
 
-MESSAGE_MIN = 5
-MESSAGE_MAX = 64
-SYNC = 0x7e
-
-
-def crc16(data: bytes) -> int:
-    crc = 0xffff
-    for b in data:
-        d = b ^ (crc & 0xff)
-        d ^= (d & 0x0f) << 4
-        crc = (((d << 8) | (crc >> 8)) ^ (d >> 4) ^ (d << 3)) & 0xffff
-    return crc & 0xffff
+MIN_FRAME = 5
+MAX_FRAME = 64
+SYNC = 0x7E
 
 
-def enc_uint(v: int) -> bytes:
+def crc16(data):
+    crc = 0xFFFF
+    for byte in data:
+        value = byte ^ (crc & 0xFF)
+        value ^= (value & 0xF) << 4
+        crc = (((value << 8) | (crc >> 8)) ^ (value >> 4) ^ (value << 3)) & 0xFFFF
+    return crc
+
+
+def encode_integer(value):
     out = bytearray()
-    if v >= 0x0c000000:
-        out.append(((v >> 28) & 0x7f) | 0x80)
-    if v >= 0x00180000:
-        out.append(((v >> 21) & 0x7f) | 0x80)
-    if v >= 0x00003000:
-        out.append(((v >> 14) & 0x7f) | 0x80)
-    if v >= 0x00000060:
-        out.append(((v >> 7) & 0x7f) | 0x80)
-    out.append(v & 0x7f)
+    for shift, bound in ((28, 0xC000000), (21, 0x180000), (14, 0x3000), (7, 0x60)):
+        if not -bound // 3 <= value < bound:
+            out.append((value >> shift) & 0x7F | 0x80)
+    out.append(value & 0x7F)
     return bytes(out)
 
 
-def dec_uint(buf: bytes, pos: int):
-    v = 0
-    while True:
-        c = buf[pos]
+def take_integer(data, pos):
+    if pos >= len(data):
+        raise ValueError("truncated integer")
+    first = data[pos]
+    value = first & 0x7F
+    if first & 0x60 == 0x60:
+        value |= ~0x7F
+    for index in range(5):
+        if pos >= len(data):
+            raise ValueError("truncated integer")
+        byte = data[pos]
         pos += 1
-        v = (v << 7) | (c & 0x7f)
-        if not c & 0x80:
-            return v, pos
+        if index:
+            value = (value << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            return value, pos
+    raise ValueError("integer exceeds five bytes")
 
 
-def frame(seq: int, payload: bytes) -> bytes:
-    body = bytes([len(payload) + 5, (seq & 0x0f) | 0x10]) + payload
-    c = crc16(body)
-    return body + bytes([c >> 8, c & 0xff, SYNC])
-
-
-def ack(seq: int) -> bytes:
-    body = bytes([5, (seq & 0x0f) | 0x10])
-    c = crc16(body)
-    return body + bytes([c >> 8, c & 0xff, SYNC])
+def frame(seq, payload=b""):
+    if len(payload) > MAX_FRAME - MIN_FRAME:
+        raise ValueError("oversized payload")
+    body = bytes((len(payload) + MIN_FRAME, 0x10 | seq)) + payload
+    return body + crc16(body).to_bytes(2, "big") + bytes((SYNC,))
 
 
 class FakeDsp:
-    def __init__(self, dictionary: dict):
-        self.dictionary = json.dumps(dictionary, separators=(",", ":")).encode()
-        self.commands = {k.split()[0]: v for k, v in dictionary["commands"].items()}
-        self.responses = {k.split()[0]: v for k, v in dictionary["responses"].items()}
-        self.is_config = 0
-        self.crc = 0
-        self.start = time.monotonic()
-        self.received = []
+    def __init__(self, blob, drop_first=False):
+        self.blob = blob
+        dictionary = json.loads(zlib.decompress(blob))
+        self.commands = {}
+        for fmt, cmd_id in dictionary["commands"].items():
+            name, *args = fmt.split()
+            self.commands[cmd_id] = (name, tuple(arg.split("=")[1] for arg in args))
+        self.responses = {key.split()[0]: val for key, val in dictionary["responses"].items()}
+        self.frequency = dictionary["config"]["CLOCK_FREQ"]
+        self.crc = None
+        self.oids = None
+        self.shutdown = False
+        self.clock_origin = time.monotonic_ns()
+        self.next_seq = 0
+        self.drop_first = drop_first
+        self.input = bytearray()
+        self.need_sync = False
+        self.need_valid = False
 
-    def clock64(self) -> int:
-        return int((time.monotonic() - self.start) * 180_000_000)
+    def ticks(self):
+        return (time.monotonic_ns() - self.clock_origin) * self.frequency // 1_000_000_000
 
-    def handle(self, payload: bytes) -> bytes:
-        cmd = payload[0]
-        name = next((k for k, v in self.commands.items() if v == cmd), None)
-        self.received.append(name or cmd)
+    def response(self, name, *fields):
+        return bytes((self.responses[name],)) + b"".join(
+            bytes((len(field),)) + field if isinstance(field, bytes) else encode_integer(field)
+            for field in fields
+        )
+
+    def dispatch(self, name, args):
+        print(name, flush=True)
         if name == "identify":
-            pos = 1
-            offset, pos = dec_uint(payload, pos)
-            count = payload[pos]
-            chunk = self.dictionary[offset:offset + count]
-            out = bytes([self.responses["identify_response"]]) + enc_uint(offset) + bytes([len(chunk)]) + chunk
-            return out
+            offset, count = args
+            return self.response("identify_response", offset, self.blob[offset:offset + min(count, 40)])
         if name == "get_uptime":
-            c = self.clock64()
-            return bytes([self.responses["uptime"]]) + enc_uint(c >> 32) + enc_uint(c & 0xffffffff)
+            return self.response("uptime", *divmod(self.ticks(), 1 << 32))
         if name == "get_clock":
-            return bytes([self.responses["clock"]]) + enc_uint(self.clock64() & 0xffffffff)
+            return self.response("clock", self.ticks() & 0xFFFFFFFF)
         if name == "get_config":
-            return (bytes([self.responses["config"], self.is_config])
-                    + enc_uint(self.crc) + enc_uint(1000) + b"\x00")
-        if name == "finalize_config":
-            pos = 1
-            self.crc, pos = dec_uint(payload, pos)
-            self.is_config = 1
-            print(f"fake_dsp: finalize_config crc=0x{self.crc:08x}")
-            return b""
-        if name == "reset":
-            self.is_config = 0
-            self.crc = 0
-            print("fake_dsp: reset")
-            return b""
+            return self.response("config", int(self.crc is not None), self.crc or 0, 500, int(self.shutdown))
         if name == "allocate_oids":
-            return b""
-        # Config/init commands are accepted silently.
+            self.oids, = args
+        elif name == "finalize_config" and self.oids is not None:
+            self.crc, = args
+        elif name == "ping":
+            return self.response("pong", *args)
+        elif name == "emergency_stop":
+            self.shutdown = True
+            return self.response("shutdown", self.ticks() & 0xFFFFFFFF, 0)
+        elif name == "clear_shutdown":
+            self.shutdown = False
+        elif name in ("config_reset", "reset"):
+            self.crc = self.oids = None
+            self.shutdown = False
+        else:
+            raise ValueError(f"{name} has no simulated behavior")
         return b""
 
+    def decode_commands(self, payload):
+        pos = 0
+        while pos < len(payload):
+            cmd = payload[pos]
+            pos += 1
+            if cmd not in self.commands:
+                raise ValueError(f"unknown command ID {cmd}")
+            name, formats = self.commands[cmd]
+            args = []
+            for fmt in formats:
+                if fmt.endswith("s"):
+                    if pos >= len(payload) or pos + 1 + payload[pos] > len(payload):
+                        raise ValueError("truncated byte field")
+                    end = pos + 1 + payload[pos]
+                    value, pos = payload[pos + 1:end], end
+                else:
+                    value, pos = take_integer(payload, pos)
+                    if fmt in ("%u", "%hu", "%c"):
+                        value &= 0xFFFFFFFF
+                        maximum = {"%u": 0xFFFFFFFF, "%hu": 0xFFFF, "%c": 0xFF}[fmt]
+                        if value > maximum:
+                            raise ValueError(f"integer outside {fmt}")
+                args.append(value)
+            yield name, args
 
-def serve(port: int, dictionary_path: str):
-    with open(dictionary_path, "r", encoding="utf-8") as f:
-        d = json.load(f)
-    dsp = FakeDsp(d)
-    srv = socket.socket()
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", port))
-    srv.listen(1)
-    print(f"fake_dsp: listening on 127.0.0.1:{port}")
-    conn, addr = srv.accept()
-    print(f"fake_dsp: client {addr}")
-    buf = bytearray()
-    while True:
-        data = conn.recv(4096)
-        if not data:
-            break
-        buf.extend(data)
-        while True:
-            if len(buf) < 2:
-                break
-            ln = buf[0]
-            if ln < MESSAGE_MIN or ln > MESSAGE_MAX:
-                del buf[0]
+    def feed(self, data):
+        self.input.extend(data)
+        while self.input:
+            if self.need_sync:
+                sync = self.input.find(SYNC)
+                if sync < 0:
+                    self.input.clear()
+                    break
+                del self.input[:sync + 1]
+                self.need_sync = False
                 continue
-            if len(buf) < ln:
-                break
-            if buf[ln - 1] != SYNC or crc16(buf[:ln - 3]) != int.from_bytes(buf[ln - 3:ln - 1], "big"):
-                del buf[0]
+            if self.input[0] == SYNC:
+                del self.input[0]
                 continue
-            pkt = bytes(buf[:ln])
-            del buf[:ln]
-            payload = pkt[2:-3]
-            print(f"fake_dsp: rx seq={pkt[1]:02x} id={payload[0] if payload else -1} len={ln}", flush=True)
-            ack_seq = ((pkt[1] + 1) & 0x0f) | 0x10
-            conn.sendall(ack(ack_seq))
-            resp = dsp.handle(payload)
-            if resp:
-                out = frame(ack_seq, resp)
-                print(f"fake_dsp: tx {out.hex()}", flush=True)
-                conn.sendall(out)
-    conn.close()
+            if len(self.input) < MIN_FRAME:
+                break
+            length, dest = self.input[:2]
+            valid = MIN_FRAME <= length <= MAX_FRAME and dest & 0xF0 == 0x10
+            if valid and len(self.input) < length:
+                break
+            packet = self.input[:length]
+            if not valid or packet[-1] != SYNC or crc16(packet[:-3]) != int.from_bytes(packet[-3:-1], "big"):
+                self.need_sync = True
+                if not self.need_valid:
+                    self.need_valid = True
+                    yield frame(self.next_seq)
+                continue
+            self.need_valid = False
+            del self.input[:length]
+            if dest & 0xF != self.next_seq:
+                yield frame(self.next_seq)
+                continue
+            if self.drop_first:
+                print("fault: dropped first accepted block", flush=True)
+                self.drop_first = False
+                continue
+            self.next_seq = (self.next_seq + 1) & 0xF
+            for name, args in self.decode_commands(packet[2:-3]):
+                response = self.dispatch(name, args)
+                if response:
+                    yield frame(self.next_seq, response)
+            yield frame(self.next_seq)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("socket", type=Path)
+    parser.add_argument("dictionary", type=Path, help="factory compressed identify blob")
+    parser.add_argument("--drop-first", action="store_true")
+    args = parser.parse_args()
+    dsp = FakeDsp(args.dictionary.read_bytes(), args.drop_first)
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(args.socket))
+        server.listen(1)
+        try:
+            conn, _ = server.accept()
+            with conn:
+                try:
+                    while data := conn.recv(4096):
+                        for packet in dsp.feed(data):
+                            conn.sendall(packet)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+        finally:
+            args.socket.unlink()
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=7788)
-    ap.add_argument("--dictionary", default="../artifacts/fw_analysis/dsp/dsp_dictionary.json")
-    a = ap.parse_args()
-    serve(a.port, a.dictionary)
+    main()

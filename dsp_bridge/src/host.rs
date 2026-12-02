@@ -46,7 +46,6 @@ impl HostIo {
             HostIo::Pty(p) => p.read(buf),
             HostIo::Tcp(s) => match s.read(buf) {
                 Ok(n) => Ok(n),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(0),
                 Err(e) => Err(Error::Io(e)),
             },
         }

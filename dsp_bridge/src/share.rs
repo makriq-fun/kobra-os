@@ -1,7 +1,6 @@
 //! Safe wrapper around `/dev/dsp_debug` and the 4 KiB share-space pages.
 //!
-//! The factory application maps the same 4 KiB page twice: once read/write and
-//! once read-only.  It then exchanges the two ring physical addresses and a
+//! The application maps descriptor base1 read/write and base0 read-only.  It then exchanges the two ring physical addresses and a
 //! state word in the last 12 bytes of the page (`0xff4`, `0xff8`, `0xffc`).
 //! This module reproduces that sequence and exposes only offset-based access.
 
@@ -11,8 +10,8 @@ use std::ptr;
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, cvt, cvt_ptr, OffT, RawFd, DSP_DEBUG_GET_INFO, DSP_DEBUG_SET_INFO, MAP_SHARED,
-    O_CLOEXEC, O_RDWR, PROT_READ, PROT_WRITE,
+    self, cvt, cvt_ptr, OffT, RawFd, DSP_DEBUG_GET_INFO, DSP_DEBUG_SET_INFO, MAP_SHARED, O_CLOEXEC,
+    O_RDWR, PROT_READ, PROT_WRITE,
 };
 use crate::log_warn;
 
@@ -62,103 +61,49 @@ unsafe impl Send for ShareSpace {}
 impl ShareSpace {
     pub fn open() -> Result<Self> {
         let path = CString::new("/dev/dsp_debug").unwrap();
-        // Match the factory app: O_SYNC | O_NONBLOCK | O_RDWR | O_NOCTTY.
-        let flags = 0x101802;
+        // Match the factory app: O_SYNC | O_NONBLOCK | O_RDWR.
+        let flags = 0x101802 | O_CLOEXEC;
         let fd = unsafe { ffi::open(path.as_ptr(), flags) };
         if fd < 0 {
             return Err(Error::Io(io::Error::last_os_error()));
         }
         crate::log_debug!("share: opened fd={fd} flags=0x{flags:x}");
-        let mut info = [0u32; SHARE_INFO_WORDS];
-
-        unsafe {
-            cvt(ffi::ioctl(
-                fd,
-                DSP_DEBUG_GET_INFO,
-                info.as_mut_ptr(),
-            ))
-            .map_err(|e| {
-                crate::log_error!("share: ioctl(1) failed: {e}");
-                e
-            })?;
-        }
-        let first_info = ShareInfo { words: info };
-        crate::log_debug!("share: ioctl(1) ok: {:08x?}", info);
-
-        unsafe {
-            cvt(ffi::ioctl(
-                fd,
-                DSP_DEBUG_SET_INFO,
-                info.as_ptr(),
-            ))
-            .map_err(|e| {
-                crate::log_error!("share: ioctl(3) failed: {e}");
-                e
-            })?;
-        }
-        crate::log_debug!("share: ioctl(3) ok");
-        let page_rw = unsafe {
-            cvt_ptr(ffi::mmap(
-                ptr::null_mut(),
-                PAGE_SIZE,
-                PROT_READ | PROT_WRITE,
-                MAP_SHARED,
-                fd,
-                0 as OffT,
-            ))
-            .map_err(|e| {
-                crate::log_error!("share: mmap rw failed: {e}");
-                Error::Io(e)
-            })?
-        } as *mut u8;
-        crate::log_debug!("share: mmap rw at {:p}", page_rw);
-
-        unsafe {
-            cvt(ffi::ioctl(fd, DSP_DEBUG_GET_INFO, info.as_mut_ptr()))
-                .map_err(|e| crate::log_error!("share: ioctl(1)#2 failed: {e}"))
-                .ok();
-        }
-        let second_info = ShareInfo { words: info };
-
-        unsafe {
-            cvt(ffi::ioctl(
-                fd,
-                DSP_DEBUG_SET_INFO,
-                info.as_ptr(),
-            ))
-            .map_err(|e| crate::log_error!("share: ioctl(3)#2 failed: {e}"))
-            .ok();
-        }
-        let page_ro = unsafe {
-            cvt_ptr(ffi::mmap(
-                ptr::null_mut(),
-                PAGE_SIZE,
-                PROT_READ,
-                MAP_SHARED,
-                fd,
-                0 as OffT,
-            ))
-            .map_err(|e| {
-                crate::log_error!("share: mmap ro failed: {e}");
-                Error::Io(e)
-            })?
-        } as *const u8;
-        crate::log_debug!("share: mmap ro at {:p}", page_ro);
-
-        if page_rw == page_ro as *mut u8 {
-            crate::log_info!("share: read/write and read-only mappings alias the same page");
-        }
-
-        Ok(Self {
+        let mut space = Self {
             fd,
-            page_rw,
-            page_ro,
-            first_info,
-            second_info,
-        })
+            page_rw: ptr::null_mut(),
+            page_ro: ptr::null(),
+            first_info: ShareInfo {
+                words: [0; SHARE_INFO_WORDS],
+            },
+            second_info: ShareInfo {
+                words: [0; SHARE_INFO_WORDS],
+            },
+        };
+        let mut info = space.select_page(2)?;
+        space.first_info = info;
+        space.page_rw = map_page(fd, PROT_READ | PROT_WRITE)?;
+        info = space.select_page(0)?;
+        space.second_info = info;
+        space.page_ro = map_page(fd, PROT_READ)?;
+        Ok(space)
     }
 
-
+    fn select_page(&self, base_word: usize) -> Result<ShareInfo> {
+        let mut words = [0u32; SHARE_INFO_WORDS];
+        unsafe {
+            cvt(ffi::ioctl(self.fd, DSP_DEBUG_GET_INFO, words.as_mut_ptr()))?;
+        }
+        let base = words[base_word];
+        if base == 0 || base as usize % PAGE_SIZE != 0 || words[base_word + 1] < PAGE_SIZE as u32 {
+            return Err(Error::protocol("invalid share-page descriptor"));
+        }
+        let info = ShareInfo { words };
+        words[6] = base;
+        unsafe {
+            cvt(ffi::ioctl(self.fd, DSP_DEBUG_SET_INFO, words.as_ptr()))?;
+        }
+        Ok(info)
+    }
 
     /// Map the share page read-only and copy one page.  Does not call
     /// ioctl(3), so it is safe while the factory application is running.
@@ -172,24 +117,19 @@ impl ShareSpace {
         let rc = unsafe { ffi::ioctl(fd, DSP_DEBUG_GET_INFO, info.as_mut_ptr()) };
         if rc < 0 {
             let e = io::Error::last_os_error();
-            unsafe { let _ = ffi::close(fd); }
-            return Err(Error::Io(e));
+            unsafe {
+                let _ = ffi::close(fd);
+            }
+            return Err(e.into());
         }
-        let ptr = unsafe {
-            cvt_ptr(ffi::mmap(
-                ptr::null_mut(),
-                PAGE_SIZE,
-                PROT_READ | PROT_WRITE,
-                MAP_SHARED,
-                fd,
-                0 as OffT,
-            ))
-        };
+        let ptr = map_page(fd, PROT_READ);
         let ptr = match ptr {
             Ok(p) => p as *const u8,
             Err(e) => {
-                unsafe { let _ = ffi::close(fd); }
-                return Err(Error::Io(e));
+                unsafe {
+                    let _ = ffi::close(fd);
+                }
+                return Err(e.into());
             }
         };
         let mut out = vec![0u8; PAGE_SIZE];
@@ -235,33 +175,19 @@ impl ShareSpace {
     }
 
     pub fn read_bootstrap(&self) -> (u32, u32, u32) {
-        let dsp = unsafe { ptr::read_volatile(self.page_ro.add(BOOTSTRAP_DSP_ADDR) as *const u32) };
-        let arm = unsafe { ptr::read_volatile(self.page_ro.add(BOOTSTRAP_ARM_ADDR) as *const u32) };
-        let state = unsafe { ptr::read_volatile(self.page_ro.add(BOOTSTRAP_STATE) as *const u32) };
-        (dsp, arm, state)
-    }
-
-    fn read_bootstrap_rw(&self) -> (u32, u32, u32) {
-        let dsp = unsafe { ptr::read_volatile(self.page_rw.add(BOOTSTRAP_DSP_ADDR) as *const u32) };
-        let arm = unsafe { ptr::read_volatile(self.page_rw.add(BOOTSTRAP_ARM_ADDR) as *const u32) };
-        let state = unsafe { ptr::read_volatile(self.page_rw.add(BOOTSTRAP_STATE) as *const u32) };
-        (dsp, arm, state)
+        unsafe { load_bootstrap(self.page_ro) }
     }
 
     pub fn write_bootstrap(&mut self, dsp_addr: u32, arm_addr: u32, state: u32) {
         unsafe {
-            ptr::write_volatile(self.page_rw.add(BOOTSTRAP_DSP_ADDR) as *mut u32, dsp_addr);
-            ptr::write_volatile(self.page_rw.add(BOOTSTRAP_ARM_ADDR) as *mut u32, arm_addr);
-            std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
-            ptr::write_volatile(self.page_rw.add(BOOTSTRAP_STATE) as *mut u32, state);
+            publish_bootstrap(self.page_rw, dsp_addr, arm_addr, state);
         }
-        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The factory app uses state=2 when the page already contains a live
     /// session and state=1 for a cold start.
     pub fn next_state(&self) -> u32 {
-        let (_, _, state) = self.read_bootstrap_rw();
+        let (_, _, state) = unsafe { load_bootstrap(self.page_rw) };
         if state == 1 || state == 2 {
             2
         } else {
@@ -316,4 +242,38 @@ impl Drop for ShareSpace {
             }
         }
     }
+}
+
+fn map_page(fd: RawFd, protection: ffi::c_int) -> Result<*mut u8> {
+    Ok(unsafe {
+        cvt_ptr(ffi::mmap(
+            ptr::null_mut(),
+            PAGE_SIZE,
+            protection,
+            MAP_SHARED,
+            fd,
+            0 as OffT,
+        ))?
+    }
+    .cast())
+}
+
+pub(crate) unsafe fn load_bootstrap(page: *const u8) -> (u32, u32, u32) {
+    use std::sync::atomic::{fence, Ordering};
+    let read = |offset| u32::from_le(unsafe { ptr::read_volatile(page.add(offset).cast::<u32>()) });
+    let state = read(BOOTSTRAP_STATE);
+    fence(Ordering::Acquire);
+    (read(BOOTSTRAP_DSP_ADDR), read(BOOTSTRAP_ARM_ADDR), state)
+}
+
+pub(crate) unsafe fn publish_bootstrap(page: *mut u8, dsp_addr: u32, arm_addr: u32, state: u32) {
+    use std::sync::atomic::{fence, Ordering};
+    let write = |offset, value: u32| unsafe {
+        ptr::write_volatile(page.add(offset).cast::<u32>(), value.to_le())
+    };
+    write(BOOTSTRAP_DSP_ADDR, dsp_addr);
+    write(BOOTSTRAP_ARM_ADDR, arm_addr);
+    fence(Ordering::Release);
+    write(BOOTSTRAP_STATE, state);
+    fence(Ordering::SeqCst);
 }

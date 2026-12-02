@@ -1,5 +1,6 @@
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
 use crate::error::{Error, Result};
@@ -14,6 +15,9 @@ impl InstanceLock {
     pub fn acquire(path: &str) -> Result<Self> {
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(ffi::O_NOFOLLOW)
             .read(true)
             .write(true)
             .open(path)?;
