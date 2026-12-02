@@ -9,7 +9,7 @@ use crate::kbuf::Kbuf;
 use crate::klipper::{Link, LinkStats};
 use crate::ring::SharedRing;
 use crate::rpmsg::RpmsgEndpoint;
-use crate::share::ShareSpace;
+use crate::share::{ShareInfo, ShareSpace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddrSource {
@@ -109,18 +109,23 @@ impl DspTransport {
         if crate::proc::app_running()? {
             return Err(Error::busy("factory app still owns the DSP"));
         }
-        RpmsgEndpoint::ensure_absent(&config.rpmsg_name)?;
+        RpmsgEndpoint::ensure_no_endpoints()?;
         let mut share = ShareSpace::open()?;
+        require_cold_bootstrap(share.writable_bootstrap())?;
         let kbuf = Kbuf::create(&config.kbuf_name, config.kbuf_len, config.kbuf_type)?;
-        let arm_pa = validate_layout(&share, &kbuf, config.addr_source, Some(reviewed_pa))?;
+        let arm_pa = validate_layout(
+            share.first_info(),
+            &kbuf,
+            config.addr_source,
+            Some(reviewed_pa),
+        )?;
         let dsp_pa = arm_pa + 0x1000;
-        if share.writable_bootstrap().2 != 0 {
-            return Err(Error::protocol(
-                "first qualification requires cold bootstrap state 0",
-            ));
-        }
         let arm = unsafe { SharedRing::new(kbuf.ptr()) };
         let dsp = unsafe { SharedRing::new(kbuf.ptr().add(0x1000)) };
+        let header = dsp.header();
+        if (header.read, header.write, header.state) != (0, 0, 0) {
+            return Err(Error::protocol("fresh KBUF has a nonzero DSP ring header"));
+        }
         crate::log_info!(
             "opening RPMsg for separate KBUF at 0x{arm_pa:08x}, DSP ring 0x{dsp_pa:08x}"
         );
@@ -196,7 +201,7 @@ impl DspTransport {
                 return Ok(());
             }
             if start.elapsed() > self.config.handshake_timeout {
-                let (b_dsp, b_arm, b_state) = self.share.read_bootstrap();
+                let (b_dsp, b_arm, b_state) = self.share.writable_bootstrap();
                 return Err(Error::timeout(format!(
                     "DSP handshake state={} expected={} (bootstrap dsp=0x{:08x} arm=0x{:08x} state={})",
                     h.state, self.config.expect_state, b_dsp, b_arm, b_state
@@ -366,17 +371,31 @@ impl Link for DspTransport {
     }
 }
 
+fn require_cold_bootstrap(header: (u32, u32, u32)) -> Result<()> {
+    // The pinned DSP startup fills the complete 12-byte footer with 0xa5
+    // before waiting for host addresses and state 1.
+    const EMPTY: u32 = 0xa5a5a5a5;
+    if header != (EMPTY, EMPTY, EMPTY) {
+        return Err(Error::protocol(format!(
+            "expected the factory cold bootstrap marker; got {header:08x?}"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_layout(
-    share: &ShareSpace,
+    info: ShareInfo,
     kbuf: &Kbuf,
     source: AddrSource,
     verified_pa: Option<u32>,
 ) -> Result<u32> {
-    let info = share.first_info();
     qualify_addresses(
-        info.base0(),
-        info.base1(),
-        kbuf.pa(),
+        [
+            (info.base0(), info.size0()),
+            (info.base1(), info.size1()),
+            (info.base2(), info.size2()),
+        ],
+        kbuf.dma_addr(),
         kbuf.len() as u32,
         source,
         verified_pa,
@@ -384,8 +403,7 @@ pub(crate) fn validate_layout(
 }
 
 fn qualify_addresses(
-    ro: u32,
-    rw: u32,
+    regions: [(u32, u32); 3],
     pa: u32,
     bytes: u32,
     source: AddrSource,
@@ -394,14 +412,17 @@ fn qualify_addresses(
     let end = pa
         .checked_add(bytes)
         .filter(|_| pa != 0 && pa % 4096 == 0 && bytes >= 8192 && bytes % 4096 == 0)
-        .ok_or_else(|| Error::protocol("invalid or overflowing physical KBUF interval"))?;
-    for page in [ro, rw] {
-        let page_end = page
-            .checked_add(4096)
-            .ok_or_else(|| Error::protocol("invalid control page"))?;
-        if pa < page_end && page < end {
+        .ok_or_else(|| Error::protocol("invalid or overflowing KBUF DMA interval"))?;
+    // The pinned board's Device Tree reserves the DSP executable immediately
+    // before the DSP_DEBUG share-space.
+    for (base, size) in regions.into_iter().chain([(0x42000000, 0x100000)]) {
+        let region_end = base
+            .checked_add(size)
+            .filter(|_| base != 0 && base % 4096 == 0 && size != 0 && size % 4096 == 0)
+            .ok_or_else(|| Error::protocol("invalid DSP_DEBUG region"))?;
+        if pa < region_end && base < end {
             return Err(Error::protocol(format!(
-                "KBUF [0x{pa:08x},0x{end:08x}) intersects control page 0x{page:08x}"
+                "KBUF [0x{pa:08x},0x{end:08x}) intersects DSP reserved region [0x{base:08x},0x{region_end:08x})"
             )));
         }
     }
@@ -420,18 +441,38 @@ fn qualify_addresses(
 mod tests {
     use super::*;
     #[test]
+    fn cold_bootstrap_requires_all_three_factory_marker_words() {
+        const EMPTY: u32 = 0xa5a5a5a5;
+        assert!(require_cold_bootstrap((EMPTY, EMPTY, EMPTY)).is_ok());
+        assert!(require_cold_bootstrap((0, 0, 0)).is_err());
+        assert!(require_cold_bootstrap((EMPTY, 0x42102000, EMPTY)).is_err());
+        assert!(require_cold_bootstrap((0x42102000, 0x42101000, 1)).is_err());
+    }
+    #[test]
     fn address_gate_detects_alias_partial_overlap_and_changed_allocation() {
         let test = |pa, source, expected| {
-            qualify_addresses(0x42100000, 0x42101000, pa, 0x4000, source, expected)
+            qualify_addresses(
+                [
+                    (0x42100000, 0x1000),
+                    (0x42101000, 0x1000),
+                    (0x42102000, 0xe000),
+                ],
+                pa,
+                0x4000,
+                source,
+                expected,
+            )
         };
-        for pa in [0, 0x420ff000, 0x42101000, 0xffffe000] {
+        for pa in [
+            0, 0x42000000, 0x420ff000, 0x42101000, 0x42102000, 0x4210f000, 0xffffe000,
+        ] {
             assert!(test(pa, AddrSource::Kbuf, None).is_err());
         }
-        assert!(test(0x42102000, AddrSource::Info, None).is_err());
-        assert!(test(0x42102000, AddrSource::Kbuf, Some(0x42103000)).is_err());
+        assert!(test(0x42110000, AddrSource::Info, None).is_err());
+        assert!(test(0x42110000, AddrSource::Kbuf, Some(0x42111000)).is_err());
         assert_eq!(
-            test(0x42102000, AddrSource::Kbuf, Some(0x42102000)).unwrap(),
-            0x42102000
+            test(0x42110000, AddrSource::Kbuf, Some(0x42110000)).unwrap(),
+            0x42110000
         );
     }
 }

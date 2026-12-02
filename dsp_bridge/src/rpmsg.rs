@@ -43,11 +43,11 @@ pub struct RpmsgEndpoint {
 }
 
 impl RpmsgEndpoint {
-    pub(crate) fn ensure_absent(name: &str) -> Result<()> {
-        if find_endpoint_dev(name)?.is_some() {
-            return Err(Error::busy(
-                "matching rpmsg endpoint already exists; refusing reuse",
-            ));
+    pub(crate) fn ensure_no_endpoints() -> Result<()> {
+        for item in fs::read_dir("/sys/class/rpmsg")? {
+            if is_endpoint_class(&item?.file_name().to_string_lossy()) {
+                return Err(Error::busy("RPMsg endpoint already exists; refusing reuse"));
+            }
         }
         Ok(())
     }
@@ -57,7 +57,7 @@ impl RpmsgEndpoint {
             return Err(Error::invalid("invalid rpmsg endpoint name"));
         }
         let control = open("/dev/rpmsg_ctrl0")?;
-        Self::ensure_absent(name)?;
+        Self::ensure_no_endpoints()?;
 
         let mut info = RpmsgEndpointInfo {
             src,
@@ -189,10 +189,7 @@ fn find_endpoint_dev(name: &str) -> Result<Option<String>> {
         let entry = entry?;
         let file_name = entry.file_name();
         let file_name = file_name.to_string_lossy();
-        if !file_name
-            .strip_prefix("rpmsg")
-            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
-        {
+        if !is_endpoint_class(&file_name) {
             continue;
         }
         let bytes = match fs::read(entry.path().join("name")) {
@@ -212,4 +209,9 @@ fn find_endpoint_dev(name: &str) -> Result<Option<String>> {
         }
     }
     Ok(device)
+}
+
+fn is_endpoint_class(name: &str) -> bool {
+    name.strip_prefix("rpmsg")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
 }

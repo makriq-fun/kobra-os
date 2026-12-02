@@ -98,12 +98,14 @@
         # Integration tests with PTYs run outside the Nix build sandbox.
         cargoTestFlags = [ "--lib" ];
       };
+      klipperArm = pkgs: import ./nix/klipper-armv7.nix { inherit pkgs; };
     in {
       packages = forAll (pkgs: {
         default = armv7 pkgs;
         armv7 = armv7 pkgs;
         host = host pkgs;
         klipper-python2 = import ./nix/klipper-test.nix { inherit pkgs legacy; };
+        klipper-armv7 = klipperArm pkgs;
       });
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
@@ -125,6 +127,18 @@
       checks = forAll (pkgs: {
         armv7 = armv7 pkgs;
         host = host pkgs;
+        klipper-armv7 = pkgs.runCommand "klipper-armv7-smoke" { } ''
+          bundle=${klipperArm pkgs}
+          runtime=$bundle/runtime
+          export PYTHONHOME=$runtime/usr
+          export PYTHONPATH=$runtime/usr/lib/python2.7/dist-packages
+          export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+          cd "$bundle/klippy"
+          ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$runtime/lib/arm-linux-gnueabihf/ld-2.28.so" \
+            --library-path "$runtime/lib/arm-linux-gnueabihf:$runtime/usr/lib/arm-linux-gnueabihf" \
+            "$runtime/usr/bin/python2.7" -c 'import serial, jinja2, greenlet, chelper, zlib; chelper.get_ffi()'
+          touch "$out"
+        '';
         protocol = pkgs.runCommand "dsp-simulator-protocol" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./scripts} -p 'test_*.py'
           touch "$out"

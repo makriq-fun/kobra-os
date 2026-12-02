@@ -45,6 +45,16 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown command"):
             list(dsp.feed(frame(0, bytes((0x7F,)))))
 
+    def test_minimal_profile_checks_configuration_arguments(self):
+        dsp = self.make_dsp(minimal_config=True)
+        with self.assertRaisesRegex(ValueError, "zero OIDs"):
+            dsp.dispatch("allocate_oids", [1])
+        dsp.dispatch("allocate_oids", [0])
+        with self.assertRaisesRegex(ValueError, "configuration CRC"):
+            dsp.dispatch("finalize_config", [0])
+        dsp.dispatch("finalize_config", [zlib.crc32(b"allocate_oids count=0")])
+        self.assertEqual(dsp.crc, 0xE9337794)
+
 
 if __name__ == "__main__":
     unittest.main()

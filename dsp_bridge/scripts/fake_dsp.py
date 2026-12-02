@@ -58,7 +58,7 @@ def frame(seq, payload=b""):
 
 
 class FakeDsp:
-    def __init__(self, blob, drop_first=False):
+    def __init__(self, blob, drop_first=False, minimal_config=False):
         self.blob = blob
         dictionary = json.loads(zlib.decompress(blob))
         self.commands = {}
@@ -73,6 +73,7 @@ class FakeDsp:
         self.clock_origin = time.monotonic_ns()
         self.next_seq = 0
         self.drop_first = drop_first
+        self.minimal_config = minimal_config
         self.input = bytearray()
         self.need_sync = False
         self.need_valid = False
@@ -87,6 +88,11 @@ class FakeDsp:
         )
 
     def dispatch(self, name, args):
+        if self.minimal_config:
+            if name == "allocate_oids" and args != [0]:
+                raise ValueError("the minimal profile must allocate zero OIDs")
+            if name == "finalize_config" and args != [zlib.crc32(b"allocate_oids count=0")]:
+                raise ValueError("unexpected minimal profile configuration CRC")
         print(name, flush=True)
         if name == "identify":
             offset, count = args
@@ -189,8 +195,9 @@ def main():
     parser.add_argument("socket", type=Path)
     parser.add_argument("dictionary", type=Path, help="factory compressed identify blob")
     parser.add_argument("--drop-first", action="store_true")
+    parser.add_argument("--minimal-config", action="store_true")
     args = parser.parse_args()
-    dsp = FakeDsp(args.dictionary.read_bytes(), args.drop_first)
+    dsp = FakeDsp(args.dictionary.read_bytes(), args.drop_first, args.minimal_config)
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(str(args.socket))
         server.listen(1)

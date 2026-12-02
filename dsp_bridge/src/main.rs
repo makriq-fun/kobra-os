@@ -48,8 +48,8 @@ fn usage() {
 \n\
 USAGE:\n\
   dsp_bridge qualify descriptor|mmap|kbuf|rpmsg\n\
-  dsp_bridge qualify handshake|identify REVIEWED_HEX_PA\n\
-  dsp_bridge qualify queries REVIEWED_HEX_PA REVIEWED_JSON\n\
+  dsp_bridge qualify handshake|identify REVIEWED_HEX_DMA\n\
+  dsp_bridge qualify queries REVIEWED_HEX_DMA REVIEWED_JSON\n\
   dsp_bridge probe --share-only    read the DSP descriptor\n\
   dsp_bridge probe --map-ro        verify the already selected factory RO mapping\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
@@ -287,8 +287,8 @@ fn cmd_probe(opts: Opts) -> Result<()> {
     let mut t = DspTransport::open(cfg)?;
     t.dump();
     dsp_bridge::log_info!(
-        "probe: kbuf pa=0x{:08x} arm_pa=0x{:08x} dsp_pa=0x{:08x}",
-        t.kbuf().pa(),
+        "probe: kbuf dma=0x{:08x} arm_pa=0x{:08x} dsp_pa=0x{:08x}",
+        t.kbuf().dma_addr(),
         t.arm_pa(),
         t.dsp_pa()
     );

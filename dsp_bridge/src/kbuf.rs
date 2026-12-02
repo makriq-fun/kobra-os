@@ -11,24 +11,31 @@ use crate::ffi::{
     PROT_WRITE,
 };
 
-pub const KBUF_DATA_LEN: usize = 0x40;
+const KBUF_DATA_LEN: usize = 0x34;
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct KbufData {
     pub name: [u8; 32],
     pub len: u32,
     pub typ: u32,
     pub minor: i32,
     pub va: u32,
-    pub pa: u32,
-    pub mgr_fd: i32,
-    pub map_fd: i32,
-    pub virt: u32,
+    pub dma_addr: u32,
 }
 
 const _: () = assert!(size_of::<KbufData>() == KBUF_DATA_LEN);
-const _: () = assert!(std::mem::offset_of!(KbufData, virt) == 0x3c);
+const _: () = assert!(std::mem::offset_of!(KbufData, minor) == 0x28);
+const _: () = assert!(std::mem::offset_of!(KbufData, dma_addr) == 0x30);
+
+impl KbufData {
+    fn owns_result(&self, returned: &Self) -> bool {
+        self.name == returned.name
+            && self.len == returned.len
+            && self.typ == returned.typ
+            && returned.minor >= 0
+    }
+}
 
 pub struct Kbuf {
     data: KbufData,
@@ -49,16 +56,20 @@ impl Kbuf {
         {
             return Err(Error::invalid("invalid kbuf name"));
         }
+        if typ != 1 || len < 0x2000 || len % 4096 != 0 {
+            return Err(Error::invalid(
+                "KBUF requires type 1 and at least two aligned pages",
+            ));
+        }
         let manager = open("/dev/kbuf-mgr-0")?;
         let mut data = KbufData {
             len,
             typ,
-            mgr_fd: manager.as_raw_fd(),
-            map_fd: -1,
             minor: -1,
             ..Default::default()
         };
         data.name[..name.len()].copy_from_slice(name.as_bytes());
+        let request = data;
         let manager_fd = manager.as_raw_fd();
         let mut buf = Self {
             data,
@@ -71,17 +82,25 @@ impl Kbuf {
         unsafe {
             cvt(ffi::ioctl(manager_fd, KBUF_CREATE_BUF, &mut buf.data))?;
         }
-        buf.created = true;
-        if buf.data.minor < 0 || buf.data.len != len || len < 0x2000 {
-            return Err(Error::protocol("invalid kbuf allocation descriptor"));
+        if !request.owns_result(&buf.data) {
+            return Err(Error::protocol(
+                "KBUF allocation identity not returned; refusing to destroy an unverified object",
+            ));
         }
+        buf.created = true;
         buf.map()?;
+        // The reviewed kernel writes this word immediately after dma_alloc_attrs.
+        let marker = u32::from_le(unsafe { ptr::read_volatile(buf.ptr.cast::<u32>()) });
+        if marker != 0x1234_5678 {
+            return Err(Error::protocol(
+                "KBUF mmap did not expose the allocator marker",
+            ));
+        }
         Ok(buf)
     }
 
     fn map(&mut self) -> Result<()> {
         let file = open(&format!("/dev/kbuf-map-{}-{}", self.data.minor, self.name))?;
-        self.data.map_fd = file.as_raw_fd();
         self.ptr = unsafe {
             cvt_ptr(ffi::mmap(
                 ptr::null_mut(),
@@ -94,7 +113,6 @@ impl Kbuf {
             .cast()
         };
         self.mapping_fd = Some(file);
-        self.data.virt = self.ptr as usize as u32;
         Ok(())
     }
 
@@ -104,8 +122,8 @@ impl Kbuf {
     pub fn len(&self) -> usize {
         self.data.len as usize
     }
-    pub fn pa(&self) -> u32 {
-        self.data.pa
+    pub fn dma_addr(&self) -> u32 {
+        self.data.dma_addr
     }
     pub fn minor(&self) -> i32 {
         self.data.minor
@@ -122,8 +140,6 @@ impl Kbuf {
             data: KbufData {
                 minor,
                 len,
-                mgr_fd: -1,
-                map_fd: -1,
                 ..Default::default()
             },
             name: name.into(),
@@ -152,14 +168,14 @@ impl Kbuf {
 
     fn cleanup(&mut self) -> Result<()> {
         if !self.ptr.is_null() {
-            unsafe {
-                ffi::munmap(self.ptr.cast(), self.len());
-            }
+            let result = unsafe { cvt(ffi::munmap(self.ptr.cast(), self.len())) };
             self.ptr = ptr::null_mut();
+            if let Err(error) = result {
+                self.created = false;
+                return Err(error.into());
+            }
         }
-        self.data.virt = 0;
         drop(self.mapping_fd.take());
-        self.data.map_fd = 0;
         if self.created {
             self.created = false;
             let manager = self.manager.as_ref().expect("owned kbuf manager");
@@ -178,7 +194,31 @@ impl Kbuf {
 impl Drop for Kbuf {
     fn drop(&mut self) {
         if let Err(error) = self.cleanup() {
-            crate::log_warn!("kbuf: DESTROY_BUF failed: {error}");
+            crate::log_warn!("kbuf: cleanup failed: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_requires_an_identifiable_allocation() {
+        let request = KbufData {
+            len: 0x4000,
+            typ: 1,
+            minor: -1,
+            ..Default::default()
+        };
+        assert!(!request.owns_result(&request));
+        let mut reply = KbufData {
+            minor: 2,
+            dma_addr: 0x43000000,
+            ..request
+        };
+        assert!(request.owns_result(&reply));
+        reply.name[0] = b'x';
+        assert!(!request.owns_result(&reply));
     }
 }

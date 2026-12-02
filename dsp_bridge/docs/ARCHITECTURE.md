@@ -101,21 +101,24 @@
 `/dev/kbuf-mgr-0`, `ioctl(0x100, &buf)`:
 
 ```c
-struct kbuf_data {      // 0x40 bytes on ARM32
+struct kbuf_data {      // kernel ioctl payload: 0x34 bytes on 5.4.61-ab619
     char name[32];      // "test" в factory app
     uint32_t len;       // 0x4000
     uint32_t type;      // 1 = noncached
     int32_t minor;
-    uint32_t va;
-    uint32_t pa;        // physical address
-    int32_t mgr_fd;
-    int32_t map_fd;
-    void *virt;
+    uint32_t va;        // kernel value, not a userspace pointer
+    uint32_t dma_addr;  // 32-bit handle from dma_alloc_attrs
 };
 ```
 
-Далее открывается `/dev/kbuf-map-<minor>-<name>` и делается
-`mmap(len, PROT_READ|PROT_WRITE, MAP_SHARED)`.
+Хвост оригинальной структуры до 0x40 относится к userspace. Ядро копирует
+0x34 байта; `CREATE` выделяет type 1 через `dma_alloc_attrs` и возвращает
+handle в +0x30. Отображение `kbuf_map_dev_mmap` получает PFN из этого
+handle и pgoff, меняет атрибуты защиты и вызывает `remap_pfn_range`.
+Вызов моста использует смещение ноль. `DESTROY` ищет по имени, minor,
+размеру и типу, а при открытом map fd возвращает EBUSY. Поэтому мост
+сначала освобождает mmap, затем закрывает fd и проверяет результат destroy.
+Передача handle в DSP требует подтвердить видимость именно этой памяти.
 
 Первые 4 КиБ — **ArmBuf** (Linux → DSP), вторые 4 КиБ — **DspBuf**
 (DSP → Linux).
@@ -125,7 +128,10 @@ struct kbuf_data {      // 0x40 bytes on ARM32
 bootstrap, а footer кольца и bootstrap используют одни смещения.
 Пробная публикация `info` поэтому закрыта. В профиле `qualify` адрес
 KBUF должен быть предварительно объяснён, совпасть при аллокации и не
-пересекать управляющие страницы. См. [план квалификации](HW_TEST_PLAN.md).
+пересекать ни один из трёх диапазонов DSP_DEBUG. Device Tree резервирует
+DSP `0x42000000..0x42100000` и share-space `0x42100000..0x42110000`.
+Резервирование Linux само по себе не доказывает аппаратную трансляцию.
+См. [план квалификации](HW_TEST_PLAN.md).
 
 ## 5. Кольцо
 
@@ -177,14 +183,39 @@ DSP отвечает таким же 4-байтовым сообщением; м
 wakeup, а индексы берёт из заголовка DspBuf (заголовок авторитетен, doorbell
 может быть потерян/склеен).
 
+В штатном ядре `RPMSG_CREATE_EPT_IOCTL` создаёт символьное устройство,
+затем его `open` вызывает backend. `sunxi_rpmsg_create_ept` для того же
+mailbox tuple возвращает уже существующий endpoint, перезаписав callback и
+private pointer без нового владения. `release` и явный destroy могут вызвать
+`sunxi_rpmsg_destroy_edp`. Backend выключает каналы IRQ, удаляет узел из
+списка и освобождает его. Обработчик IRQ обходит тот же список; в
+разобранном teardown не найдено ожидания уже выполняющегося IRQ. Это
+подтверждает возможность конфликтов владения и оставляет открытой гонку с IRQ.
+Пустой sysfs и advisory lock снижают риск повторного открытия из userspace.
+Они не доказывают отсутствие внутреннего endpoint или безопасный teardown.
+
 ## 7. Handshake
 
-Последовательность `DspTransport::open`:
+Последовательность квалификации `DspTransport::publish`:
 
 1. Проверить отсутствие существующего endpoint с выбранным именем.
-2. Получить и отобразить две страницы `dsp_debug`, выделить и отобразить kbuf.
+2. Получить и отобразить две страницы `dsp_debug`. Проверить cold-маркер
+   `a5a5a5a5` во всех трёх словах bootstrap. Его устанавливает DSP перед
+   ожиданием host в `F_3200999c`. Выделить и отобразить KBUF, проверить
+   пустой заголовок DSP-кольца и адрес.
 3. Открыть новый RPMsg endpoint, инициализировать ArmBuf и опубликовать адреса колец и state.
 4. Ждать валидных индексов и ожидаемого state DSP до заданного таймаута.
+
+DSP переносит адреса из bootstrap и использует их напрямую для обращения к
+кольцам (`F_320098c4`, `F_320099c4`). ELF из обновления совпал с обоими
+DSP-разделами live-бэкапа. В Device Tree для remoteproc видны алиасы
+`0x12000000` и `0x32000000` для диапазона Linux от `0x42000000` длиной
+1 МиБ. Руководство R528 также описывает некэшируемое окно DSP для DDR
+`0x40000000..0x7fffffff`. Измеренный DMA handle `0x4784c000` попадает
+в это окно. Это даёт основание проверять прямую адресацию, но соответствие
+страниц и порядок доступа со стороны живого DSP ещё не измерены.
+Состояние bootstrap в живом cold-start не измерено.
+[Allwinner R528 User Manual, Memory Address Mapping](https://bbs.aw-ol.com/assets/uploads/files/1645007527374-r528_user_manual_v1.3.pdf#page=50)
 
 После смены подтверждённого state мост завершает сеанс, чтобы очередь со
 старой последовательностью не попала в новый сеанс. Модель не доказывает

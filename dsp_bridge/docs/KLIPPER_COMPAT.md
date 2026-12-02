@@ -8,7 +8,7 @@
 
 ## Релиз и текущий upstream
 
-На [v0.13.0](https://github.com/Klipper3d/klipper/tree/v0.13.0) и [e6c3e65f](https://github.com/Klipper3d/klipper/commit/e6c3e65fd583f2759f60dbec20a559e45d08fbd3) после `identify` и чтения часов проверка точного формата ответа `config` останавливает запуск. Порядок полей отличается:
+На [v0.13.0](https://github.com/Klipper3d/klipper/tree/v0.13.0) и [e6c3e65f](https://github.com/Klipper3d/klipper/commit/e6c3e65fd583f2759f60dbec20a559e45d08fbd3) после `identify` и чтения часов проверка точного формата ответа `config` останавливает запуск. Удалённый HEAD на момент повторной сверки по-прежнему `e6c3e65f`. Порядок полей отличается:
 
 | Источник | Формат |
 |---|---|

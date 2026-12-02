@@ -30,6 +30,28 @@ qemu-arm result/bin/dsp_bridge selftest
 
 Кросс-сборка использует официальные Rust и std 1.99.1, зафиксированные источники Cargo, musl и `ld.lld`. Команды `simulate` и `sim-probe` работают через Unix-сокет. Для работы с реальными драйверами используйте ступени `qualify` в отдельно согласованном одноразовом сеансе. Требования к допуску и процедуру возврата содержит [план аппаратных проверок](docs/HW_TEST_PLAN.md).
 
+## Переносимый Klipper ARMv7
+
+```sh
+bundle=$(nix build .#klipper-armv7 --no-link --print-out-paths)
+tar -C "$bundle" -czf klipper-armv7.tar.gz .
+sha256sum klipper-armv7.tar.gz
+```
+
+Сборка берёт upstream `28f60f7e` по хэшу, распаковывает ARM hard-float
+пакеты Debian Buster с зафиксированными SHA-256 и один раз собирает
+`c_helper.so`. На ARM команда `python-armhf` из распакованного каталога
+использует собственные загрузчик и библиотеки. Компилятор и установка
+пакетов на принтере не требуются. Python 2 нужен для этого исторического
+Klipper, поэтому пакет предназначен для краткой локальной проверки без
+сетевой публикации API. `nix flake check` проверяет импорты и C helper
+через QEMU. [Архив исходных пакетов Debian](https://archive.debian.org/debian/dists/buster/main/binary-armhf/)
+
+При установленном и проверенном ARMv7-окружении проверка без DSP состоит
+из `cd klippy` и `../python-armhf -c 'import serial, jinja2, greenlet, chelper, zlib; chelper.get_ffi()'`.
+На принтере она выполнялась из закрытого каталога tmpfs с последующей
+очисткой. Запуск Klipper на DSP зависит от условий аппаратного регламента.
+
 - [Транспорт и предположения о драйверах](docs/ARCHITECTURE.md)
 - [Воспроизводимые результаты](docs/TEST_REPORT.md)
 - [Совместимость с более новым Klipper](docs/KLIPPER_COMPAT.md)

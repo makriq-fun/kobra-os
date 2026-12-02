@@ -7,6 +7,7 @@ from contextlib import ExitStack
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import selectors
 import socket
@@ -62,17 +63,30 @@ def get_state(path):
         return json.loads(result.split(b"\x03", 1)[0])["result"]
 
 
+def process_sample(process):
+    task = Path("/proc") / str(process.pid)
+    # Fields after (comm) start at field 3. utime and stime are fields 14 and 15.
+    stat = (task / "stat").read_text().rsplit(")", 1)[1].split()
+    fields = dict(line.split(":", 1) for line in (task / "status").read_text().splitlines())
+    return int(stat[11]) + int(stat[12]), int(fields["VmRSS"].split()[0])
+
+
 def run(args, work):
     revision = subprocess.check_output(
         ["git", "-C", str(args.checkout), "rev-parse", f"{args.revision}^{{commit}}"], text=True
     ).strip()
-    archive = subprocess.check_output(
-        ["git", "-C", str(args.checkout), "archive", revision, "klippy"]
-    )
-    source = work / "upstream"
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(source, filter="data")
-    (source / "klippy/.version").write_text(revision + "\n")
+    if args.klippy_tree is None:
+        archive = subprocess.check_output(
+            ["git", "-C", str(args.checkout), "archive", revision, "klippy"]
+        )
+        source = work / "upstream"
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(source, filter="data")
+        (source / "klippy/.version").write_text(revision + "\n")
+    else:
+        source = args.klippy_tree.resolve()
+        if (source / "klippy/.version").read_text().strip() != revision:
+            raise ValueError("packaged Klipper revision does not match the requested checkout")
 
     dictionary = args.dictionary.resolve()
     if hashlib.sha256(dictionary.read_bytes()).hexdigest() != FACTORY_SHA256:
@@ -90,8 +104,8 @@ def run(args, work):
         backend_log = work / "simulator.log"
         log = stack.enter_context(backend_log.open("w"))
         sim_socket = work / "dsp.sock"
-        backend = spawn(stack, [sys.executable, SCRIPTS / "fake_dsp.py", sim_socket, dictionary, "--drop-first"],
-                       stdout=log, stderr=log)
+        backend = spawn(stack, [sys.executable, SCRIPTS / "fake_dsp.py", sim_socket, dictionary,
+                                "--drop-first", "--minimal-config"], stdout=log, stderr=log)
         await_socket(sim_socket, backend)
         bridge_log = stack.enter_context((work / "bridge.log").open("w"))
         bridge_args = [args.bridge.resolve(), "simulate", sim_socket]
@@ -116,6 +130,7 @@ def run(args, work):
                      stdout=klippy_log, stderr=klippy_log, cwd=source)
         deadline = time.monotonic() + args.timeout
         stable_since = None
+        samples = None
         while time.monotonic() < deadline:
             if host.poll() is not None or bridge.poll() is not None or backend.poll() is not None:
                 raise RuntimeError("a test process exited")
@@ -135,8 +150,10 @@ def run(args, work):
                         return
                     raise RuntimeError(message)
                 if state["state"] == "ready":
-                    stable_since = stable_since or time.monotonic()
-                    if time.monotonic() - stable_since >= 3:
+                    if stable_since is None:
+                        stable_since = time.monotonic()
+                        samples = [process_sample(p) for p in (host, bridge, backend)]
+                    if time.monotonic() - stable_since >= args.ready_seconds:
                         break
                 else:
                     stable_since = None
@@ -147,11 +164,21 @@ def run(args, work):
         required = ("identify", "get_uptime", "get_clock", "allocate_oids", "finalize_config", "get_config")
         if any(not counts[name] for name in required) or counts["get_clock"] < 10:
             raise RuntimeError(f"incomplete simulated session: {counts}")
+        allowed = {*required, "fault: dropped first accepted block"}
+        if set(counts) - allowed:
+            raise RuntimeError(f"unexpected messages from the minimal profile: {set(counts) - allowed}")
         if not counts["fault: dropped first accepted block"]:
             raise RuntimeError("retransmission fault did not run")
         if args.expect_error:
             raise RuntimeError("Klipper became ready despite the expected incompatibility")
         print(f"Klipper {revision}: ready; " + ", ".join(f"{name}={counts[name]}" for name in required))
+        elapsed = time.monotonic() - stable_since
+        ticks = os.sysconf("SC_CLK_TCK")
+        for name, process, (initial, _) in zip(
+            ("Klipper", "bridge", "DSP model"), (host, bridge, backend), samples
+        ):
+            cpu, rss = process_sample(process)
+            print(f"{name}: RSS={rss} KiB, CPU(one core)={(cpu - initial) / ticks / elapsed:.1%}")
 
 
 def main():
@@ -161,11 +188,15 @@ def main():
     parser.add_argument("dictionary", type=Path)
     parser.add_argument("--bridge", type=Path, default=Path("target/debug/dsp_bridge"))
     parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--klippy-tree", type=Path, help="use a prebuilt tree with a matching .version")
     parser.add_argument("--timeout", type=int, default=35)
+    parser.add_argument("--ready-seconds", type=float, default=3)
     parser.add_argument("--drop-doorbells", action="store_true")
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--expect-error", help="assert a known upstream compatibility error")
     args = parser.parse_args()
+    if not 3 <= args.ready_seconds < args.timeout:
+        parser.error("--ready-seconds must be at least 3 and shorter than --timeout")
     with tempfile.TemporaryDirectory(prefix="kobra-sim-") as directory:
         work = Path(directory)
         try:

@@ -27,13 +27,18 @@ pub fn run(args: &[String]) -> Result<()> {
         [stage] if matches!(stage.as_str(), "descriptor" | "mmap" | "kbuf" | "rpmsg") => (None, None),
         [stage, pa] if matches!(stage.as_str(), "handshake" | "identify") => (Some(pa), None),
         [stage, pa, reference] if stage == "queries" => (Some(pa), Some(reference)),
-        _ => return Err(Error::invalid("qualify descriptor|mmap|kbuf|rpmsg; qualify handshake|identify REVIEWED_HEX_PA; qualify queries REVIEWED_HEX_PA REVIEWED_JSON")),
+        _ => return Err(Error::invalid("qualify descriptor|mmap|kbuf|rpmsg; qualify handshake|identify REVIEWED_HEX_DMA; qualify queries REVIEWED_HEX_DMA REVIEWED_JSON")),
     };
     let verified = pa
         .map(|pa| u32::from_str_radix(pa.strip_prefix("0x").unwrap_or(pa), 16))
         .transpose()
-        .map_err(|_| Error::invalid("expected a reviewed KBUF physical address in hex"))?;
+        .map_err(|_| Error::invalid("expected a reviewed KBUF DMA address in hex"))?;
     DspTransport::check_platform()?;
+    if fs::read_to_string("/proc/sys/kernel/osrelease")?.trim() != "5.4.61-ab619" {
+        return Err(Error::invalid(
+            "qualification requires the reviewed vendor kernel",
+        ));
+    }
     let boot = fs::read(format!("{STATE}/boot-id"))?;
     let current = fs::read("/proc/sys/kernel/random/boot_id")?;
     let heartbeat = fs::read_to_string(format!("{STATE}/heartbeat"))?;
@@ -96,20 +101,7 @@ pub fn run(args: &[String]) -> Result<()> {
         addr_source: AddrSource::Kbuf,
         ..DspConfig::default()
     };
-    RpmsgEndpoint::ensure_absent(&cfg.rpmsg_name)?;
-    for item in fs::read_dir("/sys/class/rpmsg")? {
-        let item = item?;
-        if item
-            .file_name()
-            .to_str()
-            .and_then(|name| name.strip_prefix("rpmsg"))
-            .is_some_and(|tail| !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()))
-        {
-            return Err(Error::busy(
-                "existing RPMsg endpoint prevents first qualification",
-            ));
-        }
-    }
+    RpmsgEndpoint::ensure_no_endpoints()?;
 
     if stage == "rpmsg" {
         crate::log_info!("RPMSG_CREATE; no rings or bootstrap are published");
@@ -119,7 +111,7 @@ pub fn run(args: &[String]) -> Result<()> {
         crate::log_info!("RPMSG_CLOSE_RETURNED");
         return Ok(());
     }
-    if stage == "mmap" || stage == "kbuf" {
+    if stage == "mmap" {
         let share = ShareSpace::open()?;
         crate::log_info!(
             "mappings rw={:p} ro={:p}; RW words={:08x?}",
@@ -128,18 +120,26 @@ pub fn run(args: &[String]) -> Result<()> {
             share.writable_bootstrap()
         );
         share.dump();
-        if stage == "mmap" {
-            return Ok(());
+        return Ok(());
+    }
+    if stage == "kbuf" {
+        let info = ShareSpace::read_info_only()?;
+        for item in fs::read_dir("/dev")? {
+            if item?.file_name().to_string_lossy().starts_with("kbuf-map-") {
+                return Err(Error::busy(
+                    "existing KBUF mapping device prevents qualification",
+                ));
+            }
         }
         let kbuf = Kbuf::create(&cfg.kbuf_name, cfg.kbuf_len, cfg.kbuf_type)?;
         crate::log_info!(
-            "KBUF pa=0x{:08x} len=0x{:x} minor={} virtual={:p}",
-            kbuf.pa(),
+            "KBUF dma=0x{:08x} len=0x{:x} minor={} virtual={:p}",
+            kbuf.dma_addr(),
             kbuf.len(),
             kbuf.minor(),
             kbuf.ptr()
         );
-        let layout = validate_layout(&share, &kbuf, cfg.addr_source, None);
+        let layout = validate_layout(info, &kbuf, cfg.addr_source, None);
         crate::log_info!("KBUF_DESTROY_BEGIN");
         kbuf.release()?;
         crate::log_info!("KBUF_DESTROY_RETURNED");
@@ -152,7 +152,7 @@ pub fn run(args: &[String]) -> Result<()> {
     crate::log_info!("RPMSG_CREATE_AND_COLD_BOOTSTRAP");
     let mut transport = DspTransport::publish(
         cfg,
-        verified.ok_or_else(|| Error::invalid("reviewed PA required"))?,
+        verified.ok_or_else(|| Error::invalid("reviewed DMA address required"))?,
     )?;
     let result = transport.wait_handshake().and_then(|_| {
         if stage == "handshake" {
