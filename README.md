@@ -4,6 +4,9 @@ Main report: [REPORT.md](REPORT.md)
 
 Architecture / DSP / Klipper research: [ARCHITECTURE_REPORT.md](ARCHITECTURE_REPORT.md)
 
+Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) and
+[eMMC backup and recovery](safe-firmware/RESTORE.md).
+
 ## Repository scope
 
 Committed: reports, decompilation artifacts, exploit sources, payloads, recovery package, proofs, notes and tooling.
