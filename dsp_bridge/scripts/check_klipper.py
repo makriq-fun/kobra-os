@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run an unmodified Klipper checkout on the local DSP model and production pump."""
+"""Test a Klipper checkout on the local DSP model and production pump."""
 
 import argparse
 from collections import Counter
@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 import time
+
+from klipper_config_compat import adapt
 
 SCRIPTS = Path(__file__).resolve().parent
 FACTORY_SHA256 = "df6dc4a90d63e766811692fed1020d7a0945a8f9fb8af7597c8b40e023e66852"
@@ -83,6 +85,8 @@ def run(args, work):
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(source, filter="data")
         (source / "klippy/.version").write_text(revision + "\n")
+        if args.config_compat:
+            adapt(source, revision)
     else:
         source = args.klippy_tree.resolve()
         if (source / "klippy/.version").read_text().strip() != revision:
@@ -189,6 +193,7 @@ def main():
     parser.add_argument("--bridge", type=Path, default=Path("target/debug/dsp_bridge"))
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--klippy-tree", type=Path, help="use a prebuilt tree with a matching .version")
+    parser.add_argument("--config-compat", action="store_true", help="adapt the reviewed modern config query")
     parser.add_argument("--timeout", type=int, default=35)
     parser.add_argument("--ready-seconds", type=float, default=3)
     parser.add_argument("--drop-doorbells", action="store_true")
@@ -197,6 +202,8 @@ def main():
     args = parser.parse_args()
     if not 3 <= args.ready_seconds < args.timeout:
         parser.error("--ready-seconds must be at least 3 and shorter than --timeout")
+    if args.config_compat and (args.klippy_tree is not None or args.expect_error is not None):
+        parser.error("--config-compat requires a fresh archived checkout and a positive test")
     with tempfile.TemporaryDirectory(prefix="kobra-sim-") as directory:
         work = Path(directory)
         try:

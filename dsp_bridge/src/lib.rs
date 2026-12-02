@@ -12,6 +12,7 @@ pub mod ffi;
 pub mod host;
 pub mod kbuf;
 pub mod klipper;
+pub mod kmsg;
 pub mod lock;
 pub mod log;
 pub mod proc;

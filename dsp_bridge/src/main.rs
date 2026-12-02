@@ -52,6 +52,7 @@ USAGE:\n\
   dsp_bridge qualify queries REVIEWED_HEX_DMA REVIEWED_JSON\n\
   dsp_bridge probe --share-only    read the DSP descriptor\n\
   dsp_bridge probe --map-ro        verify the already selected factory RO mapping\n\
+  dsp_bridge kmsg-capture SECONDS  stream read-only kernel records to stdout\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
   dsp_bridge simulate SOCKET [--drop-doorbells]\n\
   dsp_bridge sim-probe SOCKET\n\
@@ -637,6 +638,22 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("qualification: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    if cmd == "kmsg-capture" {
+        let result = match &argv[2..] {
+            [seconds] => seconds
+                .parse()
+                .map_err(|_| Error::invalid("expected kmsg-capture SECONDS"))
+                .and_then(dsp_bridge::kmsg::capture),
+            _ => Err(Error::invalid("expected kmsg-capture SECONDS")),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("dsp_bridge: {error}");
                 ExitCode::from(1)
             }
         };
