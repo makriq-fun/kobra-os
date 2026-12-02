@@ -47,15 +47,18 @@ fn usage() {
         "dsp_bridge {VERSION} - Klipper PTY bridge for the Kobra 2 Pro DSP\n\
 \n\
 USAGE:\n\
-  dsp_bridge bridge [options]      run the PTY <-> DSP bridge\n\
-  dsp_bridge probe [options]       map the DSP transport and handshake\n\
-  dsp_bridge lowlevel [options]    talk Klipper MCU protocol directly\n\
+  dsp_bridge qualify descriptor|mmap|kbuf|rpmsg\n\
+  dsp_bridge qualify handshake|identify REVIEWED_HEX_PA\n\
+  dsp_bridge qualify queries REVIEWED_HEX_PA REVIEWED_JSON\n\
+  dsp_bridge probe --share-only    read the DSP descriptor\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
   dsp_bridge simulate SOCKET [--drop-doorbells]\n\
   dsp_bridge sim-probe SOCKET\n\
   dsp_bridge version | help\n\
 \n\
-DSP OPTIONS:\n\
+Hardware bridge, lowlevel, and active probe are gated pending teardown qualification.\n\
+\n\
+LEGACY DSP OPTIONS:\n\
   --kbuf-name NAME         kbuf name (default test)\n\
   --kbuf-len N             kbuf length (default 16384)\n\
   --kbuf-type N            kbuf type (default 1)\n\
@@ -472,9 +475,11 @@ fn selftest_pty() -> bool {
 
 fn selftest_pty_inner() -> Result<()> {
     let pty = pty::Pty::open()?;
+    use std::os::unix::fs::OpenOptionsExt;
     let slave = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
+        .custom_flags(ffi::O_NOCTTY)
         .open(pty.slave_path())?;
     use std::os::unix::io::AsRawFd;
     let sfd = slave.as_raw_fd();
@@ -617,6 +622,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if cmd == "qualify" {
+        return match dsp_bridge::qualify::run(&argv[2..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("qualification: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if cmd == "simulate" || cmd == "sim-probe" {
         let result = match (cmd, &argv[2..]) {
             ("simulate", [socket]) => dsp_bridge::sim::run(socket.as_ref(), false),

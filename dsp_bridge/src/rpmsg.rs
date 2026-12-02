@@ -72,16 +72,18 @@ impl RpmsgEndpoint {
                 &mut info,
             ))?;
         }
+        crate::log_info!("RPMSG_CREATE_RETURNED name={name}");
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(path) = find_endpoint_dev(name)? {
                 match open(&path) {
                     Ok(endpoint) => {
+                        crate::log_info!("RPMSG_OPEN_RETURNED node={path}");
                         return Ok(Self {
                             endpoint,
                             _control: control,
                             name: name.into(),
-                        })
+                        });
                     }
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error.into()),

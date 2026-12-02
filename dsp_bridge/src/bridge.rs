@@ -95,6 +95,7 @@ impl Bridge {
             _ => None,
         };
 
+        let dsp = DspTransport::open(cfg.dsp.clone())?;
         let watchdog = if cfg.no_watchdog {
             crate::log_warn!("watchdog: disabled by --no-watchdog");
             None
@@ -105,7 +106,6 @@ impl Bridge {
             )?)
         };
 
-        let dsp = DspTransport::open(cfg.dsp.clone())?;
         if let Some(path) = host.slave_path() {
             println!("PTY_READY {path}");
             use std::io::Write;

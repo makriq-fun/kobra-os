@@ -145,21 +145,40 @@ fn open(path: &str) -> io::Result<File> {
         .open(path)
 }
 
-impl Drop for Kbuf {
-    fn drop(&mut self) {
+impl Kbuf {
+    pub fn release(mut self) -> Result<()> {
+        self.cleanup()
+    }
+
+    fn cleanup(&mut self) -> Result<()> {
         if !self.ptr.is_null() {
             unsafe {
                 ffi::munmap(self.ptr.cast(), self.len());
             }
+            self.ptr = ptr::null_mut();
         }
         self.data.virt = 0;
         drop(self.mapping_fd.take());
         self.data.map_fd = 0;
         if self.created {
+            self.created = false;
             let manager = self.manager.as_ref().expect("owned kbuf manager");
-            if unsafe { ffi::ioctl(manager.as_raw_fd(), KBUF_DESTROY_BUF, &mut self.data) } < 0 {
-                crate::log_warn!("kbuf: DESTROY_BUF failed: {}", io::Error::last_os_error());
+            unsafe {
+                cvt(ffi::ioctl(
+                    manager.as_raw_fd(),
+                    KBUF_DESTROY_BUF,
+                    &mut self.data,
+                ))?;
             }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Kbuf {
+    fn drop(&mut self) {
+        if let Err(error) = self.cleanup() {
+            crate::log_warn!("kbuf: DESTROY_BUF failed: {error}");
         }
     }
 }

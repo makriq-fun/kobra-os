@@ -362,13 +362,26 @@ impl<L: Link> KlipperClient<L> {
     }
 
     pub fn identify(&mut self, timeout_ms: i32) -> Result<()> {
+        self.identify_bounded(timeout_ms, 30_000)
+    }
+
+    pub(crate) fn identify_bounded(&mut self, timeout_ms: i32, budget_ms: u64) -> Result<()> {
+        let deadline = crate::time::now_ms().saturating_add(budget_ms);
         let mut dictionary = Vec::new();
         let mut offset = 0usize;
         loop {
             let mut payload = vec![1]; // Klipper's bootstrap ID is fixed.
             encode_uint(offset as u32, &mut payload);
             payload.push(40);
-            let frame = self.request(&payload, RESP_IDENTIFY, timeout_ms)?;
+            let remaining = deadline.saturating_sub(crate::time::now_ms());
+            if remaining == 0 {
+                return Err(Error::timeout("identify exceeded the total deadline"));
+            }
+            let frame = self.request(
+                &payload,
+                RESP_IDENTIFY,
+                remaining.min(timeout_ms.max(0) as u64) as i32,
+            )?;
             let frame = &frame[..frame.len() - MESSAGE_TRAILER_SIZE];
             let mut pos = 3;
             let got_off = decode_uint(&frame, &mut pos)? as usize;
@@ -403,7 +416,8 @@ impl<L: Link> KlipperClient<L> {
         }
         self.dictionary = dictionary;
         crate::log_info!(
-            "klipper: dictionary {} bytes, version={}",
+            "klipper: dictionary {} compressed bytes, {} JSON bytes, version={}",
+            offset,
             self.dictionary.len(),
             dictionary_version(&self.dictionary).unwrap_or("?")
         );

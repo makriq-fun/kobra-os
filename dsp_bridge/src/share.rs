@@ -53,6 +53,7 @@ pub struct ShareSpace {
     page_ro: *const u8,
     first_info: ShareInfo,
     second_info: ShareInfo,
+    restore: Option<ShareInfo>,
 }
 
 // The mapping is process-wide and accessed by one bridge thread at a time.
@@ -70,6 +71,7 @@ impl ShareSpace {
         crate::log_debug!("share: opened fd={fd} flags=0x{flags:x}");
         let mut space = Self {
             fd,
+            restore: None,
             page_rw: ptr::null_mut(),
             page_ro: ptr::null(),
             first_info: ShareInfo {
@@ -79,30 +81,54 @@ impl ShareSpace {
                 words: [0; SHARE_INFO_WORDS],
             },
         };
-        let mut info = space.select_page(2)?;
-        space.first_info = info;
-        space.page_rw = map_page(fd, PROT_READ | PROT_WRITE)?;
-        info = space.select_page(0)?;
-        space.second_info = info;
-        space.page_ro = map_page(fd, PROT_READ)?;
+        let original = space.get_info()?;
+        space.restore = Some(original);
+        space.first_info = original;
+        space.select_page(original, 2)?;
+        space.page_rw = map_page(fd, PROT_READ | PROT_WRITE)
+            .map_err(|e| Error::protocol(format!("mmap base1 RW: {e}")))?;
+        space.second_info = space.get_info()?;
+        space.select_page(space.second_info, 0)?;
+        space.page_ro =
+            map_page(fd, PROT_READ).map_err(|e| Error::protocol(format!("mmap base0 RO: {e}")))?;
+        space.restore_selector()?;
         Ok(space)
     }
 
-    fn select_page(&self, base_word: usize) -> Result<ShareInfo> {
+    fn get_info(&self) -> Result<ShareInfo> {
         let mut words = [0u32; SHARE_INFO_WORDS];
         unsafe {
             cvt(ffi::ioctl(self.fd, DSP_DEBUG_GET_INFO, words.as_mut_ptr()))?;
         }
-        let base = words[base_word];
-        if base == 0 || base as usize % PAGE_SIZE != 0 || words[base_word + 1] < PAGE_SIZE as u32 {
+        Ok(ShareInfo { words })
+    }
+
+    fn select_page(&self, mut info: ShareInfo, base_word: usize) -> Result<()> {
+        let base = info.words[base_word];
+        if base == 0
+            || base as usize % PAGE_SIZE != 0
+            || info.words[base_word + 1] < PAGE_SIZE as u32
+        {
             return Err(Error::protocol("invalid share-page descriptor"));
         }
-        let info = ShareInfo { words };
-        words[6] = base;
+        info.words[6] = base;
+        crate::log_info!("dsp_debug SET_INFO word6=0x{base:08x}; mmap len=4096 offset=0");
+        self.set_info(info)
+    }
+
+    fn set_info(&self, info: ShareInfo) -> Result<()> {
         unsafe {
-            cvt(ffi::ioctl(self.fd, DSP_DEBUG_SET_INFO, words.as_ptr()))?;
+            cvt(ffi::ioctl(self.fd, DSP_DEBUG_SET_INFO, info.words.as_ptr()))?;
         }
-        Ok(info)
+        Ok(())
+    }
+
+    fn restore_selector(&mut self) -> Result<()> {
+        if let Some(info) = self.restore {
+            self.set_info(info)?;
+            self.restore = None;
+        }
+        Ok(())
     }
 
     /// Map the share page read-only and copy one page.  Does not call
@@ -174,6 +200,10 @@ impl ShareSpace {
         self.page_ro
     }
 
+    pub(crate) fn writable_bootstrap(&self) -> (u32, u32, u32) {
+        unsafe { load_bootstrap(self.page_rw) }
+    }
+
     pub fn read_bootstrap(&self) -> (u32, u32, u32) {
         unsafe { load_bootstrap(self.page_ro) }
     }
@@ -230,6 +260,9 @@ impl ShareSpace {
 
 impl Drop for ShareSpace {
     fn drop(&mut self) {
+        if let Err(e) = self.restore_selector() {
+            crate::log_warn!("dsp_debug: restoring selector failed: {e}");
+        }
         unsafe {
             if !self.page_rw.is_null() {
                 let _ = ffi::munmap(self.page_rw as *mut _, PAGE_SIZE);

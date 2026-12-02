@@ -98,58 +98,36 @@ impl DspTransport {
         }
     }
 
-    pub fn open(config: DspConfig) -> Result<Self> {
+    pub fn open(_config: DspConfig) -> Result<Self> {
+        Err(Error::unsupported(
+            "hardware session teardown is unqualified; use the staged qualify command",
+        ))
+    }
+
+    pub(crate) fn publish(config: DspConfig, reviewed_pa: u32) -> Result<Self> {
         Self::check_platform()?;
         if crate::proc::app_running()? {
             return Err(Error::busy("factory app still owns the DSP"));
         }
         RpmsgEndpoint::ensure_absent(&config.rpmsg_name)?;
-        if config.kbuf_len < 0x2000 {
-            return Err(Error::invalid("kbuf must be at least 8 KiB"));
-        }
-
         let mut share = ShareSpace::open()?;
-        share.dump();
-
         let kbuf = Kbuf::create(&config.kbuf_name, config.kbuf_len, config.kbuf_type)?;
-        if kbuf.len() < 0x2000 {
-            return Err(Error::invalid("mapped kbuf is too small"));
+        let arm_pa = validate_layout(&share, &kbuf, config.addr_source, Some(reviewed_pa))?;
+        let dsp_pa = arm_pa + 0x1000;
+        if share.writable_bootstrap().2 != 0 {
+            return Err(Error::protocol(
+                "first qualification requires cold bootstrap state 0",
+            ));
         }
-
         let arm = unsafe { SharedRing::new(kbuf.ptr()) };
         let dsp = unsafe { SharedRing::new(kbuf.ptr().add(0x1000)) };
-
-        let info_pa = share.first_info().base1();
-        if kbuf.pa() != 0 && kbuf.pa() != info_pa {
-            crate::log_warn!(
-                "dsp: kbuf pa 0x{:08x} differs from dsp_debug info base1 0x{:08x}",
-                kbuf.pa(),
-                info_pa
-            );
-        }
-
-        let arm_pa = match config.addr_source {
-            AddrSource::Kbuf => kbuf.pa(),
-            AddrSource::Info => info_pa,
-        };
-        let dsp_pa = arm_pa
-            .checked_add(0x1000)
-            .filter(|_| arm_pa != 0 && arm_pa % 0x1000 == 0)
-            .ok_or_else(|| Error::protocol("invalid DSP ring physical address"))?;
-        let rpmsg = RpmsgEndpoint::create(&config.rpmsg_name, config.rpmsg_src, config.rpmsg_dst)?;
         crate::log_info!(
-            "dsp: addressing arm=0x{:08x} dsp=0x{:08x} source={:?}",
-            arm_pa,
-            dsp_pa,
-            config.addr_source
+            "opening RPMsg for separate KBUF at 0x{arm_pa:08x}, DSP ring 0x{dsp_pa:08x}"
         );
-
+        let rpmsg = RpmsgEndpoint::create(&config.rpmsg_name, config.rpmsg_src, config.rpmsg_dst)?;
         arm.init(0x00c, 0x00c, 1);
-        let state = share.next_state();
-        share.write_bootstrap(dsp_pa, arm_pa, state);
-        crate::log_info!("dsp: bootstrap state={} (cold=1, warm=2)", state);
-
-        let mut transport = Self {
+        share.write_bootstrap(dsp_pa, arm_pa, 1);
+        Ok(Self {
             config,
             share,
             kbuf,
@@ -161,13 +139,7 @@ impl DspTransport {
             last_doorbell: None,
             stats: LinkStats::default(),
             handshake_ok: false,
-        };
-        if transport.config.skip_handshake {
-            crate::log_warn!("dsp: handshake skipped by configuration");
-        } else {
-            transport.wait_handshake()?;
-        }
-        Ok(transport)
+        })
     }
 
     pub fn config(&self) -> &DspConfig {
@@ -204,7 +176,7 @@ impl DspTransport {
         self.rpmsg.fd()
     }
 
-    fn wait_handshake(&mut self) -> Result<()> {
+    pub(crate) fn wait_handshake(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut next_log = 0u64;
         loop {
@@ -391,5 +363,75 @@ impl Link for DspTransport {
         }
         self.arm.validate()?;
         self.dsp.validate()
+    }
+}
+
+pub(crate) fn validate_layout(
+    share: &ShareSpace,
+    kbuf: &Kbuf,
+    source: AddrSource,
+    verified_pa: Option<u32>,
+) -> Result<u32> {
+    let info = share.first_info();
+    qualify_addresses(
+        info.base0(),
+        info.base1(),
+        kbuf.pa(),
+        kbuf.len() as u32,
+        source,
+        verified_pa,
+    )
+}
+
+fn qualify_addresses(
+    ro: u32,
+    rw: u32,
+    pa: u32,
+    bytes: u32,
+    source: AddrSource,
+    verified_pa: Option<u32>,
+) -> Result<u32> {
+    let end = pa
+        .checked_add(bytes)
+        .filter(|_| pa != 0 && pa % 4096 == 0 && bytes >= 8192 && bytes % 4096 == 0)
+        .ok_or_else(|| Error::protocol("invalid or overflowing physical KBUF interval"))?;
+    for page in [ro, rw] {
+        let page_end = page
+            .checked_add(4096)
+            .ok_or_else(|| Error::protocol("invalid control page"))?;
+        if pa < page_end && page < end {
+            return Err(Error::protocol(format!(
+                "KBUF [0x{pa:08x},0x{end:08x}) intersects control page 0x{page:08x}"
+            )));
+        }
+    }
+    if source == AddrSource::Info {
+        return Err(Error::protocol(
+            "info[2] is the writable bootstrap page; publishing it as a ring is unsafe",
+        ));
+    }
+    if verified_pa.is_some_and(|expected| expected != pa) {
+        return Err(Error::protocol("KBUF PA differs from the reviewed address"));
+    }
+    Ok(pa)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn address_gate_detects_alias_partial_overlap_and_changed_allocation() {
+        let test = |pa, source, expected| {
+            qualify_addresses(0x42100000, 0x42101000, pa, 0x4000, source, expected)
+        };
+        for pa in [0, 0x420ff000, 0x42101000, 0xffffe000] {
+            assert!(test(pa, AddrSource::Kbuf, None).is_err());
+        }
+        assert!(test(0x42102000, AddrSource::Info, None).is_err());
+        assert!(test(0x42102000, AddrSource::Kbuf, Some(0x42103000)).is_err());
+        assert_eq!(
+            test(0x42102000, AddrSource::Kbuf, Some(0x42102000)).unwrap(),
+            0x42102000
+        );
     }
 }

@@ -23,4 +23,5 @@ pub mod time;
 pub mod watchdog;
 
 pub use error::{Error, Result};
+pub mod qualify;
 pub mod sim;
