@@ -51,6 +51,7 @@ USAGE:\n\
   dsp_bridge qualify handshake|identify REVIEWED_HEX_PA\n\
   dsp_bridge qualify queries REVIEWED_HEX_PA REVIEWED_JSON\n\
   dsp_bridge probe --share-only    read the DSP descriptor\n\
+  dsp_bridge probe --map-ro        verify the already selected factory RO mapping\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
   dsp_bridge simulate SOCKET [--drop-doorbells]\n\
   dsp_bridge sim-probe SOCKET\n\
@@ -622,6 +623,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if cmd == "probe" && argv[2..] == ["--map-ro"] {
+        return match share::ShareSpace::verify_stock_ro_mapping() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("dsp_bridge: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
     if cmd == "qualify" {
         return match dsp_bridge::qualify::run(&argv[2..]) {
             Ok(()) => ExitCode::SUCCESS,

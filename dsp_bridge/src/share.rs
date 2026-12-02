@@ -6,6 +6,7 @@
 
 use std::ffi::CString;
 use std::io;
+use std::os::fd::AsRawFd;
 use std::ptr;
 
 use crate::error::{Error, Result};
@@ -182,6 +183,45 @@ impl ShareSpace {
         }
         cvt(rc)?;
         Ok(ShareInfo { words: info })
+    }
+
+    /// Validate the mapping of the already selected RO page without touching it.
+    pub fn verify_stock_ro_mapping() -> Result<()> {
+        crate::dsp::DspTransport::check_platform()?;
+        if std::fs::read_to_string("/proc/sys/kernel/osrelease")?.trim() != "5.4.61-ab619"
+            || !crate::proc::app_running()?
+        {
+            return Err(Error::invalid(
+                "expected the reviewed kernel and running factory app",
+            ));
+        }
+        let info = Self::read_info_only()?;
+        if info.base0() != 0x42100000
+            || info.size0() != PAGE_SIZE as u32
+            || info.words[6] != info.base0()
+        {
+            return Err(Error::protocol("factory read-only page is not selected"));
+        }
+        let file = std::fs::File::open("/dev/dsp_debug")?;
+        let page = map_page(file.as_raw_fd(), PROT_READ)?;
+        let range = format!("{:08x}-{:08x}", page as usize, page as usize + PAGE_SIZE);
+        let maps = std::fs::read_to_string("/proc/self/maps");
+        unsafe { cvt(ffi::munmap(page.cast(), PAGE_SIZE))? };
+        let maps = maps?;
+        let expected = format!("{range} r--s {:08x} ", info.base0());
+        let mapping = maps
+            .lines()
+            .find(|line| line.starts_with(&expected) && line.ends_with(" /dev/dsp_debug"))
+            .ok_or_else(|| {
+                Error::protocol("unexpected read-only VMA; selector may have changed")
+            })?;
+        if Self::read_info_only()?.words != info.words {
+            return Err(Error::protocol(
+                "DSP_DEBUG descriptor changed during the check",
+            ));
+        }
+        println!("mmap/munmap verified without touching the page: {mapping}");
+        Ok(())
     }
 
     pub fn first_info(&self) -> ShareInfo {
