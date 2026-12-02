@@ -18,9 +18,16 @@ case "$0" in /*) ;; *) fail "Invoke with an absolute path";; esac
 
 # Defense in depth. The maintenance init must also have exclusive ownership
 # of wlan0 and never schedule stock app, netifd WLAN, or stock Dropbear.
+stock_trial=
 case " $(cat /proc/cmdline) " in
     *" kobra.rescue=1 "*) ;;
-    *) fail "Requires an explicitly booted maintenance image";;
+    *)
+        cmp -s /tmp/kobra-rescue-once/boot-id /proc/sys/kernel/random/boot_id &&
+            cmp -s /etc/rc.local /rom/etc/rc.local &&
+            [ "${KOBRA_RESCUE_SSH_COMMAND:-}" = /etc/kobra-rescue/rescue-command.sh ] ||
+            fail "Requires a maintenance boot or a consumed one-shot trial"
+        stock_trial=yes
+        ;;
 esac
 for process in app wpa_supplicant udhcpc hostapd dropbear; do
     if pidof "$process" >/dev/null 2>&1; then fail "Conflicting process: $process"; fi
@@ -41,7 +48,21 @@ awk -v cidr="$KOBRA_CIDR" -v mask="$KOBRA_NETMASK" '
     }
 ' || fail "Invalid IPv4 CIDR or matching netmask"
 
-[ -d /sys/class/net/wlan0 ] || fail "Missing wlan0"
+if [ ! -d /sys/class/net/wlan0 ] && [ -n "$stock_trial" ]; then
+    # Stock app normally loads this in response to the internal USB adapter.
+    module=/rom/lib/modules/5.4.61/8723du.ko
+    if [ ! -d /sys/module/8723du ]; then
+        [ "$(uname -r)" = 5.4.61-ab619 ] && [ -r "$module" ] ||
+            fail "Stock RTL8723DU module is unavailable for this kernel"
+        insmod "$module" || fail "Cannot load the stock RTL8723DU module"
+    fi
+fi
+attempt=0
+while [ ! -d /sys/class/net/wlan0 ]; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -le 8 ] || fail "Missing wlan0"
+    sleep 1
+done
 addresses=$(ip -f inet addr show dev wlan0) || fail "Unable to inspect wlan0"
 if printf '%s\n' "$addresses" | grep -q 'inet '; then fail "wlan0 already configured"; fi
 
@@ -93,7 +114,16 @@ until [ -f "$KOBRA_RUN/lease" ]; do
     sleep 1
 done
 
-"$dropbear" -F -E -s -j -k -I 30 -r "$host_key" -p "$ip_address:2222" -P "$KOBRA_RUN/ssh.pid" &
+set -- -F -E -s -j -k -I 30 -r "$host_key" -p "$ip_address:2222" -P "$KOBRA_RUN/ssh.pid"
+if [ -n "${KOBRA_RESCUE_SSH_COMMAND:-}" ]; then
+    set -- "$@" -c "$KOBRA_RESCUE_SSH_COMMAND"
+fi
+# The archived dropbear has its own glibc runtime. Leave BusyBox's environment alone.
+if [ "$dropbear" = /opt/sbin/dropbear ]; then
+    LD_LIBRARY_PATH=/opt/lib "$dropbear" "$@" &
+else
+    "$dropbear" "$@" &
+fi
 children="$! $children"
 while :; do
     for child in $children; do kill -0 "$child" || fail "A network process exited"; done

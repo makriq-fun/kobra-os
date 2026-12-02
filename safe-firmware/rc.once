@@ -1,0 +1,7 @@
+#!/bin/sh
+# One-shot rc.local. The guard restores the stock file before starting a trial.
+pilot=/etc/kobra-rescue/boot-once.sh
+if [ -x "$pilot" ]; then
+    "$pilot" boot
+fi
+exec /bin/sh /rom/etc/rc.local

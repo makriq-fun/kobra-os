@@ -91,9 +91,10 @@ def guest_main(fault, fd):
 
 def run_worker(fault, control):
     if fault == "startup":
-        time.sleep(2)
+        time.sleep(60)
         return
-    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    if fault == "worker":
+        worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     control.sendall(b"ready")
     time.sleep(0.025)
     if fault == "worker":
@@ -101,7 +102,7 @@ def run_worker(fault, control):
         worker.wait()
         control.sendall(b"worker-exit")
     elif fault == "radio":
-        time.sleep(2)
+        time.sleep(60)
     elif fault == "init":
         os.kill(os.getpid(), signal.SIGKILL)
     elif fault == "hang":
@@ -134,7 +135,7 @@ class ExperimentTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 guard = ExternalGuard()
                 guard.armed = True
-                self.assertEqual(guard.begin(fault, duration=0.7, lease=0.35), expected)
+                self.assertEqual(guard.begin(fault, duration=6, lease=2), expected)
                 self.assertEqual(guard.ready, fault != "startup")
                 self.assertEqual(guard.boots, ["experiment", "stock"])
                 self.assertEqual(guard.begin("healthy"), "stock")

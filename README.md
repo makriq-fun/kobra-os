@@ -5,7 +5,8 @@ Main report: [REPORT.md](REPORT.md)
 Architecture / DSP / Klipper research: [ARCHITECTURE_REPORT.md](ARCHITECTURE_REPORT.md)
 
 Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) and
-[eMMC backup and recovery](safe-firmware/RESTORE.md).
+[eMMC backup and recovery](safe-firmware/RESTORE.md). See the
+[one-shot network trial](safe-firmware/PILOT.md) for the on-device procedure.
 
 ## Repository scope
 
