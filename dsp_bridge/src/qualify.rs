@@ -1,4 +1,5 @@
-//! Staged diagnostics and bounded Klipper bridge for an already active one-shot maintenance boot.
+//! Staged hardware diagnostics and one-shot safety guard checks.
+
 use std::{
     fs,
     io::{Read, Write},
@@ -7,14 +8,11 @@ use std::{
 };
 
 use crate::{
-    bridge::{install_signal_handlers, pump_with_rewriter, STOP},
-    dsp::{validate_layout, AddrSource, DspConfig, DspTransport},
+    dsp::{validate_layout, DspConfig, DspTransport},
     error::{Error, Result},
-    host::HostIo,
     kbuf::Kbuf,
-    klipper::{patch_r528_dictionary, IdentifyRewriter, KlipperClient, Link},
+    klipper::{KlipperClient, Link},
     lock::InstanceLock,
-    pty::PtyLink,
     rpmsg::RpmsgEndpoint,
     share::ShareSpace,
     watchdog::Watchdog,
@@ -31,32 +29,13 @@ fn check_guard(boot: &[u8], current: &[u8], stock: bool, leased: bool) -> Result
     Ok(())
 }
 
-pub fn run(args: &[String]) -> Result<()> {
-    let (pa, extra) = match args {
-        [stage] if matches!(stage.as_str(), "descriptor" | "mmap" | "kbuf" | "rpmsg") => {
-            (None, None)
-        }
-        [stage, secs] if stage == "wdt-test-reset" => (None, Some(secs.as_str())),
-        [stage, pa] if matches!(stage.as_str(), "handshake" | "identify") => (Some(pa), None),
-        [stage, pa, reference]
-            if matches!(stage.as_str(), "queries" | "bridge" | "bridge-r528") =>
-        {
-            (Some(pa), Some(reference.as_str()))
-        }
-        _ => {
-            return Err(Error::invalid(
-                "qualify descriptor|mmap|kbuf|rpmsg; qualify wdt-test-reset SECONDS; qualify handshake|identify REVIEWED_HEX_DMA; qualify queries REVIEWED_HEX_DMA REVIEWED_JSON; qualify bridge|bridge-r528 REVIEWED_HEX_DMA PTY_LINK",
-            ))
-        }
-    };
-    let verified = pa
-        .map(|pa| u32::from_str_radix(pa.strip_prefix("0x").unwrap_or(pa), 16))
-        .transpose()
-        .map_err(|_| Error::invalid("expected a reviewed KBUF DMA address in hex"))?;
+/// Verify that we are running inside a valid, hardware-watchdog-protected
+/// one-shot maintenance boot with the stock launcher already restored on disk.
+pub fn verify_one_shot_guard(mark_attempted: bool) -> Result<String> {
     DspTransport::check_platform()?;
     if fs::read_to_string("/proc/sys/kernel/osrelease")?.trim() != "5.4.61-ab619" {
         return Err(Error::invalid(
-            "qualification requires the reviewed vendor kernel",
+            "one-shot guard requires the reviewed vendor kernel 5.4.61-ab619",
         ));
     }
     let boot = fs::read(format!("{STATE}/boot-id"))?;
@@ -77,9 +56,8 @@ pub fn run(args: &[String]) -> Result<()> {
         &boot,
         &current,
         fs::read("/etc/rc.local")? == fs::read("/rom/etc/rc.local")?,
-        now.checked_sub(last).is_some_and(|age| age <= 10),
+        now.checked_sub(last).is_some_and(|age| age <= 15),
     )?;
-    let _lock = InstanceLock::acquire("/tmp/dsp_bridge.lock")?;
     if crate::proc::app_running()? {
         return Err(Error::busy("factory app still owns the DSP"));
     }
@@ -90,14 +68,42 @@ pub fn run(args: &[String]) -> Result<()> {
         .unwrap_or(150);
     if now > max_uptime {
         return Err(Error::invalid(
-            "too late in the boot for a bounded qualification stage",
+            "too late in the boot for a bounded one-shot session",
         ));
     }
+    if mark_attempted {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(format!("{STATE}/dsp-attempted"))?;
+    }
+    Ok(String::from_utf8_lossy(&boot).trim().to_string())
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    let (pa, extra) = match args {
+        [stage] if matches!(stage.as_str(), "descriptor" | "mmap" | "kbuf" | "rpmsg") => {
+            (None, None)
+        }
+        [stage, secs] if stage == "wdt-test-reset" => (None, Some(secs.as_str())),
+        [stage, pa] if matches!(stage.as_str(), "handshake" | "identify") => (Some(pa), None),
+        [stage, pa, reference] if stage == "queries" => (Some(pa), Some(reference.as_str())),
+        _ => {
+            return Err(Error::invalid(
+                "qualify descriptor|mmap|kbuf|rpmsg; qualify wdt-test-reset SECONDS; qualify handshake|identify HEX_DMA; qualify queries HEX_DMA REFERENCE_JSON",
+            ))
+        }
+    };
+    let verified = pa
+        .map(|pa| u32::from_str_radix(pa.strip_prefix("0x").unwrap_or(pa), 16))
+        .transpose()
+        .map_err(|_| Error::invalid("expected a KBUF DMA address in hex"))?;
     let stage = &args[0];
-    crate::log_info!(
-        "qualification stage={stage} boot_id={}",
-        String::from_utf8_lossy(&boot).trim()
-    );
+    let needs_single_shot = !matches!(stage.as_str(), "descriptor" | "wdt-test-reset");
+    let boot_id = verify_one_shot_guard(needs_single_shot)?;
+    let _lock = InstanceLock::acquire("/tmp/dsp_bridge.lock")?;
+
+    crate::log_info!("qualification stage={stage} boot_id={boot_id}");
     if stage == "descriptor" {
         let info = ShareSpace::read_info_only()?;
         crate::log_info!("descriptor={:08x?}", info.words);
@@ -111,8 +117,6 @@ pub fn run(args: &[String]) -> Result<()> {
         if !(5..=16).contains(&secs) {
             return Err(Error::invalid("wdt-test-reset timeout must be in 5..=16"));
         }
-        // Hold /dev/watchdog open without pinging to prove hardware SoC reset
-        // without calling /sbin/reboot.
         let mut wdt = Watchdog::open(false)?;
         let actual = wdt.set_timeout(secs)?;
         let readback = wdt.get_timeout()?;
@@ -131,20 +135,15 @@ pub fn run(args: &[String]) -> Result<()> {
             .take(MAX_DICTIONARY + 1)
             .read_to_end(&mut bytes)?;
         if bytes.is_empty() || bytes.len() as u64 > MAX_DICTIONARY {
-            return Err(Error::invalid("unexpected size of the reviewed dictionary"));
+            return Err(Error::invalid("unexpected size of the reference dictionary"));
         }
         Some(bytes)
     } else {
         None
     };
 
-    // Do not retry active steps, even after partial initialization.
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(format!("{STATE}/dsp-attempted"))?;
     let cfg = DspConfig {
-        addr_source: AddrSource::Kbuf,
+        expected_dma: verified,
         ..DspConfig::default()
     };
     RpmsgEndpoint::ensure_no_endpoints()?;
@@ -185,7 +184,7 @@ pub fn run(args: &[String]) -> Result<()> {
             kbuf.minor(),
             kbuf.ptr()
         );
-        let layout = validate_layout(info, &kbuf, cfg.addr_source, None);
+        let layout = validate_layout(info, &kbuf, None);
         crate::log_info!("KBUF_DESTROY_BEGIN");
         kbuf.release()?;
         crate::log_info!("KBUF_DESTROY_RETURNED");
@@ -194,63 +193,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 
     crate::log_info!("RPMSG_CREATE_AND_COLD_BOOTSTRAP");
-    let mut transport = DspTransport::publish(
-        cfg,
-        verified.ok_or_else(|| Error::invalid("reviewed DMA address required"))?,
-    )?;
-
-    if stage == "bridge" || stage == "bridge-r528" {
-        let pty_link_path = extra.unwrap();
-        transport.wait_handshake()?;
-        let rewriter = if stage == "bridge-r528" {
-            let mut client = KlipperClient::new(&mut transport);
-            client.identify_bounded(250, 12_000)?;
-            // Drain any trailing 5-byte ACK frame emitted by DSP after the final identify chunk.
-            while client.next_frame(20)?.is_some() {}
-            let patched = patch_r528_dictionary(client.dictionary())?;
-            Some(IdentifyRewriter::new(patched))
-        } else {
-            None
-        };
-        install_signal_handlers();
-        let mut host = HostIo::open_pty()?;
-        let slave = host
-            .slave_path()
-            .ok_or_else(|| Error::protocol("missing PTY slave path"))?
-            .to_string();
-        let _link = PtyLink::create(pty_link_path, &slave)?;
-        println!("PTY_READY {slave}");
-        let _ = std::io::stdout().flush();
-        let pump_res = pump_with_rewriter(
-            &mut host,
-            &mut transport,
-            65536,
-            Duration::from_secs(2),
-            &STOP,
-            rewriter,
-            || Ok(()),
-        );
-        let stats = transport.stats();
-        crate::log_info!(
-            "bridge stopped res={pump_res:?} bytes_to_dsp={} bytes_from_dsp={} frames_to_dsp={} frames_from_dsp={} doorbells={}",
-            stats.bytes_to_dsp,
-            stats.bytes_from_dsp,
-            stats.frames_to_dsp,
-            stats.frames_from_dsp,
-            stats.doorbells
-        );
-        // Allow any in-flight DSP doorbell IRQ to drain before single-owner RPMsg release.
-        thread::sleep(Duration::from_millis(150));
-        crate::log_info!("TRANSPORT_CLOSE_BEGIN");
-        drop(transport);
-        crate::log_info!("TRANSPORT_CLOSE_RETURNED");
-        return match pump_res {
-            Ok(_) => Ok(()),
-            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
-            Err(e) => Err(e),
-        };
-    }
-
+    let mut transport = DspTransport::publish(cfg)?;
     let result = transport.wait_handshake().and_then(|_| {
         if stage == "handshake" {
             return Ok(());
@@ -296,7 +239,6 @@ pub fn run(args: &[String]) -> Result<()> {
         stats.bytes_from_dsp,
         stats.doorbells
     );
-    // Wait briefly so DSP has no in-flight msgbox IRQ before closing RPMsg.
     thread::sleep(Duration::from_millis(150));
     crate::log_info!("TRANSPORT_CLOSE_BEGIN");
     drop(transport);
@@ -313,6 +255,12 @@ impl Link for &mut DspTransport {
     }
     fn wait_event(&mut self, timeout_ms: i32) -> Result<bool> {
         (**self).wait_event(timeout_ms)
+    }
+    fn bootstrap_is_cold(&self) -> bool {
+        (**self).bootstrap_is_cold()
+    }
+    fn rehandshake_after_reset(&mut self) -> Result<()> {
+        (**self).rehandshake_after_reset()
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "dsp_bridge"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Klipper PTY bridge to the factory DSP HiFi4 MCU on Anycubic Kobra 2 Pro (Trigorilla Spe A)"
 license = "GPL-3.0-or-later"

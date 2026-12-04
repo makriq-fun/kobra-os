@@ -7,8 +7,7 @@ use std::io;
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, c_int, PollFd, RawFd, Termios, F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR,
-    POLLIN, POLLOUT, TCSANOW,
+    self, RawFd, Termios, F_GETFL, F_SETFL, O_CLOEXEC, O_NOCTTY, O_NONBLOCK, O_RDWR, TCSANOW,
 };
 
 pub struct Pty {
@@ -123,51 +122,6 @@ impl Pty {
             return Err(Error::Io(e));
         }
         Ok(n as usize)
-    }
-
-    pub fn wait_writable(&self, timeout_ms: c_int) -> Result<bool> {
-        let mut fds = [PollFd {
-            fd: self.master,
-            events: POLLOUT,
-            revents: 0,
-        }];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 1, timeout_ms) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(crate::ffi::EINTR) {
-                return Ok(false);
-            }
-            return Err(Error::Io(e));
-        }
-        Ok(rc > 0 && (fds[0].revents & POLLOUT) != 0)
-    }
-
-    pub fn poll_events(&self, timeout_ms: c_int, want_write: bool) -> Result<(bool, bool)> {
-        let mut events = POLLIN;
-        if want_write {
-            events |= POLLOUT;
-        }
-        let mut fds = [PollFd {
-            fd: self.master,
-            events,
-            revents: 0,
-        }];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), 1, timeout_ms) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() == Some(crate::ffi::EINTR) {
-                return Ok((false, false));
-            }
-            return Err(Error::Io(e));
-        }
-        if rc == 0 {
-            return Ok((false, false));
-        }
-        let revents = fds[0].revents;
-        Ok((
-            revents & (POLLIN | crate::ffi::POLLHUP | crate::ffi::POLLERR) != 0,
-            revents & POLLOUT != 0,
-        ))
     }
 }
 

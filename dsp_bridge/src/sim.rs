@@ -2,18 +2,20 @@
 //! Models the exact asymmetric two-page ring ownership used by the physical DSP:
 //!   - `arm` page: written exclusively by host (`{arm_read, arm_write, 1}`), read by peer.
 //!   - `dsp` page: written exclusively by peer (`{dsp_read, dsp_write, 1}`), read by host.
+
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::bridge::{install_signal_handlers, pump_with_rewriter, STOP};
+use crate::bridge::{install_signal_handlers, pump_with_adapter, ReconnectPolicy, STOP};
 use crate::dsp::Doorbell;
 use crate::error::{Error, Result};
 use crate::ffi::RawFd;
 use crate::host::HostIo;
-use crate::klipper::{patch_r528_dictionary, IdentifyRewriter, KlipperClient, Link, LinkStats};
+use crate::klipper::{KlipperClient, Link, LinkStats};
+use crate::protocol::{CompatMode, ProtocolAdapter};
 use crate::ring::{advance_consumer, distance, SharedRing, DATA_LEN, DATA_START, PAGE_SIZE};
 
 #[repr(align(4096))]
@@ -48,8 +50,6 @@ impl SimLink {
         let dsp = unsafe { SharedRing::new(pages.1 .0.as_mut_ptr()) };
 
         let start = DATA_START as u32;
-        // Model the initial ownership transition. The two words represent
-        // physical page tokens in the synthetic address space.
         arm.init(start, start, 1);
         let mut bootstrap = Page([0; PAGE_SIZE]);
         unsafe {
@@ -94,7 +94,6 @@ impl SimLink {
                 Ok(0) => return Err(Error::protocol("simulated DSP stopped accepting bytes")),
                 Ok(n) => {
                     self.peer_dsp_read = crate::ring::advance(self.peer_dsp_read, n);
-                    // Peer writes its own footer only in DspBuf (never ArmBuf).
                     self.dsp
                         .write_footer(self.peer_dsp_read, self.peer_dsp_write, 1)?;
                     if !self.drop_doorbells {
@@ -190,30 +189,58 @@ impl Link for SimLink {
         }
         Ok(())
     }
+
+    fn rehandshake_after_reset(&mut self) -> Result<()> {
+        // Flush any pending bytes to the peer simulator and reset local rings.
+        let mut guard = 0;
+        while distance(self.arm_write, self.peer_dsp_read) != 0 && guard < 100 {
+            self.advance_peer()?;
+            std::thread::sleep(Duration::from_millis(5));
+            guard += 1;
+        }
+        let start = DATA_START as u32;
+        self.arm_write = start;
+        self.arm_read = start;
+        self.dsp_read = start;
+        self.peer_dsp_write = start;
+        self.peer_dsp_read = start;
+        self.arm.init(start, start, 1);
+        self.dsp.init(start, start, 1);
+        Ok(())
+    }
 }
 
-pub fn run(socket: &Path, drop_doorbells: bool, patch_r528_dict: bool) -> Result<()> {
+pub fn run(
+    socket: &Path,
+    drop_doorbells: bool,
+    compat: Option<CompatMode>,
+    persist: bool,
+) -> Result<()> {
     install_signal_handlers();
     let mut host = HostIo::open_pty()?;
     let mut link = SimLink::open(socket, drop_doorbells)?;
-    let rewriter = if patch_r528_dict {
+    let adapter = if let Some(mode) = compat {
         let mut client = KlipperClient::new(&mut link);
         client.identify_bounded(250, 12_000)?;
         while client.next_frame(20)?.is_some() {}
-        let patched = patch_r528_dictionary(client.dictionary())?;
-        Some(IdentifyRewriter::new(patched))
+        Some(ProtocolAdapter::from_dictionary(client.dictionary(), mode)?)
     } else {
         None
     };
-    println!("PTY_READY {}", host.slave_path().unwrap());
+    println!("PTY_READY {}", host.slave_path());
     io::stdout().flush()?;
-    pump_with_rewriter(
+    let policy = if persist {
+        ReconnectPolicy::Persist
+    } else {
+        ReconnectPolicy::ExitOnDisconnect
+    };
+    pump_with_adapter(
         &mut host,
         &mut link,
         65536,
-        Duration::ZERO,
+        policy,
         &STOP,
-        rewriter,
+        adapter,
         || Ok(()),
     )?;
     Ok(())
@@ -237,6 +264,9 @@ impl Link for &mut SimLink {
     }
     fn check_health(&mut self) -> Result<()> {
         (**self).check_health()
+    }
+    fn rehandshake_after_reset(&mut self) -> Result<()> {
+        (**self).rehandshake_after_reset()
     }
 }
 
@@ -274,8 +304,6 @@ mod tests {
         }
         assert_eq!(link.stats().doorbells, 0);
         let expected = DATA_START as u32 + (6200 % DATA_LEN) as u32;
-        // Asymmetric layout: DSP's read index of ArmBuf lives in DspBuf + 0xff4,
-        // and ARM's read index of DspBuf lives in ArmBuf + 0xff4.
         assert_eq!(link.dsp.header().read, expected);
         assert_eq!(link.arm.header().write, expected);
         assert_eq!(link.arm.header().read, expected);

@@ -132,42 +132,6 @@ impl ShareSpace {
         Ok(())
     }
 
-    /// Map the share page read-only and copy one page.  Does not call
-    /// ioctl(3), so it is safe while the factory application is running.
-    pub fn read_page_only() -> Result<Vec<u8>> {
-        let path = CString::new("/dev/dsp_debug").unwrap();
-        let fd = unsafe { ffi::open(path.as_ptr(), O_RDWR | O_CLOEXEC) };
-        if fd < 0 {
-            return Err(Error::Io(io::Error::last_os_error()));
-        }
-        let mut info = [0u32; SHARE_INFO_WORDS];
-        let rc = unsafe { ffi::ioctl(fd, DSP_DEBUG_GET_INFO, info.as_mut_ptr()) };
-        if rc < 0 {
-            let e = io::Error::last_os_error();
-            unsafe {
-                let _ = ffi::close(fd);
-            }
-            return Err(e.into());
-        }
-        let ptr = map_page(fd, PROT_READ);
-        let ptr = match ptr {
-            Ok(p) => p as *const u8,
-            Err(e) => {
-                unsafe {
-                    let _ = ffi::close(fd);
-                }
-                return Err(e.into());
-            }
-        };
-        let mut out = vec![0u8; PAGE_SIZE];
-        unsafe {
-            ptr::copy_nonoverlapping(ptr, out.as_mut_ptr(), PAGE_SIZE);
-            let _ = ffi::munmap(ptr as *mut _, PAGE_SIZE);
-            let _ = ffi::close(fd);
-        }
-        Ok(out)
-    }
-
     /// Read the 0x34-byte descriptor without mmap or ioctl(3).  Safe to call
     /// while the factory application is running.
     pub fn read_info_only() -> Result<ShareInfo> {
@@ -254,17 +218,6 @@ impl ShareSpace {
         }
     }
 
-    /// The factory app uses state=2 when the page already contains a live
-    /// session and state=1 for a cold start.
-    pub fn next_state(&self) -> u32 {
-        let (_, _, state) = unsafe { load_bootstrap(self.page_rw) };
-        if state == 1 || state == 2 {
-            2
-        } else {
-            1
-        }
-    }
-
     pub fn dump(&self) {
         crate::log_info!(
             "share: first_info base=0x{:08x}+0x{:x}, base1=0x{:08x}+0x{:x}, base2=0x{:08x}+0x{:x}, extra={:08x?}",
@@ -285,15 +238,15 @@ impl ShareSpace {
             self.second_info.base2(),
             self.second_info.size2()
         );
-        let (dsp, arm, state) = self.read_bootstrap();
+        let (dsp, arm, state) = self.writable_bootstrap();
         crate::log_info!(
-            "share: bootstrap dsp=0x{:08x} arm=0x{:08x} state={}",
+            "share: bootstrap_rw dsp=0x{:08x} arm=0x{:08x} state={}",
             dsp,
             arm,
             state
         );
-        if state > 3 {
-            log_warn!("share: unexpected bootstrap state {state}");
+        if state > 3 && state != 0xa5a5_a5a5 {
+            log_warn!("share: unexpected bootstrap_rw state {state}");
         }
     }
 }

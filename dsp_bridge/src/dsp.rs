@@ -11,14 +11,6 @@ use crate::ring::{advance_consumer, checked_index, SharedRing, DATA_START};
 use crate::rpmsg::RpmsgEndpoint;
 use crate::share::{ShareInfo, ShareSpace};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AddrSource {
-    /// Publish the physical address returned by the kbuf allocator.
-    Kbuf,
-    /// Publish the DT share-space address reported by `/dev/dsp_debug`.
-    Info,
-}
-
 #[derive(Clone, Debug)]
 pub struct DspConfig {
     pub kbuf_name: String,
@@ -27,11 +19,9 @@ pub struct DspConfig {
     pub rpmsg_name: String,
     pub rpmsg_src: u32,
     pub rpmsg_dst: u32,
-    pub addr_source: AddrSource,
+    pub expected_dma: Option<u32>,
     pub handshake_timeout: Duration,
     pub expect_state: u32,
-    pub poll_ms: i32,
-    pub skip_handshake: bool,
 }
 
 impl Default for DspConfig {
@@ -43,11 +33,9 @@ impl Default for DspConfig {
             rpmsg_name: "msgbox_demo".to_string(),
             rpmsg_src: 3,
             rpmsg_dst: 0xffff_ffff,
-            addr_source: AddrSource::Kbuf,
+            expected_dma: None,
             handshake_timeout: Duration::from_millis(3000),
             expect_state: 1,
-            poll_ms: 5,
-            skip_handshake: false,
         }
     }
 }
@@ -110,36 +98,21 @@ impl DspTransport {
 
     /// Open a hardware transport session on a clean boot without the factory app.
     pub fn open(config: DspConfig) -> Result<Self> {
-        let mut transport = Self::publish_inner(config, None, true)?;
-        if !transport.config.skip_handshake {
-            transport.wait_handshake()?;
-        }
+        let mut transport = Self::publish(config)?;
+        transport.wait_handshake()?;
         Ok(transport)
     }
 
-    pub(crate) fn publish(config: DspConfig, reviewed_pa: u32) -> Result<Self> {
-        Self::publish_inner(config, Some(reviewed_pa), true)
-    }
-
-    fn publish_inner(
-        config: DspConfig,
-        reviewed_pa: Option<u32>,
-        require_cold: bool,
-    ) -> Result<Self> {
+    pub(crate) fn publish(config: DspConfig) -> Result<Self> {
         Self::check_platform()?;
         if crate::proc::app_running()? {
             return Err(Error::busy("factory app still owns the DSP"));
         }
         RpmsgEndpoint::ensure_no_endpoints()?;
         let mut share = ShareSpace::open()?;
-        let state = if require_cold {
-            require_cold_bootstrap(share.writable_bootstrap())?;
-            1
-        } else {
-            share.next_state()
-        };
+        require_cold_bootstrap(share.writable_bootstrap())?;
         let kbuf = Kbuf::create(&config.kbuf_name, config.kbuf_len, config.kbuf_type)?;
-        let arm_pa = validate_layout(share.first_info(), &kbuf, config.addr_source, reviewed_pa)?;
+        let arm_pa = validate_layout(share.first_info(), &kbuf, config.expected_dma)?;
         let dsp_pa = arm_pa + 0x1000;
         let arm = unsafe { SharedRing::new(kbuf.ptr()) };
         let dsp = unsafe { SharedRing::new(kbuf.ptr().add(0x1000)) };
@@ -153,7 +126,7 @@ impl DspTransport {
         let rpmsg = RpmsgEndpoint::create(&config.rpmsg_name, config.rpmsg_src, config.rpmsg_dst)?;
         let start = DATA_START as u32;
         arm.init(start, start, 1);
-        share.write_bootstrap(dsp_pa, arm_pa, state);
+        share.write_bootstrap(dsp_pa, arm_pa, 1);
         Ok(Self {
             config,
             share,
@@ -361,18 +334,43 @@ impl DspTransport {
         Ok(())
     }
 
-    /// Re-establish the ring handshake after a DSP reset.
-    pub fn rehandshake(&mut self) -> Result<()> {
-        crate::log_warn!("dsp: re-initialising ring handshake");
-        let start = DATA_START as u32;
-        self.arm_write = start;
-        self.arm_read = start;
-        self.dsp_read = start;
-        self.arm.init(start, start, 1);
-        let state = self.share.next_state();
-        self.share.write_bootstrap(self.dsp_pa, self.arm_pa, state);
+    /// Wait for the DSP to finish soft-rebooting (`reset` -> `FUN_004006a0` ->
+    /// `FUN_3200999c` writing `0xa5a5a5a5` to bootstrap) and re-publish the
+    /// existing KBUF rings without closing RPMsg.
+    pub fn rehandshake_after_reset(&mut self) -> Result<()> {
+        crate::log_info!("dsp: waiting for cold bootstrap marker after reset");
+        let start = Instant::now();
+        let wait_limit = self.config.handshake_timeout;
+        while !self.bootstrap_is_cold() {
+            let _ = self.drain_doorbells()?;
+            if start.elapsed() > wait_limit {
+                return Err(Error::timeout(format!(
+                    "DSP did not enter cold bootstrap after reset (bootstrap={:08x?})",
+                    self.share.writable_bootstrap()
+                )));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        crate::log_info!(
+            "dsp: cold bootstrap observed after {} ms; re-publishing rings",
+            start.elapsed().as_millis()
+        );
+        let _ = self.drain_doorbells()?;
+        let ring_start = DATA_START as u32;
+        self.arm_write = ring_start;
+        self.arm_read = ring_start;
+        self.dsp_read = ring_start;
         self.handshake_ok = false;
+        // DSP is parked in FUN_320098c4 waiting for bootstrap != 0xa5a5a5a5 and
+        // has not read dsp_pa yet, so clearing DspBuf footer here is race-free.
+        self.dsp.init(0, 0, 0);
+        self.arm.init(ring_start, ring_start, 1);
+        self.share.write_bootstrap(self.dsp_pa, self.arm_pa, 1);
         self.wait_handshake()
+    }
+
+    pub fn bootstrap_is_cold(&self) -> bool {
+        require_cold_bootstrap(self.share.writable_bootstrap()).is_ok()
     }
 
     pub fn health(&self) -> Health {
@@ -437,6 +435,14 @@ impl Link for DspTransport {
         self.arm.validate()?;
         self.dsp.validate()
     }
+
+    fn bootstrap_is_cold(&self) -> bool {
+        DspTransport::bootstrap_is_cold(self)
+    }
+
+    fn rehandshake_after_reset(&mut self) -> Result<()> {
+        DspTransport::rehandshake_after_reset(self)
+    }
 }
 
 fn require_cold_bootstrap(header: (u32, u32, u32)) -> Result<()> {
@@ -454,7 +460,6 @@ fn require_cold_bootstrap(header: (u32, u32, u32)) -> Result<()> {
 pub(crate) fn validate_layout(
     info: ShareInfo,
     kbuf: &Kbuf,
-    source: AddrSource,
     verified_pa: Option<u32>,
 ) -> Result<u32> {
     qualify_addresses(
@@ -465,7 +470,6 @@ pub(crate) fn validate_layout(
         ],
         kbuf.dma_addr(),
         kbuf.len() as u32,
-        source,
         verified_pa,
     )
 }
@@ -474,13 +478,21 @@ fn qualify_addresses(
     regions: [(u32, u32); 3],
     pa: u32,
     bytes: u32,
-    source: AddrSource,
     verified_pa: Option<u32>,
 ) -> Result<u32> {
+    // Allwinner R528 DSP uncached DDR window is 0x40000000..0x80000000.
+    const DSP_DDR_BASE: u32 = 0x4000_0000;
+    const DSP_DDR_END: u32 = 0x8000_0000;
     let end = pa
         .checked_add(bytes)
-        .filter(|_| pa != 0 && pa % 4096 == 0 && bytes >= 8192 && bytes % 4096 == 0)
-        .ok_or_else(|| Error::protocol("invalid or overflowing KBUF DMA interval"))?;
+        .filter(|&end| {
+            pa >= DSP_DDR_BASE
+                && end <= DSP_DDR_END
+                && pa % 4096 == 0
+                && bytes >= 8192
+                && bytes % 4096 == 0
+        })
+        .ok_or_else(|| Error::protocol("invalid or out-of-window KBUF DMA interval"))?;
     // The pinned board's Device Tree reserves the DSP executable immediately
     // before the DSP_DEBUG share-space.
     for (base, size) in regions.into_iter().chain([(0x42000000, 0x100000)]) {
@@ -494,13 +506,11 @@ fn qualify_addresses(
             )));
         }
     }
-    if source == AddrSource::Info {
-        return Err(Error::protocol(
-            "info[2] is the writable bootstrap page; publishing it as a ring is unsafe",
-        ));
-    }
     if verified_pa.is_some_and(|expected| expected != pa) {
-        return Err(Error::protocol("KBUF PA differs from the reviewed address"));
+        return Err(Error::protocol(format!(
+            "KBUF PA 0x{pa:08x} differs from expected 0x{:08x}",
+            verified_pa.unwrap()
+        )));
     }
     Ok(pa)
 }
@@ -518,7 +528,7 @@ mod tests {
     }
     #[test]
     fn address_gate_detects_alias_partial_overlap_and_changed_allocation() {
-        let test = |pa, source, expected| {
+        let test = |pa, expected| {
             qualify_addresses(
                 [
                     (0x42100000, 0x1000),
@@ -527,20 +537,17 @@ mod tests {
                 ],
                 pa,
                 0x4000,
-                source,
                 expected,
             )
         };
         for pa in [
-            0, 0x42000000, 0x420ff000, 0x42101000, 0x42102000, 0x4210f000, 0xffffe000,
+            0, 0x3fffc000, 0x42000000, 0x420ff000, 0x42101000, 0x42102000, 0x4210f000, 0x80000000,
+            0xffffe000,
         ] {
-            assert!(test(pa, AddrSource::Kbuf, None).is_err());
+            assert!(test(pa, None).is_err());
         }
-        assert!(test(0x42110000, AddrSource::Info, None).is_err());
-        assert!(test(0x42110000, AddrSource::Kbuf, Some(0x42111000)).is_err());
-        assert_eq!(
-            test(0x42110000, AddrSource::Kbuf, Some(0x42110000)).unwrap(),
-            0x42110000
-        );
+        assert!(test(0x42110000, Some(0x42111000)).is_err());
+        assert_eq!(test(0x42110000, Some(0x42110000)).unwrap(), 0x42110000);
+        assert_eq!(test(0x4784c000, None).unwrap(), 0x4784c000);
     }
 }

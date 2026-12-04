@@ -178,9 +178,8 @@ pub fn decode_string(data: &[u8], pos: &mut usize) -> Result<Vec<u8>> {
     Ok(s)
 }
 
-/// Find a command or response id in the Klipper JSON dictionary.
-pub fn lookup_id(dictionary: &str, name: &str) -> Option<u8> {
-    let value: serde_json::Value = serde_json::from_str(dictionary).ok()?;
+/// Find a command or response id in a parsed Klipper JSON dictionary.
+pub fn lookup_id_in_value(value: &serde_json::Value, name: &str) -> Option<u8> {
     ["commands", "responses"].iter().find_map(|section| {
         value[section].as_object()?.iter().find_map(|(format, id)| {
             if format.split_whitespace().next()? != name {
@@ -189,6 +188,12 @@ pub fn lookup_id(dictionary: &str, name: &str) -> Option<u8> {
             u8::try_from(id.as_u64()?).ok().filter(|id| *id < 128)
         })
     })
+}
+
+/// Find a command or response id in a raw Klipper JSON dictionary string.
+pub fn lookup_id(dictionary: &str, name: &str) -> Option<u8> {
+    let value: serde_json::Value = serde_json::from_str(dictionary).ok()?;
+    lookup_id_in_value(&value, name)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -215,6 +220,14 @@ pub trait Link {
     fn check_health(&mut self) -> Result<()> {
         Ok(())
     }
+    /// True when the DSP bootstrap page indicates a cold reboot (`0xa5a5a5a5`).
+    fn bootstrap_is_cold(&self) -> bool {
+        false
+    }
+    /// Re-establish shared ring pointers after a host-requested DSP `reset`.
+    fn rehandshake_after_reset(&mut self) -> Result<()> {
+        Err(Error::unsupported("link does not support DSP reset re-handshake"))
+    }
 }
 
 pub struct KlipperClient<L: Link> {
@@ -224,6 +237,7 @@ pub struct KlipperClient<L: Link> {
     frame_buf: VecDeque<Vec<u8>>,
     parser: FrameParser,
     dictionary: String,
+    dictionary_json: Option<serde_json::Value>,
 }
 
 pub struct Uptime {
@@ -245,6 +259,7 @@ impl<L: Link> KlipperClient<L> {
             frame_buf: VecDeque::new(),
             parser: FrameParser::new(),
             dictionary: String::new(),
+            dictionary_json: None,
         }
     }
 
@@ -461,17 +476,25 @@ impl<L: Link> KlipperClient<L> {
             return Err(Error::protocol("missing Klipper command/response table"));
         }
         self.dictionary = dictionary;
+        self.dictionary_json = Some(value);
         crate::log_info!(
             "klipper: dictionary {} compressed bytes, {} JSON bytes, version={}",
             offset,
             self.dictionary.len(),
-            dictionary_version(&self.dictionary).unwrap_or("?")
+            self.dictionary_json
+                .as_ref()
+                .and_then(|v| v["version"].as_str())
+                .unwrap_or("?")
         );
         Ok(())
     }
 
     fn id(&self, name: &str) -> Result<u8> {
-        lookup_id(&self.dictionary, name)
+        let value = self
+            .dictionary_json
+            .as_ref()
+            .ok_or_else(|| Error::protocol("identify must run before command lookup"))?;
+        lookup_id_in_value(value, name)
             .ok_or_else(|| Error::protocol(format!("Klipper dictionary lacks {name}")))
     }
 
@@ -537,212 +560,9 @@ pub struct ConfigInfo {
     pub is_shutdown: u8,
 }
 
-pub fn dictionary_version(dictionary: &str) -> Option<&str> {
-    // The dictionary is JSON; find `"version": "..."` without a JSON parser.
-    let key = "\"version\"";
-    let start = dictionary.find(key)?;
-    let rest = &dictionary[start + key.len()..];
-    let colon = rest.find(':')?;
-    let rest = rest[colon + 1..].trim_start();
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some(&rest[..end])
-}
-
-/// Patch the stock Anycubic Kobra 2 Pro (Trigorilla Spe A / Allwinner R528) DSP
-/// identify dictionary so unmodified Klipper 28f60f7e addresses the physical
-/// hardware accurately without modifying the DSP binary.
-///
-/// Verified against `dsp0A.bin` and `/app/app`:
-/// - `CLOCK_FREQ`: DSP timer runs at 200 MHz (`FUN_3201a850(us) = us * 200`),
-///   matching `/app/app` (`0x4e62b0 = 200000000.0`) and live Klipper clock sync,
-///   whereas the inherited STM32F446 dictionary wrongly reports `180000000`.
-/// - `enumerations.pin`: DSP GPIO HAL (`FUN_3200f2d0`/`FUN_3200f358`/`FUN_3200f4cc`)
-///   uses 32 pins per port (`port = pin >> 5`, `bit = pin & 0x1f`, max `0xdf`,
-///   ports PA..PG at `0x02000000..0x02000120`) and `config_analog_in` uses
-///   `channel = pin - 0x2d` (`PB13 = 45 -> ch0`, `PB14 = 46 -> ch1`), whereas
-///   the STM32F446 dictionary wrongly reports 16 pins per port (`PA0..PH15`).
-pub fn patch_r528_dictionary(raw_json: &str) -> Result<Vec<u8>> {
-    let mut val: serde_json::Value =
-        serde_json::from_str(raw_json).map_err(|_| Error::protocol("invalid dictionary JSON"))?;
-
-    let version = val["version"]
-        .as_str()
-        .ok_or_else(|| Error::protocol("dictionary missing version"))?;
-    if !version.starts_with("v0.9.1-616-g28f60f7e") {
-        return Err(Error::protocol(format!(
-            "unexpected DSP dictionary version for R528 patch: {version}"
-        )));
-    }
-    if val["config"]["CLOCK_FREQ"].as_u64() != Some(180_000_000) {
-        return Err(Error::protocol(
-            "expected stock CLOCK_FREQ=180000000 before R528 patch",
-        ));
-    }
-    if val["config"]["MCU"].as_str() != Some("stm32f446xx") {
-        return Err(Error::protocol(
-            "expected stock MCU=stm32f446xx before R528 patch",
-        ));
-    }
-    if val["enumerations"]["pin"]["PA0"] != serde_json::json!([0, 16])
-        || val["enumerations"]["pin"]["PG0"] != serde_json::json!([96, 16])
-    {
-        return Err(Error::protocol(
-            "expected stock 16-pin-per-port enumeration before R528 patch",
-        ));
-    }
-
-    let config = val["config"]
-        .as_object_mut()
-        .ok_or_else(|| Error::protocol("dictionary missing config object"))?;
-    config.insert("CLOCK_FREQ".to_string(), serde_json::json!(200_000_000));
-    config.remove("RESERVE_PINS_crystal");
-    config.remove("RESERVE_PINS_USB");
-
-    let enums = val["enumerations"]
-        .as_object_mut()
-        .ok_or_else(|| Error::protocol("dictionary missing enumerations object"))?;
-    enums.insert(
-        "pin".to_string(),
-        serde_json::json!({
-            "ADC_TEMPERATURE": 254,
-            "PA0": [0, 32],
-            "PB0": [32, 32],
-            "PC0": [64, 32],
-            "PD0": [96, 32],
-            "PE0": [128, 32],
-            "PF0": [160, 32],
-            "PG0": [192, 32]
-        }),
-    );
-
-    let patched_json = serde_json::to_vec(&val)
-        .map_err(|_| Error::protocol("failed to serialize patched dictionary JSON"))?;
-    let patched_zlib = miniz_oxide::deflate::compress_to_vec_zlib(&patched_json, 9);
-    crate::log_info!(
-        "klipper: patched R528 dictionary ({} JSON bytes -> {} zlib bytes, CLOCK_FREQ=200000000, 32-pin PA..PG)",
-        patched_json.len(),
-        patched_zlib.len()
-    );
-    Ok(patched_zlib)
-}
-
-/// Transparently rewrites `identify_response` (message ID 0) frames from the
-/// DSP so Klipper receives the hardware-accurate R528 dictionary while every
-/// other frame passes through bit-for-bit unchanged.
-pub struct IdentifyRewriter {
-    patched_zlib: Vec<u8>,
-    dsp_buf: Vec<u8>,
-    host_buf: Vec<u8>,
-    last_req: Option<(usize, usize)>,
-}
-
-impl IdentifyRewriter {
-    pub fn new(patched_zlib: Vec<u8>) -> Self {
-        Self {
-            patched_zlib,
-            dsp_buf: Vec::with_capacity(256),
-            host_buf: Vec::with_capacity(256),
-            last_req: None,
-        }
-    }
-
-    pub fn patched_len(&self) -> usize {
-        self.patched_zlib.len()
-    }
-
-    /// Snoop host -> DSP frames to record the requested `(offset, count)` of
-    /// `identify` commands (ID 1). Never alters host -> DSP bytes.
-    pub fn observe_host(&mut self, incoming: &[u8]) {
-        self.host_buf.extend_from_slice(incoming);
-        if self.host_buf.len() > 512 {
-            let drain = self.host_buf.len() - 128;
-            self.host_buf.drain(..drain);
-        }
-        while !self.host_buf.is_empty() {
-            match check_frame(&self.host_buf) {
-                0 => break,
-                -1 => {
-                    self.host_buf.remove(0);
-                }
-                n => {
-                    let len = n as usize;
-                    if len > MESSAGE_MIN {
-                        let payload = &self.host_buf[2..len - MESSAGE_TRAILER_SIZE];
-                        if payload.first() == Some(&1) {
-                            let mut pos = 1;
-                            if let (Ok(off), Ok(cnt)) =
-                                (decode_uint(payload, &mut pos), decode_byte(payload, &mut pos))
-                            {
-                                if pos == payload.len() {
-                                    self.last_req = Some((off as usize, cnt as usize));
-                                }
-                            }
-                        }
-                    }
-                    self.host_buf.drain(..len);
-                }
-            }
-        }
-    }
-
-    /// Process DSP -> host bytes, rewriting pure `identify_response` frames
-    /// and forwarding all other frames and bytes verbatim.
-    pub fn process_dsp(&mut self, incoming: &[u8], out: &mut VecDeque<u8>) {
-        self.dsp_buf.extend_from_slice(incoming);
-        while !self.dsp_buf.is_empty() {
-            match check_frame(&self.dsp_buf) {
-                0 => break,
-                -1 => {
-                    out.push_back(self.dsp_buf.remove(0));
-                }
-                n => {
-                    let len = n as usize;
-                    if let Some(rewritten) = self.maybe_rewrite_identify(&self.dsp_buf[..len]) {
-                        out.extend(rewritten);
-                    } else {
-                        out.extend(&self.dsp_buf[..len]);
-                    }
-                    self.dsp_buf.drain(..len);
-                }
-            }
-        }
-    }
-
-    fn maybe_rewrite_identify(&self, frame: &[u8]) -> Option<Vec<u8>> {
-        if frame.len() <= MESSAGE_MIN {
-            return None;
-        }
-        let payload = &frame[2..frame.len() - MESSAGE_TRAILER_SIZE];
-        if payload.first() != Some(&RESP_IDENTIFY) {
-            return None;
-        }
-        let mut pos = 1;
-        let offset = decode_uint(payload, &mut pos).ok()? as usize;
-        let _orig_data = decode_string(payload, &mut pos).ok()?;
-        if pos != payload.len() {
-            return None;
-        }
-        let count = match self.last_req {
-            Some((req_off, req_cnt)) if req_off == offset => req_cnt.min(40),
-            _ => 40,
-        };
-        let slice = if offset < self.patched_zlib.len() {
-            let end = (offset + count).min(self.patched_zlib.len());
-            &self.patched_zlib[offset..end]
-        } else {
-            &[]
-        };
-        let mut new_payload = Vec::with_capacity(4 + slice.len());
-        new_payload.push(RESP_IDENTIFY);
-        encode_uint(offset as u32, &mut new_payload);
-        new_payload.push(slice.len() as u8);
-        new_payload.extend_from_slice(slice);
-        if MESSAGE_MIN + new_payload.len() > MESSAGE_MAX {
-            return None;
-        }
-        Some(encode_frame(frame[1] & MESSAGE_SEQ_MASK, &new_payload))
-    }
+pub fn dictionary_version(dictionary: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(dictionary).ok()?;
+    val["version"].as_str().map(str::to_string)
 }
 
 #[cfg(test)]
@@ -870,111 +690,5 @@ mod tests {
         client.identify_bounded(250, 5000).unwrap();
         assert_eq!(client.dictionary(), json);
         assert_eq!(client.link().sent_frames, expected_chunks);
-    }
-
-    #[test]
-    fn r528_dictionary_patch_and_rewriter_roundtrip() {
-        let stock = serde_json::json!({
-            "version": "v0.9.1-616-g28f60f7e-dirty-20220408_035823-fluiddpi",
-            "commands": {"identify offset=%u count=%c": 1},
-            "responses": {"identify_response offset=%u data=%.*s": 0},
-            "config": {
-                "MCU": "stm32f446xx",
-                "CLOCK_FREQ": 180000000,
-                "ADC_MAX": 4095,
-                "RESERVE_PINS_USB": "PA11,PA12",
-                "RESERVE_PINS_crystal": "PH0,PH1"
-            },
-            "enumerations": {
-                "pin": {
-                    "ADC_TEMPERATURE": 254,
-                    "PA0": [0, 16],
-                    "PB0": [16, 16],
-                    "PC0": [32, 16],
-                    "PD0": [48, 16],
-                    "PE0": [64, 16],
-                    "PF0": [80, 16],
-                    "PG0": [96, 16],
-                    "PH0": [112, 16]
-                }
-            }
-        });
-        let raw_json = serde_json::to_string(&stock).unwrap();
-        let patched_zlib = patch_r528_dictionary(&raw_json).unwrap();
-        let decompressed =
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&patched_zlib, 1024 * 1024)
-                .unwrap();
-        let parsed: serde_json::Value = serde_json::from_slice(&decompressed).unwrap();
-        assert_eq!(parsed["config"]["CLOCK_FREQ"], 200_000_000);
-        assert_eq!(parsed["config"]["ADC_MAX"], 4095);
-        assert!(parsed["config"].get("RESERVE_PINS_crystal").is_none());
-        assert!(parsed["config"].get("RESERVE_PINS_USB").is_none());
-        assert_eq!(parsed["enumerations"]["pin"]["PB0"], serde_json::json!([32, 32]));
-        assert_eq!(parsed["enumerations"]["pin"]["PE0"], serde_json::json!([128, 32]));
-        assert_eq!(parsed["enumerations"]["pin"]["PG0"], serde_json::json!([192, 32]));
-        assert!(parsed["enumerations"]["pin"].get("PH0").is_none());
-
-        // Verify IdentifyRewriter rewrites identify_response frames across fragmented chunks
-        // while preserving trailing ACKs and non-identify frames bit-for-bit.
-        let mut rw = IdentifyRewriter::new(patched_zlib.clone());
-        let mut reassembled = Vec::new();
-        let mut offset = 0usize;
-        let mut seq = 0u8;
-        loop {
-            let mut req_payload = vec![1];
-            encode_uint(offset as u32, &mut req_payload);
-            req_payload.push(40);
-            let req_frame = encode_frame(seq, &req_payload);
-            rw.observe_host(&req_frame);
-            seq = (seq + 1) & MESSAGE_SEQ_MASK;
-
-            // Simulate DSP returning dummy stock bytes + trailing 5-byte ACK.
-            let mut resp_payload = vec![RESP_IDENTIFY];
-            encode_uint(offset as u32, &mut resp_payload);
-            resp_payload.push(4);
-            resp_payload.extend_from_slice(b"STCK");
-            let resp_frame = encode_frame(seq, &resp_payload);
-            let ack_frame = encode_frame(seq, &[]);
-            let mut stream = Vec::new();
-            stream.extend_from_slice(&resp_frame);
-            stream.extend_from_slice(&ack_frame);
-
-            let mut out = VecDeque::new();
-            // Feed in odd 7-byte slices to test fragmentation handling.
-            for chunk in stream.chunks(7) {
-                rw.process_dsp(chunk, &mut out);
-            }
-            let out_bytes: Vec<u8> = out.into_iter().collect();
-            let mut fp = FrameParser::new();
-            let frames = fp.feed(&out_bytes);
-            assert_eq!(frames.len(), 2);
-            assert_eq!(frames[1], ack_frame);
-            assert_eq!(frames[0][1], resp_frame[1]);
-            let pl = &frames[0][2..frames[0].len() - MESSAGE_TRAILER_SIZE];
-            assert_eq!(pl[0], RESP_IDENTIFY);
-            let mut pos = 1;
-            let got_off = decode_uint(pl, &mut pos).unwrap() as usize;
-            assert_eq!(got_off, offset);
-            let got_data = decode_string(pl, &mut pos).unwrap();
-            assert_eq!(pos, pl.len());
-            if got_data.is_empty() {
-                break;
-            }
-            reassembled.extend_from_slice(&got_data);
-            offset += got_data.len();
-        }
-        assert_eq!(reassembled, patched_zlib);
-
-        // Non-identify frames pass through untouched.
-        let clock_frame = encode_frame(5, &[RESP_CLOCK, 0x42]);
-        let mut out = VecDeque::new();
-        rw.process_dsp(&clock_frame, &mut out);
-        assert_eq!(out.into_iter().collect::<Vec<u8>>(), clock_frame);
-    }
-
-    #[test]
-    fn r528_dictionary_patch_rejects_unknown_version() {
-        let bad = r#"{"version":"v0.12.0","config":{"MCU":"stm32f446xx","CLOCK_FREQ":180000000},"enumerations":{"pin":{"PA0":[0,16],"PG0":[96,16]}}}"#;
-        assert!(patch_r528_dictionary(bad).is_err());
     }
 }

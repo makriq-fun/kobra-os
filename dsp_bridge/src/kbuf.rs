@@ -154,23 +154,6 @@ impl Kbuf {
         &self.data
     }
 
-    pub fn open_existing(name: &str, minor: i32, len: u32) -> Result<Self> {
-        let mut buf = Self {
-            data: KbufData {
-                minor,
-                len,
-                ..Default::default()
-            },
-            name: name.into(),
-            manager: None,
-            mapping_fd: None,
-            ptr: ptr::null_mut(),
-            created: false,
-        };
-        buf.map()?;
-        Ok(buf)
-    }
-
     pub(crate) fn observe_stock(pid: i32) -> Result<StockKbuf> {
         let node = fs::symlink_metadata(STOCK_NODE)?;
         if !node.file_type().is_char_device() {

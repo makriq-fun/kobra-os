@@ -1,23 +1,23 @@
-//! The PTY <-> DSP pump.
-//!
-//! This is a single-threaded poll loop.  No async runtime, no allocation in
-//! the byte-copy path except for the bounded spill queues.
+//! Single-threaded PTY <-> DSP byte pump with Klipper v0.14.0 protocol
+//! adaptation, seamless Klipper reconnect, and DSP soft-reset recovery.
 
 use std::collections::VecDeque;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
 use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{IdentifyRewriter, Link, LinkStats, MESSAGE_SYNC};
+use crate::klipper::{KlipperClient, Link, LinkStats, MESSAGE_SYNC};
 use crate::lock::InstanceLock;
 use crate::proc;
+use crate::protocol::{CompatMode, ProtocolAdapter};
 use crate::pty::PtyLink;
-use crate::watchdog::Watchdog;
+use crate::qualify::verify_one_shot_guard;
 
 pub static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -33,14 +33,22 @@ pub fn install_signal_handlers() {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReconnectPolicy {
+    /// Exit immediately when Klipper closes the PTY.
+    ExitOnDisconnect,
+    /// Wait up to `Duration` for Klipper to reopen the PTY.
+    Grace(Duration),
+    /// Keep the DSP transport and PTY alive across Klipper restarts until SIGTERM.
+    Persist,
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeConfig {
-    pub pty_link: Option<String>,
-    pub tcp_bind: Option<String>,
-    pub takeover: bool,
-    pub no_watchdog: bool,
-    pub disarm_on_exit: bool,
-    pub reconnect_grace: Duration,
+    pub pty_link: String,
+    pub compat: Option<CompatMode>,
+    pub one_shot_guard: bool,
+    pub reconnect: ReconnectPolicy,
     pub max_spill: usize,
     pub lock_path: String,
     pub dsp: DspConfig,
@@ -49,12 +57,10 @@ pub struct BridgeConfig {
 impl Default for BridgeConfig {
     fn default() -> Self {
         Self {
-            pty_link: Some("/tmp/klipper-pty".to_string()),
-            tcp_bind: None,
-            takeover: false,
-            no_watchdog: false,
-            disarm_on_exit: false,
-            reconnect_grace: Duration::from_secs(0),
+            pty_link: "/tmp/klipper-pty".to_string(),
+            compat: Some(CompatMode::V14R528),
+            one_shot_guard: false,
+            reconnect: ReconnectPolicy::Persist,
             max_spill: 64 * 1024,
             lock_path: "/tmp/dsp_bridge.lock".to_string(),
             dsp: DspConfig::default(),
@@ -65,9 +71,9 @@ impl Default for BridgeConfig {
 pub struct Bridge {
     host: HostIo,
     dsp: DspTransport,
-    watchdog: Option<Watchdog>,
+    adapter: Option<ProtocolAdapter>,
     cfg: BridgeConfig,
-    _pty_link: Option<PtyLink>,
+    _pty_link: PtyLink,
     _lock: InstanceLock,
 }
 
@@ -77,67 +83,75 @@ impl Bridge {
             return Err(Error::invalid("spill limit must be positive"));
         }
         DspTransport::check_platform()?;
+        if cfg.one_shot_guard {
+            verify_one_shot_guard(false)?;
+        }
         install_signal_handlers();
         let lock = InstanceLock::acquire(&cfg.lock_path)?;
-
-        if cfg.takeover || proc::app_running()? {
-            return Err(Error::busy(
-                "factory app takeover is unsafe; exclusive ownership is required",
-            ));
+        if proc::app_running()? {
+            return Err(Error::busy("factory app still owns the DSP"));
         }
-        let host = if let Some(bind) = &cfg.tcp_bind {
-            HostIo::open_tcp(bind)?
-        } else {
-            HostIo::open_pty()?
-        };
-        let pty_link = match (&cfg.pty_link, host.slave_path()) {
-            (Some(link), Some(slave)) => Some(PtyLink::create(link, slave)?),
-            _ => None,
-        };
 
-        let dsp = DspTransport::open(cfg.dsp.clone())?;
-        let watchdog = if cfg.no_watchdog {
-            crate::log_warn!("watchdog: disabled by --no-watchdog");
+        let mut dsp = DspTransport::open(cfg.dsp.clone())?;
+        let adapter = if let Some(mode) = cfg.compat {
+            let mut client = KlipperClient::new(&mut dsp);
+            client.identify_bounded(250, 12_000)?;
+            // Drain any trailing 5-byte ACK emitted after the final identify chunk.
+            while client.next_frame(20)?.is_some() {}
+            Some(ProtocolAdapter::from_dictionary(client.dictionary(), mode)?)
+        } else {
             None
-        } else {
-            Some(Watchdog::take_over(
-                cfg.disarm_on_exit,
-                Duration::from_secs(10),
-            )?)
         };
 
-        if let Some(path) = host.slave_path() {
-            println!("PTY_READY {path}");
-            use std::io::Write;
-            let _ = std::io::stdout().flush();
-        }
+        let host = HostIo::open_pty()?;
+        let pty_link = PtyLink::create(&cfg.pty_link, host.slave_path())?;
+        println!("PTY_READY {}", host.slave_path());
+        use std::io::Write;
+        let _ = io::stdout().flush();
 
         Ok(Self {
             _lock: lock,
             host,
             dsp,
-            watchdog,
+            adapter,
             cfg,
             _pty_link: pty_link,
         })
     }
 
     pub fn run(mut self) -> Result<()> {
-        let watchdog = &mut self.watchdog;
-        pump(
+        let res = pump_with_adapter(
             &mut self.host,
             &mut self.dsp,
             self.cfg.max_spill,
-            self.cfg.reconnect_grace,
+            self.cfg.reconnect,
             &STOP,
-            || {
-                if let Some(watchdog) = watchdog {
-                    watchdog.feed()?;
-                }
-                Ok(())
-            },
-        )?;
-        Ok(())
+            self.adapter.take(),
+            || Ok(()),
+        );
+        let stats = self.dsp.stats();
+        crate::log_info!(
+            "bridge stopped res={res:?} bytes_to_dsp={} bytes_from_dsp={} frames_to_dsp={} frames_from_dsp={} doorbells={}",
+            stats.bytes_to_dsp,
+            stats.bytes_from_dsp,
+            stats.frames_to_dsp,
+            stats.frames_from_dsp,
+            stats.doorbells
+        );
+        if res.is_err() {
+            self.dsp.dump();
+            crate::log_info!("bridge last_doorbell={:?}", self.dsp.last_doorbell());
+        }
+        // Allow any in-flight DSP doorbell IRQ to drain before single-owner RPMsg release.
+        thread::sleep(Duration::from_millis(150));
+        crate::log_info!("TRANSPORT_CLOSE_BEGIN");
+        drop(self.dsp);
+        crate::log_info!("TRANSPORT_CLOSE_RETURNED");
+        match res {
+            Ok(_) => Ok(()),
+            Err(Error::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 }
 
@@ -148,27 +162,36 @@ pub fn run_loop_generic<L: Link>(
     max_spill: usize,
     stop: Arc<AtomicBool>,
 ) -> Result<LinkStats> {
-    pump(host, dsp, max_spill, Duration::ZERO, &stop, || Ok(()))
+    pump_with_adapter(
+        host,
+        dsp,
+        max_spill,
+        ReconnectPolicy::ExitOnDisconnect,
+        &stop,
+        None,
+        || Ok(()),
+    )
 }
 
-pub(crate) fn pump<L: Link>(
+/// Run the byte pump with an explicit reconnect policy and optional protocol adapter.
+pub fn run_loop_configured<L: Link>(
     host: &mut HostIo,
     dsp: &mut L,
-    limit: usize,
-    reconnect_grace: Duration,
-    stop: &AtomicBool,
-    on_tick: impl FnMut() -> Result<()>,
+    max_spill: usize,
+    reconnect: ReconnectPolicy,
+    adapter: Option<ProtocolAdapter>,
+    stop: Arc<AtomicBool>,
 ) -> Result<LinkStats> {
-    pump_with_rewriter(host, dsp, limit, reconnect_grace, stop, None, on_tick)
+    pump_with_adapter(host, dsp, max_spill, reconnect, &stop, adapter, || Ok(()))
 }
 
-pub(crate) fn pump_with_rewriter<L: Link>(
+pub(crate) fn pump_with_adapter<L: Link>(
     host: &mut HostIo,
     dsp: &mut L,
     limit: usize,
-    reconnect_grace: Duration,
+    reconnect: ReconnectPolicy,
     stop: &AtomicBool,
-    mut rewriter: Option<IdentifyRewriter>,
+    mut adapter: Option<ProtocolAdapter>,
     mut on_tick: impl FnMut() -> Result<()>,
 ) -> Result<LinkStats> {
     if limit == 0 {
@@ -178,7 +201,8 @@ pub(crate) fn pump_with_rewriter<L: Link>(
     let mut to_host = VecDeque::new();
     let mut buffer = [0u8; 4096];
     let mut seen_host = false;
-    let mut disconnect = None;
+    let mut disconnect: Option<Instant> = None;
+    let mut reset_pending = false;
     const STALL: Duration = Duration::from_secs(5);
     const PARTIAL_FLUSH: Duration = Duration::from_millis(20);
     let mut stalled = [None, None];
@@ -219,15 +243,28 @@ pub(crate) fn pump_with_rewriter<L: Link>(
         if host_events & POLLIN != 0 && to_dsp.len() < limit {
             let room = buffer.len().min(limit - to_dsp.len());
             match host.read(&mut buffer[..room]) {
-                Ok(0) if host.slave_path().is_none() => disconnected = true,
                 Ok(0) => {}
                 Ok(n) => {
+                    if disconnect.is_some() {
+                        let s = dsp.stats();
+                        crate::log_info!(
+                            "bridge: Klipper reconnected on PTY (to_dsp={} from_dsp={} doorbells={})",
+                            s.frames_to_dsp,
+                            s.frames_from_dsp,
+                            s.doorbells
+                        );
+                    }
                     seen_host = true;
                     disconnect = None;
-                    if let Some(rw) = rewriter.as_mut() {
-                        rw.observe_host(&buffer[..n]);
+                    if let Some(ad) = adapter.as_mut() {
+                        let ev = ad.process_host(&buffer[..n], &mut to_dsp)?;
+                        if ev.saw_reset {
+                            crate::log_info!("bridge: observed host reset command");
+                            reset_pending = true;
+                        }
+                    } else {
+                        to_dsp.extend(&buffer[..n]);
                     }
-                    to_dsp.extend(&buffer[..n]);
                 }
                 Err(e) if e.is_eio() => disconnected = true,
                 Err(e) if e.is_eagain() || e.is_interrupted() => {}
@@ -235,42 +272,108 @@ pub(crate) fn pump_with_rewriter<L: Link>(
             }
         }
 
+        // Flush any queued reset frame before handling disconnect or DSP reboot.
+        if reset_pending && !to_dsp.is_empty() {
+            let _ = drain_framed(&mut to_dsp, &mut partial_since, Duration::ZERO, |bytes| {
+                dsp.send(bytes)
+            })?;
+        }
+        if reset_pending && to_dsp.is_empty() {
+            reset_pending = false;
+            to_host.clear();
+            stalled = [None, None];
+            partial_since = None;
+            if let Some(ad) = adapter.as_mut() {
+                ad.reset_session_buffers();
+            }
+            dsp.rehandshake_after_reset()?;
+            crate::log_info!("bridge: DSP re-handshake after reset complete");
+            continue;
+        }
+
         if disconnected {
-            if seen_host || host.slave_path().is_none() {
-                let since = disconnect.get_or_insert_with(Instant::now);
-                if since.elapsed() >= reconnect_grace || !to_dsp.is_empty() || !to_host.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "Klipper disconnected",
-                    )
-                    .into());
+            if seen_host {
+                match reconnect {
+                    ReconnectPolicy::ExitOnDisconnect => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "Klipper disconnected",
+                        )
+                        .into());
+                    }
+                    ReconnectPolicy::Grace(grace) => {
+                        let since = disconnect.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= grace || !to_dsp.is_empty() || !to_host.is_empty() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::UnexpectedEof,
+                                "Klipper disconnected",
+                            )
+                            .into());
+                        }
+                    }
+                    ReconnectPolicy::Persist => {
+                        if disconnect.is_none() {
+                            let s = dsp.stats();
+                            crate::log_info!(
+                                "bridge: Klipper closed PTY; keeping DSP link open for reconnect (to_dsp={} from_dsp={} doorbells={})",
+                                s.frames_to_dsp,
+                                s.frames_from_dsp,
+                                s.doorbells
+                            );
+                            disconnect = Some(Instant::now());
+                            to_dsp.clear();
+                            to_host.clear();
+                            stalled = [None, None];
+                            partial_since = None;
+                            if let Some(ad) = adapter.as_mut() {
+                                ad.reset_session_buffers();
+                            }
+                        }
+                        // Drain unsolicited DSP traffic so DspBuf never fills while idle.
+                        if dsp.bootstrap_is_cold() {
+                            dsp.rehandshake_after_reset()?;
+                        } else {
+                            dsp.check_health()?;
+                            let _ = dsp.recv(&mut buffer)?;
+                        }
+                    }
                 }
             } else {
-                on_tick()?;
+                // Waiting for initial Klipper open; keep DSP link healthy.
+                dsp.check_health()?;
+                let _ = dsp.recv(&mut buffer)?;
             }
-            // PTY HUP is level-triggered before the first slave open.
-            std::thread::sleep(Duration::from_millis(10));
+            on_tick()?;
+            // PTY HUP is level-triggered when no slave fd is open.
+            thread::sleep(Duration::from_millis(10));
             continue;
         }
 
         if let Some(since) = disconnect {
-            if since.elapsed() >= reconnect_grace {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "Klipper did not reconnect within grace period",
-                )
-                .into());
+            if let ReconnectPolicy::Grace(grace) = reconnect {
+                if since.elapsed() >= grace {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Klipper did not reconnect within grace period",
+                    )
+                    .into());
+                }
             }
+            dsp.check_health()?;
+            let _ = dsp.recv(&mut buffer)?;
+            on_tick()?;
+            thread::sleep(Duration::from_millis(10));
             continue;
         }
+
         dsp.check_health()?;
         // Poll indices even when a doorbell was coalesced or lost.
         if to_host.len() < limit {
             let room = buffer.len().min(limit - to_host.len());
             let n = dsp.recv(&mut buffer[..room])?;
             if n != 0 {
-                if let Some(rw) = rewriter.as_mut() {
-                    rw.process_dsp(&buffer[..n], &mut to_host);
+                if let Some(ad) = adapter.as_mut() {
+                    ad.process_dsp(&buffer[..n], &mut to_host);
                 } else {
                     to_host.extend(&buffer[..n]);
                 }
