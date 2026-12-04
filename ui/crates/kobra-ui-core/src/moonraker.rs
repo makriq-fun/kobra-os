@@ -425,7 +425,7 @@ impl PrinterBackend for MoonrakerBackend {
                 progress_pct: 10,
             };
         }
-        self.send_gcode("G28\nSHAPER_CALIBRATE AXIS=X");
+        self.send_gcode("G28\nTEST_RESONANCES AXIS=X FREQ_END=85 HZ_PER_SEC=2 OUTPUT=raw_data NAME=atelier-x");
     }
 
     fn save_config(&mut self) {
@@ -1496,6 +1496,9 @@ fn moonraker_worker(
                                             if line.contains("PID parameters:") || line.contains("Recommended shaper") {
                                                 s.calibration.active_task = CalibrationTask::None;
                                                 s.calibration.unsaved_changes = true;
+                                            }
+                                            if line.contains("Writing raw accelerometer data") {
+                                                s.calibration.active_task = CalibrationTask::None;
                                             }
                                         }
                                     }

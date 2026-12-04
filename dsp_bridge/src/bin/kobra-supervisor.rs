@@ -661,7 +661,7 @@ impl Supervisor {
                 let pty = run_dir.join("host_mcu.pty");
                 let _ = fs::remove_file(&pty);
                 Command::new(bundle.join("bin/klipper-mcu-armhf"))
-                    .args(["-r", "-I", &pty.to_string_lossy()])
+                    .args(["-I", &pty.to_string_lossy()])
                     .stdin(Stdio::null())
                     .stdout(open_log(&run_dir.join("klipper_mcu.log")))
                     .stderr(open_log(&run_dir.join("klipper_mcu.log")))
@@ -1216,6 +1216,7 @@ impl Supervisor {
         }
 
         let mut last_health_check = Instant::now() - Duration::from_secs(5);
+        let mut missed_klipper_checks = 0;
         let klippy_sock = self.cfg.run.join("klippy.sock");
         let reset_signal = self.cfg.run.join("reset-requested");
 
@@ -1254,6 +1255,21 @@ impl Supervisor {
                     log_msg("FATAL: stack did not reach Klipper ready within boot timeout");
                     self.stop_all_cleanly();
                     return ExitCode::FAILURE;
+                }
+            }
+            if self.boot_healthy && last_health_check.elapsed() >= Duration::from_secs(5) {
+                last_health_check = Instant::now();
+                let klipper = &self.procs["klipper"];
+                if klipper.enabled
+                    && klipper.is_running()
+                    && query_klipper(&klippy_sock, b"{\"id\":1,\"method\":\"info\"}\x03").is_none()
+                {
+                    missed_klipper_checks += 1;
+                    if missed_klipper_checks == 3 {
+                        self.trigger_reboot("klipper-unresponsive");
+                    }
+                } else {
+                    missed_klipper_checks = 0;
                 }
             }
 

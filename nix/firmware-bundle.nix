@@ -157,6 +157,7 @@ SH
     cp "${../safe-firmware/system/wifi-dhcp-hook.sh}" "$out/bin/wifi-dhcp-hook"
     cp "${../safe-firmware/system/kobra-update.sh}" "$out/bin/kobra-update"
     cp "${../safe-firmware/system/kobra-boot-ctl.sh}" "$out/bin/kobra-boot"
+    cp "${../safe-firmware/fit_x_shaper.py}" "$out/bin/fit-x-shaper.py"
 
     cp "${../safe-firmware/system/rc.local.kobra}" "$out/system/rc.local.kobra"
     cp "${../safe-firmware/system/kobra-boot.sh}" "$out/system/kobra-boot.sh"
@@ -191,6 +192,7 @@ EOF
         bin/dsp_bridge \
         bin/kobra-supervisor \
         bin/klipper_mcu.elf \
+        bin/fit-x-shaper.py \
         bin/kobra-update \
         bin/wifi-dhcp-hook \
         ${pkgs.lib.optionalString (uiAtelierArmv7 != null) "bin/kobra-ui-atelier"} \
