@@ -34,7 +34,9 @@ export component TactileButton inherits Rectangle {
         : root.secondary-accent ? AtelierTheme.cobalt
         : AtelierTheme.surface;
 
-    animate background { duration: 90ms; easing: ease-out; }
+    // Subtle tactile press depression + smooth surface transitions
+    animate background { duration: 110ms; easing: ease-out; }
+    animate border-color { duration: 110ms; easing: ease-out; }
 
     ta := TouchArea {
         enabled: root.enabled;
@@ -42,10 +44,13 @@ export component TactileButton inherits Rectangle {
     }
 
     HorizontalLayout {
+        y: ta.pressed ? 1.5px : 0px;
+        height: parent.height;
         padding-left: 6px;
         padding-right: 6px;
         spacing: 5px;
         alignment: center;
+        animate y { duration: 75ms; easing: ease-out; }
 
         if root.has-icon : VerticalLayout {
             alignment: center;
@@ -85,7 +90,8 @@ export component SegmentedPill inherits Rectangle {
     background: root.active ? AtelierTheme.ink : (ta.pressed ? AtelierTheme.well : AtelierTheme.surface);
     border-width: 1px;
     border-color: root.active ? AtelierTheme.ink : AtelierTheme.border;
-    animate background { duration: 110ms; easing: ease-out; }
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate border-color { duration: 150ms; easing: ease-out; }
 
     ta := TouchArea {
         clicked => { root.clicked(); }
@@ -97,6 +103,7 @@ export component SegmentedPill inherits Rectangle {
         font-size: root.font-size;
         font-weight: 600;
         color: root.active ? #FFFFFF : AtelierTheme.ink-muted;
+        animate color { duration: 150ms; easing: ease-out; }
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -192,6 +199,7 @@ export component TactileSwitch inherits Rectangle {
 }
 
 export component ConfirmDialog inherits Rectangle {
+    in property <bool> open: false;
     in property <string> title;
     in property <string> body;
     in property <string> yes-label;
@@ -200,15 +208,20 @@ export component ConfirmDialog inherits Rectangle {
     callback confirmed();
     callback dismissed();
 
+    visible: self.opacity > 0.01;
+    opacity: root.open ? 1.0 : 0.0;
     background: #1A1917B0;
-    TouchArea {}
+    animate opacity { duration: 170ms; easing: ease-out; }
+
+    TouchArea { enabled: root.open; }
 
     AtelierCard {
         width: 244px;
         height: 152px;
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: root.open ? (parent.height - self.height) / 2 : (parent.height - self.height) / 2 + 22px;
         border-color: AtelierTheme.border-strong;
+        animate y { duration: 210ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
         VerticalLayout {
             padding: 14px;
@@ -256,6 +269,7 @@ export component ConfirmDialog inherits Rectangle {
 
 /// Portrait-ergonomic 256x292 touch password keypad for Wi-Fi on 272x480 screen.
 export component PasswordKeyboardDialog inherits Rectangle {
+    in property <bool> open: false;
     in property <string> title;
     in property <string> ssid;
     in property <string> connect-label;
@@ -264,14 +278,19 @@ export component PasswordKeyboardDialog inherits Rectangle {
     callback submit(string);
     callback dismissed();
 
+    visible: self.opacity > 0.01;
+    opacity: root.open ? 1.0 : 0.0;
     background: #1A1917BA;
-    TouchArea {}
+    animate opacity { duration: 180ms; easing: ease-out; }
+
+    TouchArea { enabled: root.open; }
 
     AtelierCard {
         width: 256px;
         height: 298px;
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+        y: root.open ? (parent.height - self.height) / 2 : parent.height + 10px;
+        animate y { duration: 230ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
         VerticalLayout {
             padding: 9px;
@@ -357,6 +376,7 @@ export component PasswordKeyboardDialog inherits Rectangle {
 
 /// Portrait Simulator Control Drawer (toggled via F12).
 export component SimDrawerOverlay inherits Rectangle {
+    in property <bool> open: false;
     in property <string> title;
     in property <bool> usb-mounted;
     in property <bool> accel-supported;
@@ -366,15 +386,20 @@ export component SimDrawerOverlay inherits Rectangle {
     callback cycle-hw();
     callback close-drawer();
 
+    visible: self.opacity > 0.01;
+    opacity: root.open ? 1.0 : 0.0;
     background: #1A1917C0;
-    TouchArea { clicked => { root.close-drawer(); } }
+    animate opacity { duration: 180ms; easing: ease-out; }
+
+    TouchArea { enabled: root.open; clicked => { root.close-drawer(); } }
 
     AtelierCard {
         width: 252px;
         height: 364px;
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        TouchArea {}
+        y: root.open ? (parent.height - self.height) / 2 : parent.height + 12px;
+        animate y { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        TouchArea { enabled: root.open; }
 
         VerticalLayout {
             padding: 10px;

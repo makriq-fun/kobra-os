@@ -147,7 +147,17 @@ export component AtelierHomeScreen inherits Rectangle {
                             background: root.is-paused ? AtelierTheme.amber
                                 : root.is-complete ? AtelierTheme.emerald
                                 : AtelierTheme.accent;
+                            clip: true;
                             animate width { duration: 240ms; easing: ease-out; }
+                            animate background { duration: 180ms; }
+
+                            // Smooth 60 FPS printing progress shimmer while actively printing
+                            if root.is-printing : Rectangle {
+                                width: 32px;
+                                height: 100%;
+                                x: (parent.width + 32px) * (mod(animation-tick() / 1ms, 1500) / 1500.0) - 32px;
+                                background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF66 50%, #FFFFFF00 100%);
+                            }
                         }
                     }
 
@@ -265,6 +275,8 @@ export component AtelierHomeScreen inherits Rectangle {
             // Nozzle Hero Card
             AtelierCard {
                 horizontal-stretch: 1;
+                border-color: root.ext-power > 0.05 ? AtelierTheme.accent : AtelierTheme.border;
+                animate border-color { duration: 220ms; }
                 VerticalLayout {
                     padding: 8px;
                     spacing: 4px;
@@ -275,12 +287,25 @@ export component AtelierHomeScreen inherits Rectangle {
                             Image { source: @image-url("../../../assets/icons/nozzle.svg"); width: 13px; height: 13px; colorize: AtelierTheme.accent; }
                         }
                         Text { text: root.lbl-nozzle; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 600; color: AtelierTheme.ink-muted; horizontal-stretch: 1; vertical-alignment: center; }
-                        Text { text: "/" + root.ext-tgt + "°"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
+                        Text { text: "/" + root.ext-tgt + "°"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: root.ext-power > 0.05 ? AtelierTheme.accent : AtelierTheme.ink-subtle; vertical-alignment: center; }
                     }
                     Text { text: root.ext-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 25px; font-weight: 700; color: AtelierTheme.ink; }
                     Rectangle {
-                        height: 4px; border-radius: 2px; background: AtelierTheme.well;
-                        Rectangle { x: 0px; width: parent.width * root.ext-power; height: 100%; border-radius: 2px; background: AtelierTheme.accent; }
+                        height: 4px; border-radius: 2px; background: AtelierTheme.well; clip: true;
+                        Rectangle {
+                            x: 0px;
+                            width: parent.width * root.ext-power;
+                            height: 100%;
+                            border-radius: 2px;
+                            background: AtelierTheme.accent;
+                            clip: true;
+                            animate width { duration: 220ms; easing: ease-out; }
+                            if root.ext-power > 0.05 : Rectangle {
+                                width: 24px; height: 100%;
+                                x: (parent.width + 24px) * (mod(animation-tick() / 1ms, 1300) / 1300.0) - 24px;
+                                background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF80 50%, #FFFFFF00 100%);
+                            }
+                        }
                     }
                     HorizontalLayout {
                         spacing: 4px; height: 26px;
@@ -293,6 +318,8 @@ export component AtelierHomeScreen inherits Rectangle {
             // Bed Hero Card
             AtelierCard {
                 horizontal-stretch: 1;
+                border-color: root.bed-power > 0.05 ? AtelierTheme.cobalt : AtelierTheme.border;
+                animate border-color { duration: 220ms; }
                 VerticalLayout {
                     padding: 8px;
                     spacing: 4px;
@@ -303,12 +330,25 @@ export component AtelierHomeScreen inherits Rectangle {
                             Image { source: @image-url("../../../assets/icons/bed.svg"); width: 13px; height: 13px; colorize: AtelierTheme.cobalt; }
                         }
                         Text { text: root.lbl-bed; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 600; color: AtelierTheme.ink-muted; horizontal-stretch: 1; vertical-alignment: center; }
-                        Text { text: "/" + root.bed-tgt + "°"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
+                        Text { text: "/" + root.bed-tgt + "°"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: root.bed-power > 0.05 ? AtelierTheme.cobalt : AtelierTheme.ink-subtle; vertical-alignment: center; }
                     }
                     Text { text: root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 25px; font-weight: 700; color: AtelierTheme.ink; }
                     Rectangle {
-                        height: 4px; border-radius: 2px; background: AtelierTheme.well;
-                        Rectangle { x: 0px; width: parent.width * root.bed-power; height: 100%; border-radius: 2px; background: AtelierTheme.cobalt; }
+                        height: 4px; border-radius: 2px; background: AtelierTheme.well; clip: true;
+                        Rectangle {
+                            x: 0px;
+                            width: parent.width * root.bed-power;
+                            height: 100%;
+                            border-radius: 2px;
+                            background: AtelierTheme.cobalt;
+                            clip: true;
+                            animate width { duration: 220ms; easing: ease-out; }
+                            if root.bed-power > 0.05 : Rectangle {
+                                width: 24px; height: 100%;
+                                x: (parent.width + 24px) * (mod(animation-tick() / 1ms, 1500) / 1500.0) - 24px;
+                                background: @linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF80 50%, #FFFFFF00 100%);
+                            }
+                        }
                     }
                     HorizontalLayout {
                         spacing: 4px; height: 26px;

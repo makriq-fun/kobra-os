@@ -223,7 +223,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     }
                     Rectangle {
                         height: 6px; border-radius: 3px; background: AtelierTheme.well;
-                        Rectangle { x: 0px; width: parent.width * (root.pid-progress / 100.0); height: 100%; border-radius: 3px; background: AtelierTheme.accent; }
+                        Rectangle { x: 0px; width: parent.width * (root.pid-progress / 100.0); height: 100%; border-radius: 3px; background: AtelierTheme.accent; animate width { duration: 180ms; easing: ease-out; } }
                     }
                 }
             }
@@ -315,7 +315,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     }
                     if root.shaper-running : Rectangle {
                         height: 7px; border-radius: 3.5px; background: AtelierTheme.well;
-                        Rectangle { x: 0px; width: parent.width * (root.shaper-progress / 100.0); height: 100%; border-radius: 3.5px; background: AtelierTheme.cobalt; }
+                        Rectangle { x: 0px; width: parent.width * (root.shaper-progress / 100.0); height: 100%; border-radius: 3.5px; background: AtelierTheme.cobalt; animate width { duration: 180ms; easing: ease-out; } }
                     }
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {

@@ -948,6 +948,7 @@ pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ref out_png) = opts.screenshot_out {
         let win = HeadlessPlatform::install();
         let ui = AtelierWindow::new()?;
+        ui.set_animations_enabled(false);
         apply_initial_screen(&ui, &opts);
         let snap = ctrl.borrow().snapshot();
         sync_snapshot(&ui, &snap, &mut prev_url.borrow_mut(), true);

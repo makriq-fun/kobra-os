@@ -18,29 +18,21 @@ component DockItem inherits Rectangle {
     callback clicked();
 
     height: 46px;
-    background: root.active ? AtelierTheme.surface : (ta.pressed ? AtelierTheme.well : transparent);
+    background: ta.pressed ? AtelierTheme.well : transparent;
     border-radius: 7px;
-    border-width: root.active ? 1px : 0px;
-    border-color: AtelierTheme.border;
     animate background { duration: 100ms; }
 
     ta := TouchArea {
         clicked => { root.clicked(); }
     }
 
-    // Top vermilion active indicator bar
-    if root.active : Rectangle {
-        x: 10px;
-        y: 0px;
-        width: parent.width - 20px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: AtelierTheme.accent;
-    }
-
     VerticalLayout {
+        y: ta.pressed ? 1.5px : 0px;
+        height: parent.height;
         alignment: center;
         spacing: 3px;
+        animate y { duration: 75ms; easing: ease-out; }
+
         HorizontalLayout {
             alignment: center;
             Image {
@@ -48,6 +40,7 @@ component DockItem inherits Rectangle {
                 width: 17px;
                 height: 17px;
                 colorize: root.active ? AtelierTheme.accent : AtelierTheme.ink-muted;
+                animate colorize { duration: 160ms; }
             }
         }
         Text {
@@ -56,6 +49,7 @@ component DockItem inherits Rectangle {
             font-size: 8.5px;
             font-weight: root.active ? 700 : 600;
             color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
+            animate color { duration: 160ms; }
             horizontal-alignment: center;
             overflow: elide;
         }
@@ -69,6 +63,7 @@ export component AtelierWindow inherits Window {
     background: AtelierTheme.bg;
 
     // Navigation: 0=Home, 1=Files, 2=Control, 3=Calib, 4=System
+    in property <bool> animations-enabled: true;
     in-out property <int> active-nav: 0;
     in-out property <int> files-subtab: 0;
     in-out property <int> control-subtab: 0;
@@ -398,6 +393,7 @@ export component AtelierWindow inherits Window {
                             : root.state-code == 2 ? AtelierTheme.amber-soft
                             : (root.state-code == 7 || root.state-code == 8) ? AtelierTheme.crimson-soft
                             : AtelierTheme.emerald-soft;
+                        animate background { duration: 200ms; }
                         HorizontalLayout {
                             padding-left: 6px;
                             padding-right: 5px;
@@ -409,6 +405,9 @@ export component AtelierWindow inherits Window {
                                     : root.state-code == 2 ? AtelierTheme.amber
                                     : (root.state-code == 7 || root.state-code == 8) ? AtelierTheme.crimson
                                     : AtelierTheme.emerald;
+                                opacity: (root.animations-enabled && (root.state-code == 2 || root.state-code == 3 || root.state-code == 4))
+                                    ? (0.35 + 0.65 * abs(cos(180deg * (animation-tick() / 1.4s))))
+                                    : 1.0;
                             }
                             Text {
                                 text: root.state-label;
@@ -469,13 +468,24 @@ export component AtelierWindow inherits Window {
                 }
             }
 
-            // Active Portrait Editorial Workspace (272 x 392)
+            // Active Portrait Editorial Workspace (272 x 392) — Smooth 5-Screen Sliding Carousel
             Rectangle {
                 vertical-stretch: 1;
                 clip: true;
 
-                if root.active-nav == 0 : AtelierHomeScreen {
-                    width: 100%; height: 100%;
+                // Horizontal sliding viewport (all 5 stations side-by-side)
+                Rectangle {
+                    x: -root.active-nav * parent.width;
+                    y: 0px;
+                    width: parent.width * 5;
+                    height: parent.height;
+                    animate x { duration: root.animations-enabled ? 230ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                    AtelierHomeScreen {
+                        x: 0px;
+                        y: 0px;
+                        width: 272px;
+                        height: parent.height;
                     is-printing: root.state-code == 3;
                     is-paused: root.state-code == 4;
                     is-complete: root.state-code == 5;
@@ -515,8 +525,11 @@ export component AtelierWindow inherits Window {
                     open-control => { root.user-touch(); root.active-nav = 2; }
                 }
 
-                if root.active-nav == 1 : AtelierFilesScreen {
-                    width: 100%; height: 100%;
+                    AtelierFilesScreen {
+                        x: 272px;
+                        y: 0px;
+                        width: 272px;
+                        height: parent.height;
                     source-tab <=> root.files-subtab;
                     usb-mounted: root.usb-mounted;
                     internal-files: root.internal-files;
@@ -536,8 +549,11 @@ export component AtelierWindow inherits Window {
                     eject-usb => { root.user-touch(); root.eject-usb(); }
                 }
 
-                if root.active-nav == 2 : AtelierControlScreen {
-                    width: 100%; height: 100%;
+                    AtelierControlScreen {
+                        x: 544px;
+                        y: 0px;
+                        width: 272px;
+                        height: parent.height;
                     sub-tab <=> root.control-subtab;
                     pos-x: root.pos-x; pos-y: root.pos-y; pos-z: root.pos-z;
                     homed-xyz: root.homed-xyz; motors-on: root.motors-on;
@@ -577,8 +593,11 @@ export component AtelierWindow inherits Window {
                     manual-extrude(l) => { root.user-touch(); root.manual-extrude(l); }
                 }
 
-                if root.active-nav == 3 : AtelierCalibrateScreen {
-                    width: 100%; height: 100%;
+                    AtelierCalibrateScreen {
+                        x: 816px;
+                        y: 0px;
+                        width: 272px;
+                        height: parent.height;
                     sub-tab <=> root.calib-subtab;
                     mesh-image: root.mesh-image; mesh-loaded: root.mesh-loaded;
                     mesh-min: root.mesh-min; mesh-max: root.mesh-max; mesh-range: root.mesh-range;
@@ -611,8 +630,11 @@ export component AtelierWindow inherits Window {
                     save-config => { root.user-touch(); root.save-config(); }
                 }
 
-                if root.active-nav == 4 : AtelierSystemScreen {
-                    width: 100%; height: 100%;
+                    AtelierSystemScreen {
+                        x: 1088px;
+                        y: 0px;
+                        width: 272px;
+                        height: parent.height;
                     sub-tab <=> root.system-subtab;
                     wifi-enabled: root.wifi-enabled; wifi-connected: root.wifi-connected; wifi-scanning: root.wifi-scanning;
                     wifi-ssid: root.wifi-ssid; ip-address: root.ip-address;
@@ -642,20 +664,26 @@ export component AtelierWindow inherits Window {
                     restart-klipper => { root.user-touch(); root.restart-klipper(); }
                     restart-moonraker => { root.user-touch(); root.restart-moonraker(); }
                     request-reboot => { root.user-touch(); root.confirm-kind = 3; }
-                    clear-logs => { root.user-touch(); root.clear-logs(); }
+                        clear-logs => { root.user-touch(); root.clear-logs(); }
+                    }
                 }
 
-                // Toast Notification Banner
-                if root.has-banner && root.state-code != 7 && root.state-code != 8 && root.state-code != 9 : Rectangle {
+                // Animated Slide-Up Toast Notification Banner
+                Rectangle {
+                    property <bool> show-toast: root.has-banner && root.state-code != 7 && root.state-code != 8 && root.state-code != 9;
                     x: 8px;
-                    y: parent.height - 44px;
+                    y: self.show-toast ? parent.height - 44px : parent.height + 10px;
+                    opacity: self.show-toast ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
                     width: parent.width - 16px;
                     height: 38px;
                     border-radius: 8px;
                     background: AtelierTheme.ink;
                     border-width: 1px;
                     border-color: root.banner-level == 2 ? AtelierTheme.crimson : root.banner-level == 1 ? AtelierTheme.amber : AtelierTheme.emerald;
-                    TouchArea { clicked => { root.clear-banner(); } }
+                    animate y { duration: root.animations-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    animate opacity { duration: root.animations-enabled ? 180ms : 0ms; easing: ease-out; }
+                    TouchArea { enabled: parent.show-toast; clicked => { root.clear-banner(); } }
                     HorizontalLayout {
                         padding-left: 9px; padding-right: 9px; spacing: 6px;
                         VerticalLayout {
@@ -668,7 +696,7 @@ export component AtelierWindow inherits Window {
                 }
             }
 
-            // Bottom 5-Station Tactile Studio Dock (54px)
+            // Bottom 5-Station Tactile Studio Dock (54px) with Sliding Porcelain Pill & Vermilion Bar
             Rectangle {
                 height: 54px;
                 background: AtelierTheme.rail;
@@ -678,6 +706,29 @@ export component AtelierWindow inherits Window {
                     width: 100%;
                     height: 1px;
                     background: AtelierTheme.border;
+                }
+
+                // Sliding active porcelain pill + top vermilion bar
+                Rectangle {
+                    property <length> slot-w: (parent.width - 8px - 12px) / 5;
+                    x: 4px + root.active-nav * (self.slot-w + 3px);
+                    y: 4px;
+                    width: self.slot-w;
+                    height: 46px;
+                    border-radius: 7px;
+                    background: AtelierTheme.surface;
+                    border-width: 1px;
+                    border-color: AtelierTheme.border;
+                    animate x { duration: root.animations-enabled ? 210ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                    Rectangle {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 20px;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: AtelierTheme.accent;
+                    }
                 }
 
                 HorizontalLayout {
@@ -763,8 +814,9 @@ export component AtelierWindow inherits Window {
             }
         }
 
-        if root.confirm-kind != 0 : ConfirmDialog {
+        ConfirmDialog {
             width: 100%; height: 100%;
+            open: root.confirm-kind != 0;
             title: root.confirm-kind == 1 ? root.l-confirm-cancel-t : root.confirm-kind == 2 ? root.l-confirm-delete-t : root.l-reboot + "?";
             body: root.confirm-kind == 1 ? root.l-confirm-cancel-b : root.confirm-kind == 2 ? root.pending-delete-name : "Allwinner R528 SoC reboot";
             yes-label: root.l-yes; no-label: root.l-no;
@@ -777,8 +829,9 @@ export component AtelierWindow inherits Window {
             dismissed => { root.confirm-kind = 0; }
         }
 
-        if root.wifi-pwd-open : PasswordKeyboardDialog {
+        PasswordKeyboardDialog {
             width: 100%; height: 100%;
+            open: root.wifi-pwd-open;
             title: root.l-enter-pwd; ssid: root.wifi-pwd-ssid;
             connect-label: root.l-connect; cancel-label: root.l-cancel;
             submit(pwd) => { root.wifi-pwd-open = false; root.connect-wifi(root.wifi-pwd-ssid, pwd); }
@@ -788,12 +841,17 @@ export component AtelierWindow inherits Window {
         if root.brightness-pct < 85 && !root.screen-asleep : Rectangle {
             width: 100%; height: 100%;
             background: rgba(0, 0, 0, (100 - root.brightness-pct) * 0.0055);
+            animate background { duration: 180ms; }
         }
 
-        if root.screen-asleep : Rectangle {
+        // Smooth Display Sleep Blackout Fade
+        Rectangle {
             width: 100%; height: 100%;
             background: #0C0B0A;
-            TouchArea { clicked => { root.wake-screen(); } }
+            opacity: root.screen-asleep ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            animate opacity { duration: root.animations-enabled ? 280ms : 0ms; easing: ease-in-out; }
+            TouchArea { enabled: root.screen-asleep; clicked => { root.wake-screen(); } }
             VerticalLayout {
                 alignment: center; spacing: 8px; padding: 20px;
                 Text { text: root.ext-cur + "°  /  " + root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 20px; color: #4A4640; horizontal-alignment: center; }
@@ -801,8 +859,9 @@ export component AtelierWindow inherits Window {
             }
         }
 
-        if root.sim-drawer-open : SimDrawerOverlay {
+        SimDrawerOverlay {
             width: 100%; height: 100%;
+            open: root.sim-drawer-open;
             title: root.l-sim-title;
             usb-mounted: root.usb-mounted;
             accel-supported: root.accel-supported;

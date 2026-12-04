@@ -27,14 +27,15 @@
 - **Эстетика**: вдохновение Dieter Rams / Braun и японскими студийными приборами. Тёплый дневной фон (`#F4EFE6`), фарфоровые карточки (`#FFFFFF`), тонкие структурные линии (`#DDD3C2`), акценты — сигнальный киноварь (`#E8541E`), кобальт (`#2457D6`), ботанический изумруд (`#157A4C`).
 - **Типографика**: `IBM Plex Sans` + `JetBrains Mono` (полная поддержка кириллицы и латиницы).
 - **Навигация**: верхняя статус-лента (`34 px`, статус, Wi-Fi/IP и мгновенный **СТОП**) + нижняя 5-кнопочная док-панель (`54 px`: *Обзор / Файлы / Управл. / Калибр. / Система*) + портретная рабочая область `272×392`.
+- **Анимации (60 FPS, оптимизированы под `SoftwareRenderer`)**: плавное горизонтальное скольжение между 5 экранами и скользящая активная капсула в док-панели (`cubic-bezier`), тактильное нажатие кнопок, «дышащий» индикатор статуса и бегущий блик на прогресс-барах нагрева/печати (только при активном процессе, 0% CPU в простое), плавные переходы вкладок, тостов, модальных окон и режима сна экрана.
 
-| Обзор (готов) | Активная печать | Файлы и метаданные | Управление осями |
+| Обзор (готов) | Нагрев (ШИМ + график) | Активная печать | Файлы и метаданные |
 |---|---|---|---|
-| ![Home](screenshots/atelier/01_home_ready.png) | ![Printing](screenshots/atelier/02_printing.png) | ![Files](screenshots/atelier/03_files.png) | ![Control](screenshots/atelier/04_control.png) |
+| ![Home](screenshots/atelier/01_home_ready.png) | ![Heating](screenshots/atelier/09_heating.png) | ![Printing](screenshots/atelier/02_printing.png) | ![Files](screenshots/atelier/03_files.png) |
 
-| Карта стола 5×5 | Wi-Fi и Mainsail QR | Диагностика и журнал | Аварийная остановка |
+| Управление осями | Карта стола 5×5 | Wi-Fi и Mainsail QR | Диагностика / E-STOP |
 |---|---|---|---|
-| ![Mesh](screenshots/atelier/05_calibrate_mesh.png) | ![WiFi QR](screenshots/atelier/06_wifi_qr.png) | ![Diag](screenshots/atelier/08_diag_logs.png) | ![E-Stop](screenshots/atelier/07_estop.png) |
+| ![Control](screenshots/atelier/04_control.png) | ![Mesh](screenshots/atelier/05_calibrate_mesh.png) | ![WiFi QR](screenshots/atelier/06_wifi_qr.png) | ![Diag](screenshots/atelier/08_diag_logs.png) |
 
 ---
 

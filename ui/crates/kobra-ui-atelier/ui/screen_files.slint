@@ -143,10 +143,12 @@ export component AtelierFilesScreen inherits Rectangle {
                         for file[idx] in root.active-files : Rectangle {
                             height: 46px;
                             border-radius: 7px;
-                            background: idx == root.selected-index ? AtelierTheme.accent-soft : AtelierTheme.surface-alt;
+                            background: idx == root.selected-index ? AtelierTheme.accent-soft : (fta.pressed ? AtelierTheme.well : AtelierTheme.surface-alt);
                             border-width: 1px;
                             border-color: idx == root.selected-index ? AtelierTheme.accent : AtelierTheme.border;
-                            TouchArea { clicked => { root.selected-index = idx; } }
+                            animate background { duration: 130ms; easing: ease-out; }
+                            animate border-color { duration: 130ms; easing: ease-out; }
+                            fta := TouchArea { clicked => { root.selected-index = idx; } }
 
                             HorizontalLayout {
                                 padding: 5px;
