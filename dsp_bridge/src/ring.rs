@@ -1,19 +1,28 @@
-//! Shared-memory ring buffer with the factory wire layout.
+//! Shared-memory ring buffer with the factory asymmetric wire layout.
 //!
-//! A ring occupies one 4 KiB page.  Bytes `0x00c..0x0ff4` are payload.  The
-//! last twelve bytes are three u32 fields:
+//! Each direction owns one 4 KiB page (`ArmBuf` for ARM -> DSP, `DspBuf` for
+//! DSP -> ARM).  Bytes `0x00c..0x0ff4` are payload (4072 bytes).  The last
+//! twelve bytes are three u32 fields written exclusively by the page owner:
 //!
 //! ```text
-//! +0xff4  read  index (consumer)
-//! +0xff8  write index (producer)
-//! +0xffc  state (1 or 2 when the owner is alive)
+//! ArmBuf (ARM-written, DSP-read):
+//!   +0x00c..0xff3  payload bytes (ARM -> DSP)
+//!   +0xff4         arm_read  (ARM consumer cursor in DspBuf)
+//!   +0xff8         arm_write (ARM producer cursor in ArmBuf)
+//!   +0xffc         arm_state (1 when alive)
+//!
+//! DspBuf (DSP-written, ARM-read):
+//!   +0x00c..0xff3  payload bytes (DSP -> ARM)
+//!   +0xff4         dsp_read  (DSP consumer cursor in ArmBuf)
+//!   +0xff8         dsp_write (DSP producer cursor in DspBuf)
+//!   +0xffc         dsp_state (1 when alive)
 //! ```
 //!
 //! Indices are absolute offsets in `0x00c..0x0ff4`; they wrap to `0x00c`.
 //! One byte is kept free so that `read == write` always means "empty".
 //!
 //! All header accesses use volatile reads/writes and an ARM `DMB` barrier
-//! (`atomic::fence(SeqCst)`) at publish/consume points.
+//! (`atomic::fence`) at publish/consume points.
 
 use crate::error::{Error, Result};
 use core::ptr;
@@ -27,7 +36,7 @@ pub const HDR_READ: usize = 0x0ff4;
 pub const HDR_WRITE: usize = 0x0ff8;
 pub const HDR_STATE: usize = 0x0ffc;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RingHeader {
     pub read: u32,
     pub write: u32,
@@ -65,6 +74,7 @@ impl SharedRing {
         let read = self.load_u32(HDR_READ);
         let write = self.load_u32(HDR_WRITE);
         let state = self.load_u32(HDR_STATE);
+        fence(Ordering::Acquire);
         RingHeader { read, write, state }
     }
 
@@ -98,9 +108,9 @@ impl SharedRing {
         fence(Ordering::SeqCst);
     }
 
+    /// Publish all three footer words with full memory barriers.
     pub fn init(&self, read: u32, write: u32, state: u32) {
-        // Data is not cleared: the first frame overwrites it before the
-        // producer publishes the new write index.
+        fence(Ordering::SeqCst);
         self.store_u32(HDR_READ, normalize(read));
         self.store_u32(HDR_WRITE, normalize(write));
         fence(Ordering::SeqCst);
@@ -108,39 +118,34 @@ impl SharedRing {
         fence(Ordering::SeqCst);
     }
 
-    pub fn available(&self) -> usize {
-        let read = self.read_index();
-        let write = self.write_index();
-        distance(write, read)
+    /// Update the owner's footer words (`read`, `write`, `state`) after writing
+    /// payload bytes or consuming bytes from the peer's page.
+    pub fn write_footer(&self, read: u32, write: u32, state: u32) -> Result<()> {
+        let read = checked_index(read)?;
+        let write = checked_index(write)?;
+        fence(Ordering::SeqCst);
+        self.store_u32(HDR_READ, read);
+        self.store_u32(HDR_WRITE, write);
+        self.store_u32(HDR_STATE, state);
+        fence(Ordering::SeqCst);
+        Ok(())
     }
 
-    pub fn free(&self) -> usize {
-        let read = self.read_index();
-        let write = self.write_index();
-        if read == write {
-            DATA_LEN
-        } else {
-            distance(read, write)
-        }
-    }
-
-    pub fn validate(&self) -> Result<()> {
-        self.indices().map(|_| ())
-    }
-
-    fn indices(&self) -> Result<(u32, u32)> {
-        let read = checked_index(self.load_u32(HDR_READ))?;
-        let write = checked_index(self.load_u32(HDR_WRITE))?;
-        fence(Ordering::Acquire);
-        Ok((read, write))
-    }
-
-    /// Copy as much as fits, leaving one byte free to distinguish full from empty.
-    pub fn write(&self, data: &[u8]) -> Result<usize> {
-        let (read, write) = self.indices()?;
+    /// Copy as many bytes from `data` as fit in this owner-written page between
+    /// `write_idx` and the peer's consumer index `peer_read_idx`, reserving one
+    /// byte so full and empty remain distinguishable.  Does not write the footer;
+    /// callers publish the updated footer after copying.
+    pub fn write_bytes(
+        &self,
+        write_idx: u32,
+        peer_read_idx: u32,
+        data: &[u8],
+    ) -> Result<(usize, u32)> {
+        let write = checked_index(write_idx)?;
+        let read = checked_index(peer_read_idx)?;
         let n = data.len().min(DATA_LEN - distance(write, read) - 1);
         if n == 0 {
-            return Ok(0);
+            return Ok((0, write));
         }
         let first = n.min(DATA_END - write as usize);
         unsafe {
@@ -151,16 +156,24 @@ impl SharedRing {
                 n - first,
             );
         }
-        self.set_write_index(advance(write, n));
-        Ok(n)
+        fence(Ordering::Release);
+        Ok((n, advance(write, n)))
     }
 
-    /// Copy readable bytes without acknowledging them.
-    pub(crate) fn peek(&self, out: &mut [u8]) -> Result<usize> {
-        let (read, write) = self.indices()?;
+    /// Copy readable bytes from this peer-written page between `local_read_idx`
+    /// and `peer_write_idx`.  Never writes to this page.
+    pub fn read_bytes(
+        &self,
+        local_read_idx: u32,
+        peer_write_idx: u32,
+        out: &mut [u8],
+    ) -> Result<(usize, u32)> {
+        let read = checked_index(local_read_idx)?;
+        let write = checked_index(peer_write_idx)?;
+        fence(Ordering::Acquire);
         let n = out.len().min(distance(write, read));
         if n == 0 {
-            return Ok(0);
+            return Ok((0, read));
         }
         let first = n.min(DATA_END - read as usize);
         unsafe {
@@ -171,24 +184,32 @@ impl SharedRing {
                 n - first,
             );
         }
-        Ok(n)
+        Ok((n, advance(read, n)))
     }
 
-    pub(crate) fn consume(&self, n: usize) -> Result<()> {
-        let (read, write) = self.indices()?;
-        if n > distance(write, read) {
-            return Err(Error::protocol("ring consumption exceeds available data"));
-        }
-        if n != 0 {
-            self.set_read_index(advance(read, n));
-        }
+    pub fn validate(&self) -> Result<()> {
+        let h = self.header();
+        checked_index(h.read)?;
+        checked_index(h.write)?;
         Ok(())
     }
 
-    pub fn read(&self, out: &mut [u8]) -> Result<usize> {
-        let n = self.peek(out)?;
+    /// Single-page self-loop write (for standalone ring unit/selftest checks).
+    pub fn write(&self, data: &[u8]) -> Result<usize> {
+        let h = self.header();
+        let (n, next_write) = self.write_bytes(h.write, h.read, data)?;
         if n != 0 {
-            self.consume(n)?;
+            self.set_write_index(next_write);
+        }
+        Ok(n)
+    }
+
+    /// Single-page self-loop read (for standalone ring unit/selftest checks).
+    pub fn read(&self, out: &mut [u8]) -> Result<usize> {
+        let h = self.header();
+        let (n, next_read) = self.read_bytes(h.read, h.write, out)?;
+        if n != 0 {
+            self.set_read_index(next_read);
         }
         Ok(n)
     }
@@ -196,18 +217,16 @@ impl SharedRing {
     pub fn dump(&self, name: &str) {
         let h = self.header();
         crate::log_info!(
-            "ring {}: read=0x{:x} write=0x{:x} state={} avail={} free={}",
+            "ring {}: read=0x{:x} write=0x{:x} state={}",
             name,
             h.read,
             h.write,
             h.state,
-            self.available(),
-            self.free()
         );
     }
 }
 
-fn checked_index(index: u32) -> Result<u32> {
+pub fn checked_index(index: u32) -> Result<u32> {
     if (DATA_START..DATA_END).contains(&(index as usize)) {
         Ok(index)
     } else {
@@ -220,24 +239,35 @@ fn normalize(index: u32) -> u32 {
     if i >= DATA_START && i < DATA_END {
         index
     } else {
-        // A corrupt or freshly zeroed header is treated as an empty ring at
-        // the canonical start.  Callers log the raw header separately.
         DATA_START as u32
     }
 }
 
-fn advance(index: u32, n: usize) -> u32 {
+pub fn advance(index: u32, n: usize) -> u32 {
     let rel = (index as usize - DATA_START + n) % DATA_LEN;
     (DATA_START + rel) as u32
 }
 
-fn distance(from: u32, to: u32) -> usize {
+pub fn distance(from: u32, to: u32) -> usize {
     let f = from as usize;
     let t = to as usize;
     if f >= t {
         f - t
     } else {
         f + DATA_LEN - t
+    }
+}
+
+/// Update a tracked peer consumer index monotonically toward our producer
+/// index `write_idx`, ignoring stale or out-of-range values.
+pub fn advance_consumer(write_idx: u32, current_read: u32, candidate: u32) -> u32 {
+    if checked_index(candidate).is_err() {
+        return current_read;
+    }
+    if distance(write_idx, candidate) < distance(write_idx, current_read) {
+        candidate
+    } else {
+        current_read
     }
 }
 
@@ -253,28 +283,16 @@ mod tests {
     }
 
     #[test]
-    fn empty_ring_has_full_free_space() {
-        let mut p = page();
-        let r = unsafe { SharedRing::new(p.0.as_mut_ptr()) };
-        r.init(DATA_START as u32, DATA_START as u32, 1);
-        assert_eq!(r.available(), 0);
-        assert_eq!(r.free(), DATA_LEN);
-        let mut out = [0u8; 8];
-        assert_eq!(r.read(&mut out).unwrap(), 0);
-    }
-
-    #[test]
     fn write_read_roundtrip() {
         let mut p = page();
         let r = unsafe { SharedRing::new(p.0.as_mut_ptr()) };
         r.init(DATA_START as u32, DATA_START as u32, 1);
         let data: Vec<u8> = (0..1000).map(|i| (i % 251) as u8).collect();
         assert_eq!(r.write(&data).unwrap(), data.len());
-        assert_eq!(r.available(), data.len());
         let mut out = vec![0u8; data.len()];
         assert_eq!(r.read(&mut out).unwrap(), data.len());
         assert_eq!(out, data);
-        assert_eq!(r.available(), 0);
+        assert_eq!(r.read(&mut out).unwrap(), 0);
     }
 
     #[test]
@@ -315,5 +333,68 @@ mod tests {
         assert!(r.write(b"x").is_err());
         assert!(r.read(&mut [0]).is_err());
         assert_eq!(r.header().read, 0);
+    }
+
+    #[test]
+    fn asymmetric_pages_never_cross_write_and_handle_wrap() {
+        let mut arm_mem = page();
+        let mut dsp_mem = page();
+        let arm = unsafe { SharedRing::new(arm_mem.0.as_mut_ptr()) };
+        let dsp = unsafe { SharedRing::new(dsp_mem.0.as_mut_ptr()) };
+        arm.init(DATA_START as u32, DATA_START as u32, 1);
+        dsp.init(DATA_START as u32, DATA_START as u32, 1);
+
+        let mut arm_write = DATA_START as u32;
+        let mut arm_read = DATA_START as u32;
+        let mut dsp_write = DATA_START as u32;
+        let mut dsp_read = DATA_START as u32;
+
+        for round in 0..200u32 {
+            let payload: Vec<u8> = (0..37).map(|i| ((round + i) % 251) as u8).collect();
+            // ARM writes to ArmBuf using DSP's read index from DspBuf + 0xff4.
+            let (n, next_aw) = arm.write_bytes(arm_write, dsp_read, &payload).unwrap();
+            assert_eq!(n, payload.len());
+            arm_write = next_aw;
+            arm.write_footer(arm_read, arm_write, 1).unwrap();
+
+            // DSP reads from ArmBuf using ARM's write index from ArmBuf + 0xff8.
+            let arm_hdr = arm.header();
+            let mut rx = vec![0u8; 64];
+            let (got, next_dr) = arm.read_bytes(dsp_read, arm_hdr.write, &mut rx).unwrap();
+            assert_eq!(&rx[..got], payload.as_slice());
+            dsp_read = next_dr;
+
+            // DSP writes reply to DspBuf using ARM's read index from ArmBuf + 0xff4.
+            let (wn, next_dw) = dsp.write_bytes(dsp_write, arm_hdr.read, &payload).unwrap();
+            assert_eq!(wn, payload.len());
+            dsp_write = next_dw;
+            dsp.write_footer(dsp_read, dsp_write, 1).unwrap();
+
+            // ARM reads reply from DspBuf (without ever writing to DspBuf!).
+            let dsp_before = dsp.header();
+            let (rn, next_ar) = dsp
+                .read_bytes(arm_read, dsp_before.write, &mut rx)
+                .unwrap();
+            assert_eq!(&rx[..rn], payload.as_slice());
+            arm_read = next_ar;
+            arm.write_footer(arm_read, arm_write, 1).unwrap();
+            assert_eq!(dsp.header(), dsp_before);
+        }
+    }
+
+    #[test]
+    fn monotonic_consumer_ignores_stale_and_invalid_values() {
+        let w = DATA_START as u32 + 200;
+        let r0 = DATA_START as u32 + 50;
+        let r1 = DATA_START as u32 + 120;
+        // Advances from 50 -> 120.
+        assert_eq!(advance_consumer(w, r0, r1), r1);
+        // Stale 50 does not regress 120.
+        assert_eq!(advance_consumer(w, r1, r0), r1);
+        // Invalid value ignored.
+        assert_eq!(advance_consumer(w, r1, 0), r1);
+        assert_eq!(advance_consumer(w, r1, DATA_END as u32), r1);
+        // Catching up to write_idx works.
+        assert_eq!(advance_consumer(w, r1, w), w);
     }
 }

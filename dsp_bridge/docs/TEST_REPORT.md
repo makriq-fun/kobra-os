@@ -51,3 +51,23 @@
 - На штатном принтере `kmsg-capture 4` передал по SSH 215 записей подряд, включая уникальный тестовый маркер, добавленный после начала захвата. SHA-256 временного ELF сверили до запуска. Штатные boot ID, PID Anycubic и launcher совпали. Захват при остановившемся ядре этой проверкой не покрывается.
 - Пассивно сверены фактический родитель, tuple и dev-номера RPMsg. Для KBUF сопоставлены рабочие указатели штатного процесса с его KBUF-отображением и измерено изменение кэшированного write index DSP. Нового endpoint и нового буфера во время этой проверки не создавали.
 - `nix flake check` охватывает разбор RPMsg-атрибутов и узкий адаптер `config`. ARM ELF прошёл QEMU selftest. Текущий `e6c3e65f` с адаптером оставался в `ready` 10 с с потерей первого пакета и отключёнными уведомлениями в модели. [Адаптер и воспроизведение](KLIPPER_COMPAT.md)
+
+## Аппаратные испытания на физическом принтере (2026-12-04)
+
+Все испытания проводились в одноразовой загрузке (`safe-firmware/boot-once.sh`) без разборки корпуса, без UART, без изменения загрузчика/разделов и без активации двигателей и нагревателей (`kinematics: none`). Перед активными этапами с DSP аппаратный watchdog (`sunxi_wdt`, `/dev/watchdog`) был проверен экспериментально и включён в `boot-once.sh` через `dsp_bridge wdt-guard`.
+
+| Этап | Команда / сценарий | Boot ID | Фактический результат |
+|---|---|---|---|
+| Stage 0: WDT reset | `qualify wdt-test-reset 10` (без `/sbin/reboot`, при активном heartbeat) | `3db3fdfc-...` → `f0199a9d-...` | **PASS**: `WDT_TEST_ARMED actual=10`, через ~10 с аппаратный watchdog выполнил жёсткий сброс SoC (`last-result` остался `started`), возврат в штатный stock с `/app/app` и SSH 22 за ~32 с |
+| Stage 1: `dsp_debug` | `qualify mmap` под `wdt-armed=timeout=16` | `083070bf-...` → `027b34cd-...` | **PASS**: `SET_INFO` + RW (`0x42101000`) и RO (`0x42100000`) `mmap`, прочитан cold-маркер `(a5a5a5a5, a5a5a5a5, a5a5a5a5)`, штатный возврат |
+| Stage 2: RPMsg | `qualify rpmsg` под `wdt-armed=timeout=16` | `90d317c8-...` → `7f32d478-...` | **PASS**: `RPMSG_CREATE_RETURNED`, `RPMSG_OPEN_RETURNED`, `RPMSG_CLOSE_BEGIN` → `RPMSG_CLOSE_RETURNED` за 4 мс, 0 oops в `dmesg`, штатный возврат |
+| Stage 3: DSP queries | `qualify queries 0x4784c000 dsp_dictionary.json` | `09747f83-...` → `8d5adc00-...` | **PASS**: handshake за 70 мс, полный `identify` (2520 → 6581 байт) за 13 мс, `dictionary_exact_match=yes`, `clock=4282328->24639928` (`delta=20357600`), `uptime high=0 clock=24985865`, `config={is_config:0, crc:0, move_count:0, is_shutdown:0}`, симметричные кольца (`arm write=0x261/read=0xda4`, `dsp read=0x261/write=0xda4`), `TRANSPORT_CLOSE_RETURNED` за 1 мс, 0 oops |
+| Stage 4: Klipper `ready` (#1) | `qualify-klipper` (`dsp_bridge qualify bridge` + оригинальный Klipper `28f60f7e`, `kinematics: none`) | `7fe161e9-...` → `84bd00f7-...` | **PASS**: `Printer is ready` удерживался 15,1 с, `Configured MCU 'mcu' (2048 moves)`, `freq≈200000000 Hz`, `srtt=0.001`, `bytes_invalid=0`, `bytes_write 671→743`, `bytes_read 3624→3842`, `bridge_rss=588 KiB`, `klippy_rss=17316 KiB`, `MemAvailable=61744 KiB`, `TRANSPORT_CLOSE_RETURNED`, 0 oops |
+| Stage 5: Klipper `ready` (#2, воспроизводимость) | Повторный `qualify-klipper` на новой загрузке | `17208d6d-...` → `eac44f7e-...` | **PASS**: идентичные метрики (`bytes_to_dsp=777`, `bytes_from_dsp=3922`, `frames_to_dsp=96`, `frames_from_dsp=99`, `doorbells=195`, `invalid=0`, `srtt=0.001`, `freq=199999901 Hz`), чистый возврат в stock |
+
+### Ключевые исправленные дефекты
+
+1. **Асимметричное владение страницами колец (`ring.rs`, `dsp.rs`, `sim.rs`)**: прежняя реализация писала `arm_read` в `DspBuf + 0xff4` и читала `dsp_read` из `ArmBuf + 0xff4`. По коду DSP (`FUN_32009ab8`, `FUN_32009c34`, `FUN_32009d58`) и `/app/app` (`0x2e178`, `FUN_0002e304`) каждая сторона пишет только в свою страницу (`ArmBuf` пишет только ARM, `DspBuf` пишет только DSP).
+2. **Граница кадра `0x7e` (`bridge.rs`)**: `FUN_32009d58` отклоняет чтение `ArmBuf`, не заканчивающееся на `0x7e`; очередь `to_dsp` теперь сбрасывается по границам `MESSAGE_SYNC`.
+3. **Trailing ACK после ответа DSP (`klipper.rs`)**: `FUN_3200cb34` шлёт 5-байтный ACK после кадра ответа; `KlipperClient::exchange` ранее принимал этот ACK за NAK следующей команды, вызывая шторм повторов к 13-му чанку `identify`.
+4. **Аппаратный watchdog-страховщик (`watchdog.rs`, `safe-firmware/boot-once.sh`)**: `dsp_bridge wdt-guard` держит `/dev/watchdog` с таймаутом 16 с и прекращает кормление без закрытия fd при истечении lease/deadline, обеспечивая аппаратный сброс SoC даже при зависании ядра.

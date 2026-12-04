@@ -1,4 +1,4 @@
-//! High-level DSP transport: share page + kbuf rings + rpmsg doorbell.
+//! High-level DSP transport: share page + asymmetric kbuf rings + rpmsg doorbell.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::ffi::RawFd;
 use crate::kbuf::Kbuf;
 use crate::klipper::{Link, LinkStats};
-use crate::ring::SharedRing;
+use crate::ring::{advance_consumer, checked_index, SharedRing, DATA_START};
 use crate::rpmsg::RpmsgEndpoint;
 use crate::share::{ShareInfo, ShareSpace};
 
@@ -43,7 +43,7 @@ impl Default for DspConfig {
             rpmsg_name: "msgbox_demo".to_string(),
             rpmsg_src: 3,
             rpmsg_dst: 0xffff_ffff,
-            addr_source: AddrSource::Info,
+            addr_source: AddrSource::Kbuf,
             handshake_timeout: Duration::from_millis(3000),
             expect_state: 1,
             poll_ms: 5,
@@ -60,8 +60,12 @@ pub struct Doorbell {
 }
 
 impl Doorbell {
+    /// Pack ARM -> DSP doorbell:
+    ///   low  16 bits = ARM's read index in DspBuf
+    ///   high 16 bits = ARM's write index in ArmBuf
+    /// Matches `/app/app` `FUN_000308a8` and DSP `FUN_320095f0`.
     pub fn indices(arm_write: u32, dsp_read: u32) -> u32 {
-        (arm_write << 16) | dsp_read
+        (arm_write << 16) | (dsp_read & 0xffff)
     }
 
     pub fn from_raw(raw: u32) -> Self {
@@ -78,8 +82,14 @@ pub struct DspTransport {
     rpmsg: RpmsgEndpoint,
     share: ShareSpace,
     kbuf: Kbuf,
+    /// ARM-owned page (`dma + 0x0000`): ARM writes data and footer `{arm_read, arm_write, 1}`.
     arm: SharedRing,
+    /// DSP-owned page (`dma + 0x1000`): DSP writes data and footer `{dsp_read, dsp_write, 1}`.
+    /// ARM must never write to this page.
     dsp: SharedRing,
+    arm_write: u32,
+    arm_read: u32,
+    dsp_read: u32,
     arm_pa: u32,
     dsp_pa: u32,
     last_doorbell: Option<Doorbell>,
@@ -98,27 +108,38 @@ impl DspTransport {
         }
     }
 
-    pub fn open(_config: DspConfig) -> Result<Self> {
-        Err(Error::unsupported(
-            "hardware session teardown is unqualified; use the staged qualify command",
-        ))
+    /// Open a hardware transport session on a clean boot without the factory app.
+    pub fn open(config: DspConfig) -> Result<Self> {
+        let mut transport = Self::publish_inner(config, None, true)?;
+        if !transport.config.skip_handshake {
+            transport.wait_handshake()?;
+        }
+        Ok(transport)
     }
 
     pub(crate) fn publish(config: DspConfig, reviewed_pa: u32) -> Result<Self> {
+        Self::publish_inner(config, Some(reviewed_pa), true)
+    }
+
+    fn publish_inner(
+        config: DspConfig,
+        reviewed_pa: Option<u32>,
+        require_cold: bool,
+    ) -> Result<Self> {
         Self::check_platform()?;
         if crate::proc::app_running()? {
             return Err(Error::busy("factory app still owns the DSP"));
         }
         RpmsgEndpoint::ensure_no_endpoints()?;
         let mut share = ShareSpace::open()?;
-        require_cold_bootstrap(share.writable_bootstrap())?;
+        let state = if require_cold {
+            require_cold_bootstrap(share.writable_bootstrap())?;
+            1
+        } else {
+            share.next_state()
+        };
         let kbuf = Kbuf::create(&config.kbuf_name, config.kbuf_len, config.kbuf_type)?;
-        let arm_pa = validate_layout(
-            share.first_info(),
-            &kbuf,
-            config.addr_source,
-            Some(reviewed_pa),
-        )?;
+        let arm_pa = validate_layout(share.first_info(), &kbuf, config.addr_source, reviewed_pa)?;
         let dsp_pa = arm_pa + 0x1000;
         let arm = unsafe { SharedRing::new(kbuf.ptr()) };
         let dsp = unsafe { SharedRing::new(kbuf.ptr().add(0x1000)) };
@@ -130,8 +151,9 @@ impl DspTransport {
             "opening RPMsg for separate KBUF at 0x{arm_pa:08x}, DSP ring 0x{dsp_pa:08x}"
         );
         let rpmsg = RpmsgEndpoint::create(&config.rpmsg_name, config.rpmsg_src, config.rpmsg_dst)?;
-        arm.init(0x00c, 0x00c, 1);
-        share.write_bootstrap(dsp_pa, arm_pa, 1);
+        let start = DATA_START as u32;
+        arm.init(start, start, 1);
+        share.write_bootstrap(dsp_pa, arm_pa, state);
         Ok(Self {
             config,
             share,
@@ -139,6 +161,9 @@ impl DspTransport {
             rpmsg,
             arm,
             dsp,
+            arm_write: start,
+            arm_read: start,
+            dsp_read: start,
             arm_pa,
             dsp_pa,
             last_doorbell: None,
@@ -181,6 +206,35 @@ impl DspTransport {
         self.rpmsg.fd()
     }
 
+    fn note_doorbell(&mut self, raw: u32) {
+        let d = Doorbell::from_raw(raw);
+        self.last_doorbell = Some(d);
+        self.stats.doorbells += 1;
+        // DSP -> ARM doorbell low 16 bits carry DSP's consumer index in ArmBuf.
+        self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, u32::from(d.low));
+        crate::log_trace!(
+            "dsp: doorbell 0x{:08x} (dsp_read=0x{:x} dsp_write=0x{:x}) tracked_dsp_read=0x{:x}",
+            raw,
+            d.low,
+            d.high,
+            self.dsp_read
+        );
+    }
+
+    fn drain_doorbells(&mut self) -> Result<bool> {
+        let mut any = false;
+        for _ in 0..64 {
+            match self.rpmsg.try_recv()? {
+                Some(raw) => {
+                    self.note_doorbell(raw);
+                    any = true;
+                }
+                None => break,
+            }
+        }
+        Ok(any)
+    }
+
     pub(crate) fn wait_handshake(&mut self) -> Result<()> {
         let start = Instant::now();
         let mut next_log = 0u64;
@@ -188,7 +242,12 @@ impl DspTransport {
             let h = self.dsp.header();
             if h.state == self.config.expect_state {
                 self.dsp.validate()?;
+                self.dsp_read = checked_index(h.read)?;
                 self.handshake_ok = true;
+                let _ = self.drain_doorbells()?;
+                // Notify DSP of our initial arm_read/arm_write (0x00c/0x00c) so
+                // its cached arm_read register (PTR_DAT_32008ba8) is primed.
+                self.send_doorbell()?;
                 crate::log_info!(
                     "dsp: handshake ok after {} ms (dsp read=0x{:x} write=0x{:x} state={})",
                     start.elapsed().as_millis(),
@@ -209,13 +268,7 @@ impl DspTransport {
             }
             // Drain any early doorbell so it cannot block the endpoint.
             if let Some(v) = self.rpmsg.try_recv()? {
-                self.last_doorbell = Some(Doorbell::from_raw(v));
-                crate::log_debug!(
-                    "dsp: early doorbell 0x{:08x} (low=0x{:x} high=0x{:x})",
-                    v,
-                    v as u16,
-                    (v >> 16) as u16
-                );
+                self.note_doorbell(v);
             }
             let elapsed = start.elapsed().as_millis() as u64;
             if elapsed >= next_log {
@@ -231,15 +284,13 @@ impl DspTransport {
         }
     }
 
-    pub fn send_doorbell(&self) -> Result<()> {
-        let read = self.dsp.read_index();
-        let write = self.arm.write_index();
-        let raw = Doorbell::indices(write, read);
+    pub fn send_doorbell(&mut self) -> Result<()> {
+        let raw = Doorbell::indices(self.arm_write, self.arm_read);
         self.rpmsg.send(raw)?;
         crate::log_trace!(
-            "dsp: doorbell arm_write=0x{:x} dsp_read=0x{:x} raw=0x{:08x}",
-            write,
-            read,
+            "dsp: send doorbell arm_write=0x{:x} arm_read=0x{:x} raw=0x{:08x}",
+            self.arm_write,
+            self.arm_read,
             raw
         );
         Ok(())
@@ -247,15 +298,8 @@ impl DspTransport {
 
     pub fn poll_doorbell(&mut self, timeout_ms: i32) -> Result<bool> {
         if let Some(v) = self.rpmsg.recv_timeout(timeout_ms)? {
-            let d = Doorbell::from_raw(v);
-            self.last_doorbell = Some(d);
-            self.stats.doorbells += 1;
-            crate::log_trace!(
-                "dsp: doorbell 0x{:08x} (low=0x{:x} high=0x{:x})",
-                v,
-                d.low,
-                d.high
-            );
+            self.note_doorbell(v);
+            self.drain_doorbells()?;
             Ok(true)
         } else {
             Ok(false)
@@ -263,8 +307,15 @@ impl DspTransport {
     }
 
     pub fn write(&mut self, data: &[u8]) -> Result<usize> {
-        let n = self.arm.write(data)?;
+        let _ = self.drain_doorbells()?;
+        let dsp_hdr = self.dsp.header();
+        if dsp_hdr.state == self.config.expect_state {
+            self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, dsp_hdr.read);
+        }
+        let (n, next_write) = self.arm.write_bytes(self.arm_write, self.dsp_read, data)?;
         if n > 0 {
+            self.arm_write = next_write;
+            self.arm.write_footer(self.arm_read, self.arm_write, 1)?;
             self.stats.bytes_to_dsp += n as u64;
             self.send_doorbell()?;
         }
@@ -272,10 +323,21 @@ impl DspTransport {
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> Result<usize> {
-        let n = self.dsp.read(out)?;
+        let _ = self.drain_doorbells()?;
+        let h = self.dsp.header();
+        if self.handshake_ok && h.state != self.config.expect_state {
+            return Err(Error::protocol(format!(
+                "DSP left negotiated state (got {}, expected {})",
+                h.state, self.config.expect_state
+            )));
+        }
+        self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, h.read);
+        let (n, next_read) = self.dsp.read_bytes(self.arm_read, h.write, out)?;
         if n > 0 {
+            self.arm_read = next_read;
+            self.arm.write_footer(self.arm_read, self.arm_write, 1)?;
             self.stats.bytes_from_dsp += n as u64;
-            // Acknowledge consumption so the DSP can reuse the ring.
+            // Acknowledge consumption via doorbell so DSP updates its cached arm_read.
             self.send_doorbell()?;
         }
         Ok(n)
@@ -291,7 +353,6 @@ impl DspTransport {
                 if start.elapsed() > timeout {
                     return Err(Error::timeout("DSP ring full"));
                 }
-                // The DSP advances the read index; a short wait is enough.
                 self.poll_doorbell(1)?;
                 continue;
             }
@@ -303,7 +364,11 @@ impl DspTransport {
     /// Re-establish the ring handshake after a DSP reset.
     pub fn rehandshake(&mut self) -> Result<()> {
         crate::log_warn!("dsp: re-initialising ring handshake");
-        self.arm.init(0x00c, 0x00c, 1);
+        let start = DATA_START as u32;
+        self.arm_write = start;
+        self.arm_read = start;
+        self.dsp_read = start;
+        self.arm.init(start, start, 1);
         let state = self.share.next_state();
         self.share.write_bootstrap(self.dsp_pa, self.arm_pa, state);
         self.handshake_ok = false;
@@ -336,8 +401,11 @@ pub struct Health {
 
 impl Link for DspTransport {
     fn send(&mut self, data: &[u8]) -> Result<usize> {
-        self.stats.frames_to_dsp += 1;
-        self.write(data)
+        let n = self.write(data)?;
+        if n > 0 {
+            self.stats.frames_to_dsp += 1;
+        }
+        Ok(n)
     }
 
     fn recv(&mut self, out: &mut [u8]) -> Result<usize> {

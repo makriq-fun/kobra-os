@@ -8,13 +8,13 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, PollFd, RawFd, O_NOFOLLOW, O_NONBLOCK, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT,
-    RPMSG_CREATE_EPT_IOCTL,
+    self, PollFd, RawFd, O_NOFOLLOW, POLLERR, POLLHUP, POLLIN, POLLNVAL, RPMSG_CREATE_EPT_IOCTL,
 };
 
 #[repr(C)]
@@ -41,9 +41,17 @@ const FACTORY_CHANNEL: &str = "/sys/bus/rpmsg/devices/3003000.msgbox.rpmsg_chrde
 const CONTROL: &str = "rpmsg_ctrl0";
 
 pub struct RpmsgEndpoint {
+    writer: Option<SyncSender<DoorbellWrite>>,
+    writer_thread: Option<thread::JoinHandle<()>>,
+    write_failed: bool,
     endpoint: File,
     _control: File,
     name: String,
+}
+
+struct DoorbellWrite {
+    data: [u8; 4],
+    reply: SyncSender<Result<()>>,
 }
 
 impl RpmsgEndpoint {
@@ -94,6 +102,9 @@ impl RpmsgEndpoint {
                         let endpoint = open(&node)?;
                         crate::log_info!("RPMSG_OPEN_RETURNED node={}", path.display());
                         return Ok(Self {
+                            writer: None,
+                            writer_thread: None,
+                            write_failed: false,
                             endpoint,
                             _control: control,
                             name: name.into(),
@@ -122,25 +133,54 @@ impl RpmsgEndpoint {
         true
     }
 
-    pub fn send(&self, value: u32) -> Result<()> {
-        let data = value.to_le_bytes();
-        let start = Instant::now();
-        loop {
-            match (&self.endpoint).write(&data) {
-                Ok(4) => return Ok(()),
-                Ok(_) => return Err(Error::protocol("short rpmsg datagram write")),
-                Err(error)
-                    if error.kind() == io::ErrorKind::WouldBlock
-                        || error.kind() == io::ErrorKind::Interrupted =>
-                {
-                    if start.elapsed() >= Duration::from_millis(25) {
-                        return Err(Error::timeout("rpmsg doorbell not writable"));
-                    }
-                    self.poll(POLLOUT, 1)?;
-                }
-                Err(error) => return Err(error.into()),
-            }
+    pub fn send(&mut self, value: u32) -> Result<()> {
+        if self.write_failed {
+            return Err(Error::protocol("RPMsg write failed; session is unusable"));
         }
+        let result = self.send_once(value);
+        self.write_failed = result.is_err();
+        result
+    }
+
+    fn send_once(&mut self, value: u32) -> Result<()> {
+        // The vendor backend only implements send, so O_NONBLOCK would select
+        // an empty trysend slot. Keep the potentially blocking syscall out of
+        // the pump and never retry a write with unknown delivery.
+        if self.writer.is_none() {
+            let mut file = self.endpoint.try_clone()?;
+            let (send, receive) = mpsc::sync_channel::<DoorbellWrite>(1);
+            let handle = thread::Builder::new()
+                .name("rpmsg-writer".into())
+                .spawn(move || {
+                    while let Ok(request) = receive.recv() {
+                        let result = match file.write(&request.data) {
+                            Ok(4) => Ok(()),
+                            Ok(_) => Err(Error::protocol("short rpmsg datagram write")),
+                            Err(error) => Err(error.into()),
+                        };
+                        if request.reply.send(result).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+            self.writer = Some(send);
+            self.writer_thread = Some(handle);
+        }
+        let (reply, result) = mpsc::sync_channel(1);
+        self.writer
+            .as_ref()
+            .unwrap()
+            .try_send(DoorbellWrite {
+                data: value.to_le_bytes(),
+                reply,
+            })
+            .map_err(|_| Error::protocol("RPMsg writer unavailable"))?;
+        result.recv_timeout(Duration::from_millis(500)).map_err(|error| {
+            match error {
+                RecvTimeoutError::Timeout => Error::timeout("RPMsg write delivery unknown"),
+                RecvTimeoutError::Disconnected => Error::protocol("RPMsg writer disconnected"),
+            }
+        })?
     }
 
     pub fn try_recv(&self) -> Result<Option<u32>> {
@@ -158,10 +198,7 @@ impl RpmsgEndpoint {
             Ok(_) => Err(Error::protocol(
                 "rpmsg doorbell datagram must have four bytes",
             )),
-            Err(error)
-                if error.kind() == io::ErrorKind::WouldBlock
-                    || error.kind() == io::ErrorKind::Interrupted =>
-            {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 Ok(None)
             }
             Err(error) => Err(error.into()),
@@ -189,6 +226,19 @@ impl RpmsgEndpoint {
     }
 }
 
+impl Drop for RpmsgEndpoint {
+    fn drop(&mut self) {
+        // Close the writer channel first and join the thread if no write stalled,
+        // so the duplicate endpoint fd is closed before `self.endpoint` drops.
+        drop(self.writer.take());
+        if !self.write_failed {
+            if let Some(handle) = self.writer_thread.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
 fn verified_node(sysfs: &Path) -> io::Result<PathBuf> {
     let node = Path::new("/dev").join(sysfs.file_name().unwrap_or_default());
     let metadata = fs::symlink_metadata(&node)?;
@@ -207,7 +257,7 @@ fn open(node: &Path) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(O_NONBLOCK | O_NOFOLLOW)
+        .custom_flags(O_NOFOLLOW)
         .open(node)
 }
 

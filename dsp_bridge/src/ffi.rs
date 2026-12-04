@@ -62,6 +62,11 @@ pub const KBUF_GET_BUF: c_ulong = 0x300;
 /// Linux rpmsg chrdev: `_IOW(0xb5, 1, struct rpmsg_endpoint_info)`.
 pub const RPMSG_CREATE_EPT_IOCTL: c_ulong = 0x4028_b501;
 
+/// Linux watchdog ioctls (`<linux/watchdog.h>`).
+pub const WDIOC_KEEPALIVE: c_ulong = 0x8004_5705;
+pub const WDIOC_SETTIMEOUT: c_ulong = 0xc004_5706;
+pub const WDIOC_GETTIMEOUT: c_ulong = 0x8004_5707;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct PollFd {

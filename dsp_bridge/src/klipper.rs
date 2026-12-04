@@ -220,6 +220,7 @@ pub trait Link {
 pub struct KlipperClient<L: Link> {
     link: L,
     seq: u8,
+    pending_trailing_ack: Option<u8>,
     frame_buf: VecDeque<Vec<u8>>,
     parser: FrameParser,
     dictionary: String,
@@ -240,6 +241,7 @@ impl<L: Link> KlipperClient<L> {
         Self {
             link,
             seq: 0,
+            pending_trailing_ack: None,
             frame_buf: VecDeque::new(),
             parser: FrameParser::new(),
             dictionary: String::new(),
@@ -319,8 +321,11 @@ impl<L: Link> KlipperClient<L> {
         let next = (self.seq + 1) & MESSAGE_SEQ_MASK;
         let frame = encode_frame(self.seq, payload);
         let mut acknowledged = false;
+        let mut attempts = 0u32;
+        let mut last_replies: Vec<Vec<u8>> = Vec::new();
         while crate::time::now_ms() < deadline {
             if !acknowledged {
+                attempts += 1;
                 self.send_frame(&frame, deadline)?;
             }
             let until = if acknowledged {
@@ -333,9 +338,31 @@ impl<L: Link> KlipperClient<L> {
                 let Some(reply) = self.next_frame(remain)? else {
                     break;
                 };
+                if last_replies.len() >= 8 {
+                    last_replies.remove(0);
+                }
+                last_replies.push(reply.clone());
                 let seq = reply[1] & MESSAGE_SEQ_MASK;
                 if !acknowledged && reply.len() == MESSAGE_MIN && seq == self.seq {
+                    if self.pending_trailing_ack == Some(self.seq) {
+                        // Consume the trailing 5-byte ACK sent by Klipper MCU after
+                        // the previous command's response frame (`FUN_3200cb28`).
+                        self.pending_trailing_ack = None;
+                        continue;
+                    }
                     break; // NAK: receiver still expects this sequence.
+                }
+                if !acknowledged && reply.len() == MESSAGE_MIN && seq != next {
+                    // Resynchronize sequence if the MCU expects a different seq on NAK.
+                    crate::log_info!(
+                        "klipper: resync seq {} -> {} after NAK {:02x?}",
+                        self.seq,
+                        seq,
+                        reply
+                    );
+                    self.seq = seq;
+                    self.pending_trailing_ack = None;
+                    return self.exchange(payload, response_id, timeout_ms);
                 }
                 if seq != next {
                     continue;
@@ -347,10 +374,29 @@ impl<L: Link> KlipperClient<L> {
                 if response_id.is_none()
                     || (reply.len() > MESSAGE_MIN && Some(reply[2]) == response_id)
                 {
+                    // If we returned on a data response before seeing the 5-byte ACK
+                    // for `next`, remember to ignore that trailing ACK on the next call.
+                    self.pending_trailing_ack = if reply.len() > MESSAGE_MIN {
+                        Some(next)
+                    } else {
+                        None
+                    };
                     return Ok(reply);
+                }
+                if reply.len() == MESSAGE_MIN {
+                    self.pending_trailing_ack = None;
                 }
             }
         }
+        crate::log_warn!(
+            "klipper: timeout payload={:02x?} seq={} next={} ack={} attempts={} last_replies={:02x?}",
+            payload,
+            self.seq,
+            next,
+            acknowledged,
+            attempts,
+            last_replies
+        );
         Err(Error::timeout(format!(
             "no Klipper response for {:?}",
             payload.first()
@@ -560,5 +606,73 @@ mod tests {
         assert_eq!(lookup_id(d, "get_uptime"), Some(12));
         assert_eq!(lookup_id(d, "identify"), Some(1));
         assert_eq!(lookup_id(d, "missing"), None);
+    }
+
+    #[test]
+    fn trailing_ack_after_response_does_not_trigger_retransmit_storm() {
+        // Models the physical DSP's FUN_3200cb34 behavior: every valid command
+        // emits its response frame followed by a 5-byte ACK with the same next seq.
+        struct TrailingAckLink {
+            parser: FrameParser,
+            out: VecDeque<u8>,
+            sent_frames: usize,
+            expected_seq: u8,
+            dict: Vec<u8>,
+        }
+        impl Link for TrailingAckLink {
+            fn send(&mut self, data: &[u8]) -> Result<usize> {
+                for f in self.parser.feed(data) {
+                    self.sent_frames += 1;
+                    let seq = f[1] & MESSAGE_SEQ_MASK;
+                    if seq != self.expected_seq {
+                        self.out.extend(encode_frame(self.expected_seq, &[]));
+                        continue;
+                    }
+                    self.expected_seq = (self.expected_seq + 1) & MESSAGE_SEQ_MASK;
+                    let payload = &f[2..f.len() - MESSAGE_TRAILER_SIZE];
+                    assert_eq!(payload[0], 1);
+                    let mut pos = 1;
+                    let off = decode_uint(payload, &mut pos).unwrap() as usize;
+                    let cnt = payload[pos] as usize;
+                    let end = (off + cnt).min(self.dict.len());
+                    let chunk = &self.dict[off..end];
+                    let mut body = vec![RESP_IDENTIFY];
+                    encode_uint(off as u32, &mut body);
+                    body.push(chunk.len() as u8);
+                    body.extend_from_slice(chunk);
+                    // Data response followed immediately by a trailing 5-byte ACK.
+                    self.out.extend(encode_frame(self.expected_seq, &body));
+                    self.out.extend(encode_frame(self.expected_seq, &[]));
+                }
+                Ok(data.len())
+            }
+            fn recv(&mut self, out: &mut [u8]) -> Result<usize> {
+                let n = out.len().min(self.out.len());
+                for slot in out.iter_mut().take(n) {
+                    *slot = self.out.pop_front().unwrap();
+                }
+                Ok(n)
+            }
+            fn wait_event(&mut self, _timeout_ms: i32) -> Result<bool> {
+                Ok(!self.out.is_empty())
+            }
+        }
+        let json = format!(
+            r#"{{"version":"test","commands":{{"identify offset=%u count=%c":1,"padding":"{}"}},"responses":{{"identify_response offset=%u data=%.*s":0}}}}"#,
+            "x".repeat(600)
+        );
+        let dict = miniz_oxide::deflate::compress_to_vec_zlib(json.as_bytes(), 0);
+        let expected_chunks = (dict.len() + 39) / 40 + 1;
+        let link = TrailingAckLink {
+            parser: FrameParser::new(),
+            out: VecDeque::new(),
+            sent_frames: 0,
+            expected_seq: 0,
+            dict,
+        };
+        let mut client = KlipperClient::new(link);
+        client.identify_bounded(250, 5000).unwrap();
+        assert_eq!(client.dictionary(), json);
+        assert_eq!(client.link().sent_frames, expected_chunks);
     }
 }

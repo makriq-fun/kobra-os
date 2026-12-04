@@ -4,6 +4,7 @@
 /backups/
 
 # Private keys: never commit
+/private-kobra/
 /exploit/id_ed25519
 /exploit/id_rsa_test
 **/id_ed25519

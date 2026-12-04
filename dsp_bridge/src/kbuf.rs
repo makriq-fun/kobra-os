@@ -1,15 +1,34 @@
 //! Vendor kbuf ioctl ABI and ownership of its mapping.
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::ptr;
 
 use crate::error::{Error, Result};
 use crate::ffi::{
-    self, cvt, cvt_ptr, KBUF_CREATE_BUF, KBUF_DESTROY_BUF, MAP_SHARED, O_CLOEXEC, PROT_READ,
-    PROT_WRITE,
+    self, cvt, cvt_ptr, KBUF_CREATE_BUF, KBUF_DESTROY_BUF, KBUF_GET_BUF, MAP_SHARED, O_CLOEXEC,
+    O_NOFOLLOW, PROT_READ, PROT_WRITE,
 };
+
+const STOCK_NODE: &str = "/dev/kbuf-map-1-test";
+const STOCK_SIZE: u32 = 0x4000;
+
+pub(crate) struct StockKbuf(Kbuf);
+
+impl StockKbuf {
+    pub(crate) fn base(&self) -> *const u8 {
+        self.0.ptr.cast_const()
+    }
+
+    pub(crate) fn dma_addr(&self) -> u32 {
+        self.0.dma_addr()
+    }
+
+    pub(crate) fn release(self) -> Result<()> {
+        self.0.release()
+    }
+}
 
 const KBUF_DATA_LEN: usize = 0x34;
 
@@ -150,6 +169,83 @@ impl Kbuf {
         };
         buf.map()?;
         Ok(buf)
+    }
+
+    pub(crate) fn observe_stock(pid: i32) -> Result<StockKbuf> {
+        let node = fs::symlink_metadata(STOCK_NODE)?;
+        if !node.file_type().is_char_device() {
+            return Err(Error::protocol("stock KBUF node is not a character device"));
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW | O_CLOEXEC)
+            .open(STOCK_NODE)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_char_device()
+            || (opened.dev(), opened.ino()) != (node.dev(), node.ino())
+        {
+            return Err(Error::protocol("stock KBUF device identity changed"));
+        }
+        let maps = fs::read_to_string(format!("/proc/{pid}/maps"))?;
+        if !maps.lines().any(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() != 6
+                || fields[5] != STOCK_NODE
+                || fields[1] != "rw-s"
+                || fields[2] != "00000000"
+                || fields[4].parse::<u64>() != Ok(opened.ino())
+            {
+                return false;
+            }
+            fields[0].split_once('-').is_some_and(|(lo, hi)| {
+                u32::from_str_radix(hi, 16)
+                    .ok()
+                    .zip(u32::from_str_radix(lo, 16).ok())
+                    .is_some_and(|(hi, lo)| hi.checked_sub(lo) == Some(STOCK_SIZE))
+            })
+        }) {
+            return Err(Error::protocol(
+                "factory app does not map the expected KBUF node",
+            ));
+        }
+
+        // The map fd pins the allocation while GET_BUF reads its descriptor.
+        // This path has no CREATE or DESTROY and maps with PROT_READ only.
+        let manager = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW | O_CLOEXEC)
+            .open("/dev/kbuf-mgr-0")?;
+        let mut data = KbufData {
+            len: STOCK_SIZE,
+            typ: 1,
+            minor: 1,
+            ..Default::default()
+        };
+        data.name[..4].copy_from_slice(b"test");
+        let request = data;
+        unsafe { cvt(ffi::ioctl(manager.as_raw_fd(), KBUF_GET_BUF, &mut data))? };
+        if !request.owns_result(&data) || request.minor != data.minor {
+            return Err(Error::protocol("unexpected factory KBUF descriptor"));
+        }
+        let ptr = unsafe {
+            cvt_ptr(ffi::mmap(
+                ptr::null_mut(),
+                STOCK_SIZE as usize,
+                PROT_READ,
+                MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            ))?
+            .cast()
+        };
+        Ok(StockKbuf(Self {
+            data,
+            name: "test".into(),
+            manager: None,
+            mapping_fd: Some(file),
+            ptr,
+            created: false,
+        }))
     }
 }
 

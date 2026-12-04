@@ -20,6 +20,7 @@ pub mod pty;
 pub mod ring;
 pub mod rpmsg;
 pub mod share;
+pub mod stock_observe;
 pub mod time;
 pub mod watchdog;
 

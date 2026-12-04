@@ -48,10 +48,14 @@ fn usage() {
 \n\
 USAGE:\n\
   dsp_bridge qualify descriptor|mmap|kbuf|rpmsg\n\
+  dsp_bridge qualify wdt-test-reset SECONDS\n\
   dsp_bridge qualify handshake|identify REVIEWED_HEX_DMA\n\
   dsp_bridge qualify queries REVIEWED_HEX_DMA REVIEWED_JSON\n\
+  dsp_bridge qualify bridge REVIEWED_HEX_DMA PTY_LINK\n\
+  dsp_bridge wdt-guard STATE_DIR MAX_UPTIME STARTUP_GRACE LEASE WDT_TIMEOUT\n\
   dsp_bridge probe --share-only    read the DSP descriptor\n\
   dsp_bridge probe --map-ro        verify the already selected factory RO mapping\n\
+  dsp_bridge stock-observe SECONDS  read and decode live factory KBUF traffic\n\
   dsp_bridge kmsg-capture SECONDS  stream read-only kernel records to stdout\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
   dsp_bridge simulate SOCKET [--drop-doorbells]\n\
@@ -642,13 +646,42 @@ fn main() -> ExitCode {
             }
         };
     }
-    if cmd == "kmsg-capture" {
+    if cmd == "wdt-guard" {
         let result = match &argv[2..] {
-            [seconds] => seconds
-                .parse()
-                .map_err(|_| Error::invalid("expected kmsg-capture SECONDS"))
-                .and_then(dsp_bridge::kmsg::capture),
-            _ => Err(Error::invalid("expected kmsg-capture SECONDS")),
+            [state_dir, max_up, grace, lease, wdt_secs] => parse_u64(max_up, "max uptime")
+                .and_then(|max_up| {
+                    parse_u64(grace, "startup grace").and_then(|grace| {
+                        parse_u64(lease, "lease").and_then(|lease| {
+                            parse_u32(wdt_secs, "wdt timeout").and_then(|wdt_secs| {
+                                dsp_bridge::watchdog::run_guard(
+                                    state_dir, max_up, grace, lease, wdt_secs,
+                                )
+                            })
+                        })
+                    })
+                }),
+            _ => Err(Error::invalid(
+                "expected wdt-guard STATE_DIR MAX_UPTIME STARTUP_GRACE LEASE WDT_TIMEOUT",
+            )),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("wdt-guard: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    if cmd == "kmsg-capture" || cmd == "stock-observe" {
+        let result = match &argv[2..] {
+            [seconds] => parse_u64(seconds, "capture duration").and_then(|seconds| {
+                if cmd == "kmsg-capture" {
+                    dsp_bridge::kmsg::capture(seconds)
+                } else {
+                    dsp_bridge::stock_observe::capture(seconds)
+                }
+            }),
+            _ => Err(Error::invalid(format!("expected {cmd} SECONDS"))),
         };
         return match result {
             Ok(()) => ExitCode::SUCCESS,

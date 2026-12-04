@@ -13,7 +13,7 @@ use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
 use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{Link, LinkStats};
+use crate::klipper::{Link, LinkStats, MESSAGE_SYNC};
 use crate::lock::InstanceLock;
 use crate::proc;
 use crate::pty::PtyLink;
@@ -168,7 +168,9 @@ pub(crate) fn pump<L: Link>(
     let mut seen_host = false;
     let mut disconnect = None;
     const STALL: Duration = Duration::from_secs(5);
+    const PARTIAL_FLUSH: Duration = Duration::from_millis(20);
     let mut stalled = [None, None];
+    let mut partial_since: Option<Instant> = None;
 
     while !stop.load(Ordering::Relaxed) {
         let mut fds = [
@@ -253,7 +255,9 @@ pub(crate) fn pump<L: Link>(
             let n = dsp.recv(&mut buffer[..room])?;
             to_host.extend(&buffer[..n]);
         }
-        let sent = drain(&mut to_dsp, |bytes| dsp.send(bytes))?;
+        let sent = drain_framed(&mut to_dsp, &mut partial_since, PARTIAL_FLUSH, |bytes| {
+            dsp.send(bytes)
+        })?;
         let received = drain(&mut to_host, |bytes| host.write(bytes))?;
         for (index, (empty, progress)) in
             [(to_dsp.is_empty(), sent), (to_host.is_empty(), received)]
@@ -279,6 +283,43 @@ fn drain(queue: &mut VecDeque<u8>, mut write: impl FnMut(&[u8]) -> Result<usize>
     }
     let n = write(chunk)?;
     if n > chunk.len() {
+        return Err(Error::protocol("write count exceeds supplied buffer"));
+    }
+    queue.drain(..n);
+    Ok(n != 0)
+}
+
+/// Prefer flushing complete Klipper frames ending on `MESSAGE_SYNC` (`0x7e`),
+/// matching the factory DSP's `FUN_32009d58` check (`buf[len - 1] == '~'`).
+/// Falls back to flushing partial data if it exceeds a frame or waits longer
+/// than `partial_flush`.
+fn drain_framed(
+    queue: &mut VecDeque<u8>,
+    partial_since: &mut Option<Instant>,
+    partial_flush: Duration,
+    mut write: impl FnMut(&[u8]) -> Result<usize>,
+) -> Result<bool> {
+    if queue.is_empty() {
+        *partial_since = None;
+        return Ok(false);
+    }
+    let slice = queue.make_contiguous();
+    let flush_len = if let Some(last_sync) = slice.iter().rposition(|&b| b == MESSAGE_SYNC) {
+        *partial_since = None;
+        last_sync + 1
+    } else if slice.len() >= 64
+        || partial_since
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            >= partial_flush
+    {
+        *partial_since = None;
+        slice.len()
+    } else {
+        return Ok(false);
+    };
+    let n = write(&slice[..flush_len])?;
+    if n > flush_len {
         return Err(Error::protocol("write count exceeds supplied buffer"));
     }
     queue.drain(..n);

@@ -1,4 +1,7 @@
 //! Local DSP transport model. Only a Unix socket and the host PTY are opened.
+//! Models the exact asymmetric two-page ring ownership used by the physical DSP:
+//!   - `arm` page: written exclusively by host (`{arm_read, arm_write, 1}`), read by peer.
+//!   - `dsp` page: written exclusively by peer (`{dsp_read, dsp_write, 1}`), read by host.
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -11,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::ffi::RawFd;
 use crate::host::HostIo;
 use crate::klipper::{KlipperClient, Link, LinkStats};
-use crate::ring::{SharedRing, DATA_START, PAGE_SIZE};
+use crate::ring::{advance_consumer, distance, SharedRing, DATA_LEN, DATA_START, PAGE_SIZE};
 
 #[repr(align(4096))]
 struct Page([u8; PAGE_SIZE]);
@@ -20,6 +23,11 @@ struct SimLink {
     peer: UnixStream,
     arm: SharedRing,
     dsp: SharedRing,
+    arm_write: u32,
+    arm_read: u32,
+    dsp_read: u32,
+    peer_dsp_write: u32,
+    peer_dsp_read: u32,
     _pages: (Box<Page>, Box<Page>),
     stats: LinkStats,
     drop_doorbells: bool,
@@ -39,9 +47,10 @@ impl SimLink {
         let arm = unsafe { SharedRing::new(pages.0 .0.as_mut_ptr()) };
         let dsp = unsafe { SharedRing::new(pages.1 .0.as_mut_ptr()) };
 
+        let start = DATA_START as u32;
         // Model the initial ownership transition. The two words represent
         // physical page tokens in the synthetic address space.
-        arm.init(DATA_START as u32, DATA_START as u32, 1);
+        arm.init(start, start, 1);
         let mut bootstrap = Page([0; PAGE_SIZE]);
         unsafe {
             crate::share::publish_bootstrap(bootstrap.0.as_mut_ptr(), 0x2000, 0x1000, 1);
@@ -50,11 +59,16 @@ impl SimLink {
         if published != (0x2000, 0x1000, 1) || arm.header().state != 1 {
             return Err(Error::protocol("simulated bootstrap failed"));
         }
-        dsp.init(DATA_START as u32, DATA_START as u32, 1);
+        dsp.init(start, start, 1);
         Ok(Self {
             peer,
             arm,
             dsp,
+            arm_write: start,
+            arm_read: start,
+            dsp_read: start,
+            peer_dsp_write: start,
+            peer_dsp_read: start,
             _pages: pages,
             stats: LinkStats::default(),
             drop_doorbells,
@@ -63,7 +77,7 @@ impl SimLink {
 
     fn notify(&mut self) {
         if !self.drop_doorbells {
-            let doorbell = Doorbell::indices(self.arm.write_index(), self.dsp.read_index());
+            let doorbell = Doorbell::indices(self.arm_write, self.arm_read);
             self.stats.doorbells += u64::from(doorbell != 0);
         }
     }
@@ -71,21 +85,42 @@ impl SimLink {
     fn advance_peer(&mut self) -> Result<()> {
         // Limit each peer transfer so the full PTY path sees fragmented ring traffic.
         let mut chunk = [0; 127];
-        let pending = self.arm.peek(&mut chunk)?;
+        let arm_hdr = self.arm.header();
+        let (pending, _) = self
+            .arm
+            .read_bytes(self.peer_dsp_read, arm_hdr.write, &mut chunk)?;
         if pending != 0 {
             match self.peer.write(&chunk[..pending]) {
                 Ok(0) => return Err(Error::protocol("simulated DSP stopped accepting bytes")),
-                Ok(n) => self.arm.consume(n)?,
+                Ok(n) => {
+                    self.peer_dsp_read = crate::ring::advance(self.peer_dsp_read, n);
+                    // Peer writes its own footer only in DspBuf (never ArmBuf).
+                    self.dsp
+                        .write_footer(self.peer_dsp_read, self.peer_dsp_write, 1)?;
+                    if !self.drop_doorbells {
+                        self.dsp_read =
+                            advance_consumer(self.arm_write, self.dsp_read, self.peer_dsp_read);
+                    }
+                }
                 Err(error) if retryable(&error) => {}
                 Err(error) => return Err(error.into()),
             }
         }
-        let room = chunk.len().min(self.dsp.free() - 1);
+        let free = DATA_LEN - distance(self.peer_dsp_write, arm_hdr.read) - 1;
+        let room = chunk.len().min(free);
         if room != 0 {
             match self.peer.read(&mut chunk[..room]) {
                 Ok(0) => return Err(Error::protocol("simulated DSP closed its socket")),
                 Ok(n) => {
-                    self.dsp.write(&chunk[..n])?;
+                    let (wrote, next_dw) =
+                        self.dsp
+                            .write_bytes(self.peer_dsp_write, arm_hdr.read, &chunk[..n])?;
+                    if wrote != n {
+                        return Err(Error::protocol("simulated DSP ring write truncated"));
+                    }
+                    self.peer_dsp_write = next_dw;
+                    self.dsp
+                        .write_footer(self.peer_dsp_read, self.peer_dsp_write, 1)?;
                 }
                 Err(error) if retryable(&error) => {}
                 Err(error) => return Err(error.into()),
@@ -104,8 +139,12 @@ fn retryable(error: &io::Error) -> bool {
 
 impl Link for SimLink {
     fn send(&mut self, data: &[u8]) -> Result<usize> {
-        let count = self.arm.write(data)?;
+        let dsp_hdr = self.dsp.header();
+        self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, dsp_hdr.read);
+        let (count, next_write) = self.arm.write_bytes(self.arm_write, self.dsp_read, data)?;
         if count != 0 {
+            self.arm_write = next_write;
+            self.arm.write_footer(self.arm_read, self.arm_write, 1)?;
             self.notify();
             self.stats.bytes_to_dsp += count as u64;
         }
@@ -115,8 +154,12 @@ impl Link for SimLink {
 
     fn recv(&mut self, data: &mut [u8]) -> Result<usize> {
         self.advance_peer()?;
-        let count = self.dsp.read(data)?;
+        let dsp_hdr = self.dsp.header();
+        self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, dsp_hdr.read);
+        let (count, next_read) = self.dsp.read_bytes(self.arm_read, dsp_hdr.write, data)?;
         if count != 0 {
+            self.arm_read = next_read;
+            self.arm.write_footer(self.arm_read, self.arm_write, 1)?;
             self.notify();
             self.stats.bytes_from_dsp += count as u64;
         }
@@ -128,7 +171,7 @@ impl Link for SimLink {
             std::thread::sleep(Duration::from_millis(timeout_ms as u64));
         }
         self.advance_peer()?;
-        Ok(self.dsp.available() != 0)
+        Ok(distance(self.dsp.header().write, self.arm_read) != 0)
     }
 
     fn fd(&self) -> Option<RawFd> {
@@ -199,11 +242,13 @@ mod tests {
             assert_eq!(output, input);
         }
         assert_eq!(link.stats().doorbells, 0);
-        assert_eq!(
-            link.arm.read_index(),
-            DATA_START as u32 + (6200 % crate::ring::DATA_LEN) as u32
-        );
-        assert_eq!(link.arm.header().read, link.arm.header().write);
+        let expected = DATA_START as u32 + (6200 % DATA_LEN) as u32;
+        // Asymmetric layout: DSP's read index of ArmBuf lives in DspBuf + 0xff4,
+        // and ARM's read index of DspBuf lives in ArmBuf + 0xff4.
+        assert_eq!(link.dsp.header().read, expected);
+        assert_eq!(link.arm.header().write, expected);
+        assert_eq!(link.arm.header().read, expected);
+        assert_eq!(link.dsp.header().write, expected);
     }
 
     #[test]
