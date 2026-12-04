@@ -1,0 +1,14 @@
+[
+  {
+    "name": "libpython3.11-dev",
+    "version": "3.11.2-6+deb12u8",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-dev_3.11.2-6+deb12u8_armhf.deb",
+    "sha256": "02d6b74085dd3dc65cfcc211e72b612f9dddb96bbce6da06d45ad757cf7f3707"
+  },
+  {
+    "name": "python3.11-dev",
+    "version": "3.11.2-6+deb12u8",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/python3.11-dev_3.11.2-6+deb12u8_armhf.deb",
+    "sha256": "6d10797af70f07122ef093694373db1415a8243c1b61f61677ab429ee7fc0ef4"
+  }
+]

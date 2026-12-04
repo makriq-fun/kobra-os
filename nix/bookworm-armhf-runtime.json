@@ -1,0 +1,476 @@
+[
+  {
+    "name": "iproute2",
+    "version": "6.1.0-3",
+    "url": "https://deb.debian.org/debian/pool/main/i/iproute2/iproute2_6.1.0-3_armhf.deb",
+    "sha256": "2fc1edbc1619af941032e03ebfb89c6192814b884825aeeee147c3dee8fe2608"
+  },
+  {
+    "name": "libblkid1",
+    "version": "2.38.1-5+deb12u3",
+    "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libblkid1_2.38.1-5+deb12u3_armhf.deb",
+    "sha256": "f239a932f91b986461688fe46275cb951130a2685375b3c332b779d01f87467d"
+  },
+  {
+    "name": "libbpf1",
+    "version": "1:1.1.2-0+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/libb/libbpf/libbpf1_1.1.2-0+deb12u1_armhf.deb",
+    "sha256": "1b5d9b635f55809cba6df92cec1dca8d148ae42b818d6968b2d80a6975c44171"
+  },
+  {
+    "name": "libbrotli1",
+    "version": "1.0.9-2+b6",
+    "url": "https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.0.9-2+b6_armhf.deb",
+    "sha256": "cd5f71b7f74d56781e19e0186435c46e1d0a4541e3261f2bc15af751e314d0c2"
+  },
+  {
+    "name": "libbsd0",
+    "version": "0.11.7-2",
+    "url": "https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.11.7-2_armhf.deb",
+    "sha256": "93080d54ab3bba2992b213f371f3436d704533c392a1ea1e3669afa835fc61aa"
+  },
+  {
+    "name": "libbz2-1.0",
+    "version": "1.0.8-5+b1",
+    "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-5+b1_armhf.deb",
+    "sha256": "aeed5e720eb41badf6ab8b0e719007fe446c13ce93a8d75ca37d1cdfaaf7f5b4"
+  },
+  {
+    "name": "libc6",
+    "version": "2.36-9+deb12u14",
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_armhf.deb",
+    "sha256": "758c68b92654747025b48476a45c315bf16df1321224abdd9be672bfd120be45"
+  },
+  {
+    "name": "libcap2",
+    "version": "1:2.66-4+deb12u3+b1",
+    "url": "https://deb.debian.org/debian/pool/main/libc/libcap2/libcap2_2.66-4+deb12u3+b1_armhf.deb",
+    "sha256": "26c599095f5bdac228385ea99ff82344ab1395c828cb24e7e55da823f3ca2e8c"
+  },
+  {
+    "name": "libcom-err2",
+    "version": "1.47.0-2+b2",
+    "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.0-2+b2_armhf.deb",
+    "sha256": "dc81ddc4e62a2c9a702eac7937aeda9b7e60e852644d18f5afc0290517992d33"
+  },
+  {
+    "name": "libcrypt1",
+    "version": "1:4.4.33-2",
+    "url": "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt1_4.4.33-2_armhf.deb",
+    "sha256": "6bb061a2279a27ff61791cda6edc8925455e5423e475e5e6c41ad7e04d8efc3c"
+  },
+  {
+    "name": "libdb5.3",
+    "version": "5.3.28+dfsg2-1",
+    "url": "https://deb.debian.org/debian/pool/main/d/db5.3/libdb5.3_5.3.28+dfsg2-1_armhf.deb",
+    "sha256": "cd3816b76546c2e39de75863e9615d4244dc173e157672a2970e22ee606094be"
+  },
+  {
+    "name": "libdeflate0",
+    "version": "1.14-1",
+    "url": "https://deb.debian.org/debian/pool/main/libd/libdeflate/libdeflate0_1.14-1_armhf.deb",
+    "sha256": "8de6a419591503d63988dc9985f53e6fe15b8acdab38b98df859f081d5f4cae2"
+  },
+  {
+    "name": "libelf1",
+    "version": "0.188-2.1",
+    "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf1_0.188-2.1_armhf.deb",
+    "sha256": "74c36e48beb30384d95b4d8e419c295b8339b6a7cf74158933ea838bc7c59612"
+  },
+  {
+    "name": "libexpat1",
+    "version": "2.5.0-1+deb12u2",
+    "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.5.0-1+deb12u2_armhf.deb",
+    "sha256": "e1cbf8b00e34295cd92865747abf80999218b6511ddc68daffd6b0e5f9fe0d63"
+  },
+  {
+    "name": "libffi8",
+    "version": "3.4.4-1",
+    "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.4-1_armhf.deb",
+    "sha256": "c709b6666a6f166b7aaf98c9e89ab17143d5b1d33e6b545e582b6b5da31ec2bd"
+  },
+  {
+    "name": "libfreetype6",
+    "version": "2.12.1+dfsg-5+deb12u4",
+    "url": "https://deb.debian.org/debian/pool/main/f/freetype/libfreetype6_2.12.1+dfsg-5+deb12u4_armhf.deb",
+    "sha256": "14fbbbf172798f79a130681fd9ecb0c8d10b81ab2c8bcf5845a596cd320e3c19"
+  },
+  {
+    "name": "libfribidi0",
+    "version": "1.0.8-2.1",
+    "url": "https://deb.debian.org/debian/pool/main/f/fribidi/libfribidi0_1.0.8-2.1_armhf.deb",
+    "sha256": "71da086b393ba44ab5f82091ea1dc02416575152a1a85734952aa7a3f7289070"
+  },
+  {
+    "name": "libgcc-s1",
+    "version": "12.2.0-14+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_armhf.deb",
+    "sha256": "f58562bf01efd6112b914182147ee149e0d4c90869046e31844da8803669eeb3"
+  },
+  {
+    "name": "libglib2.0-0",
+    "version": "2.74.6-2+deb12u9",
+    "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_armhf.deb",
+    "sha256": "0b687efd895b4963445b848a0acb931358f85f636365824c308689b1e920223b"
+  },
+  {
+    "name": "libgomp1",
+    "version": "12.2.0-14+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libgomp1_12.2.0-14+deb12u1_armhf.deb",
+    "sha256": "31a758a139de68333485e03679cc4721d4a5a2652b64a9402b0b1f401f38ce85"
+  },
+  {
+    "name": "libgraphite2-3",
+    "version": "1.3.14-1+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-1+deb12u1_armhf.deb",
+    "sha256": "aa43a6c4d48faa4495d610274155b010858be5b0f7195f4986bebf0967595df7"
+  },
+  {
+    "name": "libgssapi-krb5-2",
+    "version": "1.20.1-2+deb12u5",
+    "url": "https://deb.debian.org/debian/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-2+deb12u5_armhf.deb",
+    "sha256": "e3f674af80e03b04a257eec5d4cb5baf680488b95f9f6eff35a151c1594432b0"
+  },
+  {
+    "name": "libharfbuzz0b",
+    "version": "6.0.0+dfsg-3",
+    "url": "https://deb.debian.org/debian/pool/main/h/harfbuzz/libharfbuzz0b_6.0.0+dfsg-3_armhf.deb",
+    "sha256": "a914325602c27720e026f74a04dcef0a0da4f563d866b0607270e388c408e042"
+  },
+  {
+    "name": "libimagequant0",
+    "version": "2.17.0-1",
+    "url": "https://deb.debian.org/debian/pool/main/libi/libimagequant/libimagequant0_2.17.0-1_armhf.deb",
+    "sha256": "8ccca5d0ba5cb3f0c2ae00664a3d046932c4e9ea790f186651a98b14ad1e7077"
+  },
+  {
+    "name": "libjbig0",
+    "version": "2.1-6.1",
+    "url": "https://deb.debian.org/debian/pool/main/j/jbigkit/libjbig0_2.1-6.1_armhf.deb",
+    "sha256": "3c49626bd5eab9896fa82b4b4d4ca1627d6d70894048b3a9650d2ee4b92f53d0"
+  },
+  {
+    "name": "libjpeg62-turbo",
+    "version": "1:2.1.5-2",
+    "url": "https://deb.debian.org/debian/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-2_armhf.deb",
+    "sha256": "963d926c218d488a873fdf68a2cd17800febd91aeddfb7b731ac6db16c8c2f46"
+  },
+  {
+    "name": "libk5crypto3",
+    "version": "1.20.1-2+deb12u5",
+    "url": "https://deb.debian.org/debian/pool/main/k/krb5/libk5crypto3_1.20.1-2+deb12u5_armhf.deb",
+    "sha256": "be0457040c22c67f765767f63dc5531f1629f8f4914bcc8992b1edea17f493d0"
+  },
+  {
+    "name": "libkeyutils1",
+    "version": "1.6.3-2",
+    "url": "https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-2_armhf.deb",
+    "sha256": "bfc6a3a668b58b88876b9e37192f669ceeb68db6d50c8374a9267a2bbd8f8a8e"
+  },
+  {
+    "name": "libkrb5-3",
+    "version": "1.20.1-2+deb12u5",
+    "url": "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5-3_1.20.1-2+deb12u5_armhf.deb",
+    "sha256": "3dac821ed96dd0bfcafe9a1643f81ada7bcae30f64a3b5069fd1322886e6d478"
+  },
+  {
+    "name": "libkrb5support0",
+    "version": "1.20.1-2+deb12u5",
+    "url": "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_armhf.deb",
+    "sha256": "85a53b81203d0773809a1a76c20bd92fc2aee7ae063592a8ed8e6499b86706fa"
+  },
+  {
+    "name": "liblcms2-2",
+    "version": "2.14-2+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/l/lcms2/liblcms2-2_2.14-2+deb12u1_armhf.deb",
+    "sha256": "546cc387e017c5dace98adb7af3755593ed8685d3f0a01f0dafa801206e76e88"
+  },
+  {
+    "name": "liblerc4",
+    "version": "4.0.0+ds-2",
+    "url": "https://deb.debian.org/debian/pool/main/l/lerc/liblerc4_4.0.0+ds-2_armhf.deb",
+    "sha256": "a7ba911e38fb08d5a1a6487d57880abad9e59fdfe4b5701ba619a3f7c8abcab6"
+  },
+  {
+    "name": "liblzma5",
+    "version": "5.4.1-1+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/x/xz-utils/liblzma5_5.4.1-1+deb12u1_armhf.deb",
+    "sha256": "bfbb78b257213e3d66a8c5940c1f5e922dc3bad5c427c9077324657a5eb78e00"
+  },
+  {
+    "name": "libmd0",
+    "version": "1.0.4-2",
+    "url": "https://deb.debian.org/debian/pool/main/libm/libmd/libmd0_1.0.4-2_armhf.deb",
+    "sha256": "07696488d15dc09da6543bff713846b69291250b5653d77f19d8dbd0a7a32012"
+  },
+  {
+    "name": "libmnl0",
+    "version": "1.0.4-3",
+    "url": "https://deb.debian.org/debian/pool/main/libm/libmnl/libmnl0_1.0.4-3_armhf.deb",
+    "sha256": "4bdb1db2f51dc3dba624eb82cdd6c1059bc70dd143c7ef02667edc014ab07a47"
+  },
+  {
+    "name": "libmount1",
+    "version": "2.38.1-5+deb12u3",
+    "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libmount1_2.38.1-5+deb12u3_armhf.deb",
+    "sha256": "9c7775558687a076f910a030a0b1ecbfb384aca12d66f193434ce72babf5c250"
+  },
+  {
+    "name": "libncursesw6",
+    "version": "6.4-4",
+    "url": "https://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.4-4_armhf.deb",
+    "sha256": "ded4916e2807b6f479c940faad42476ab4e101d16132a4b2c73f251f5288739f"
+  },
+  {
+    "name": "libnsl2",
+    "version": "1.3.0-2",
+    "url": "https://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-2_armhf.deb",
+    "sha256": "a38fb6899749f74ebef429d7b20f1d0f962e2187653c82d66b8bc83ef694efb2"
+  },
+  {
+    "name": "libopenjp2-7",
+    "version": "2.5.0-2+deb12u3",
+    "url": "https://deb.debian.org/debian/pool/main/o/openjpeg2/libopenjp2-7_2.5.0-2+deb12u3_armhf.deb",
+    "sha256": "64c9c155ac6b23c96a89e341e0d28eb39c684ea0a419f7e3ec41af2e82db514a"
+  },
+  {
+    "name": "libpcre2-8-0",
+    "version": "10.42-1",
+    "url": "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.42-1_armhf.deb",
+    "sha256": "71a2a91cf8c22665c596e0426c45ee50815405e20aeedd7627eddeee20bb7a42"
+  },
+  {
+    "name": "libpng16-16",
+    "version": "1.6.39-2+deb12u5",
+    "url": "https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16_1.6.39-2+deb12u5_armhf.deb",
+    "sha256": "e2e799490846d595337f9fff15f2c9cda4d5574f234b9e1f8a5e0197462e93e4"
+  },
+  {
+    "name": "libpython3.11",
+    "version": "3.11.2-6+deb12u8",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11_3.11.2-6+deb12u8_armhf.deb",
+    "sha256": "13b6c7f39ebed9330fdb66763198bc642a98d19205cfd5edecc8372116cc35b9"
+  },
+  {
+    "name": "libpython3.11-minimal",
+    "version": "3.11.2-6+deb12u8",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-minimal_3.11.2-6+deb12u8_armhf.deb",
+    "sha256": "a8984ddc0c2a29feedb34861ed9e839a05e02543b71965e6d09c1bdefa5b5e6d"
+  },
+  {
+    "name": "libpython3.11-stdlib",
+    "version": "3.11.2-6+deb12u8",
+    "url": "https://deb.debian.org/debian/pool/main/p/python3.11/libpython3.11-stdlib_3.11.2-6+deb12u8_armhf.deb",
+    "sha256": "75cb85717ba70b0c239394120413abe4e43e75694fbbfc45412f5b6d2e44e584"
+  },
+  {
+    "name": "libraqm0",
+    "version": "0.7.0-4.1",
+    "url": "https://deb.debian.org/debian/pool/main/r/raqm/libraqm0_0.7.0-4.1_armhf.deb",
+    "sha256": "83d234900f6b3a28fa59f84a0ce3d5ca40ca9513f25b0e49f51a8aefea41b2c4"
+  },
+  {
+    "name": "libreadline8",
+    "version": "8.2-1.3",
+    "url": "https://deb.debian.org/debian/pool/main/r/readline/libreadline8_8.2-1.3_armhf.deb",
+    "sha256": "a4eb4a4931012e597080396a23ed10df019e26868bf66d9694eab55c98f6a5c2"
+  },
+  {
+    "name": "libselinux1",
+    "version": "3.4-1+b6",
+    "url": "https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.4-1+b6_armhf.deb",
+    "sha256": "ca51aaac511bd83291d2d701cd08b12a8bdc4c646d4d6f7eed869c0dc188ebd8"
+  },
+  {
+    "name": "libsodium23",
+    "version": "1.0.18-1+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb12u1_armhf.deb",
+    "sha256": "d609cf0825221940e4f11f516a563546f8aa2921844b6c044d1729aac11699b6"
+  },
+  {
+    "name": "libsqlite3-0",
+    "version": "3.40.1-2+deb12u2",
+    "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.40.1-2+deb12u2_armhf.deb",
+    "sha256": "216a65aab002d49e325430a6498ba62b59e3cf1b6b8f5fb87747c685a0713d92"
+  },
+  {
+    "name": "libssl3",
+    "version": "3.0.20-1~deb12u2",
+    "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl3_3.0.20-1~deb12u2_armhf.deb",
+    "sha256": "8e7bfa25f6be0b5b0257e093ffad36f6ccb72f51ead97d8b7e78fafac59184a4"
+  },
+  {
+    "name": "libstdc++6",
+    "version": "12.2.0-14+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_armhf.deb",
+    "sha256": "66d53ddeb10a37f22e455611c2c515f9d444e523b55d873ff48bde47267963db"
+  },
+  {
+    "name": "libtiff6",
+    "version": "4.5.0-6+deb12u4",
+    "url": "https://deb.debian.org/debian/pool/main/t/tiff/libtiff6_4.5.0-6+deb12u4_armhf.deb",
+    "sha256": "11b4e6c214349b1ddb53828954a9dafa0e805080f04bb3e67a8c610aea444968"
+  },
+  {
+    "name": "libtinfo6",
+    "version": "6.4-4",
+    "url": "https://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.4-4_armhf.deb",
+    "sha256": "5990d010cc1f96d166c1fb1bce06822f14665dc9d83e528b166e129982b09d7b"
+  },
+  {
+    "name": "libtirpc-common",
+    "version": "1.3.3+ds-1",
+    "url": "https://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc-common_1.3.3+ds-1_all.deb",
+    "sha256": "3e3ef129b4bf61513144236e15e1b4ec57fa5ae3dc8a72137abdbefb7a63af85"
+  },
+  {
+    "name": "libtirpc3",
+    "version": "1.3.3+ds-1",
+    "url": "https://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3_1.3.3+ds-1_armhf.deb",
+    "sha256": "3e4c2942b3a24656c6e57fba8d72b18b234086f71f04928f51bd0039f3e2bbd8"
+  },
+  {
+    "name": "libuuid1",
+    "version": "2.38.1-5+deb12u3",
+    "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.38.1-5+deb12u3_armhf.deb",
+    "sha256": "8e7bdaf72a70a29520cae0d3da81ab814a6954b17dedd33d68b7eebcdc9de56c"
+  },
+  {
+    "name": "libwebp7",
+    "version": "1.2.4-0.2+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/libw/libwebp/libwebp7_1.2.4-0.2+deb12u1_armhf.deb",
+    "sha256": "f1547de7a8af6e846de66614d224130dabedf6065af3b36463d6c89ca67f24a2"
+  },
+  {
+    "name": "libwebpdemux2",
+    "version": "1.2.4-0.2+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/libw/libwebp/libwebpdemux2_1.2.4-0.2+deb12u1_armhf.deb",
+    "sha256": "72c260246917f79118ec17e6827338285422780f453eb04f343625a8f8cd3136"
+  },
+  {
+    "name": "libwebpmux3",
+    "version": "1.2.4-0.2+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/libw/libwebp/libwebpmux3_1.2.4-0.2+deb12u1_armhf.deb",
+    "sha256": "20176172b8262fdeca5ec83c9979f97904b7caaddc21e3d61653a29e3dfad6ad"
+  },
+  {
+    "name": "libxau6",
+    "version": "1:1.0.9-1",
+    "url": "https://deb.debian.org/debian/pool/main/libx/libxau/libxau6_1.0.9-1_armhf.deb",
+    "sha256": "5f9d08395ef6dd167541ccc5021b19bfe0b9fda860ac9556fdac9aee5252060e"
+  },
+  {
+    "name": "libxcb1",
+    "version": "1.15-1",
+    "url": "https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb1_1.15-1_armhf.deb",
+    "sha256": "72354419cfad3a1e403e998af74734134ef81c0d0873ec0e9e0d253cdbad1551"
+  },
+  {
+    "name": "libxdmcp6",
+    "version": "1:1.1.2-3",
+    "url": "https://deb.debian.org/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_armhf.deb",
+    "sha256": "ad47858edc6469f8288a13238ee53c12f5745636bf0dc12fce798db2718602bd"
+  },
+  {
+    "name": "libxtables12",
+    "version": "1.8.9-2",
+    "url": "https://deb.debian.org/debian/pool/main/i/iptables/libxtables12_1.8.9-2_armhf.deb",
+    "sha256": "35fffbeb35294938514e02eb602f9aa10d9c586c1b4098042e0bfd454bb40b42"
+  },
+  {
+    "name": "libzstd1",
+    "version": "1.5.4+dfsg2-5",
+    "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5_armhf.deb",
+    "sha256": "a2ca48bc43bb51d3cbc6beb07aefd3fe252859868a4ccb9c1edbfc942786e4b1"
+  },
+  {
+    "name": "nginx",
+    "version": "1.22.1-9+deb12u9",
+    "url": "https://deb.debian.org/debian/pool/main/n/nginx/nginx_1.22.1-9+deb12u9_armhf.deb",
+    "sha256": "33422281efddebb9536d7e2f4da9b00211764a45a90aab0eb3b771861155e2fe"
+  },
+  {
+    "name": "nginx-common",
+    "version": "1.22.1-9+deb12u9",
+    "url": "https://deb.debian.org/debian/pool/main/n/nginx/nginx-common_1.22.1-9+deb12u9_all.deb",
+    "sha256": "12b7b98e914da6d233c9e35cec0f59f06bceb727e4d1f1ce039215b074a7267d"
+  },
+  {
+    "name": "python3-cffi",
+    "version": "1.15.1-5",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-cffi/python3-cffi_1.15.1-5_all.deb",
+    "sha256": "b7cf39682a3c4e67f3f179e9316b9952b889c0f4f660f67f54fd85e8dc68032b"
+  },
+  {
+    "name": "python3-cffi-backend",
+    "version": "1.15.1-5+b1",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-cffi/python3-cffi-backend_1.15.1-5+b1_armhf.deb",
+    "sha256": "64b6808b72098da2215d54199871252663692201d8416bebdf6464af5b86e37c"
+  },
+  {
+    "name": "python3-distro",
+    "version": "1.8.0-1",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-distro/python3-distro_1.8.0-1_all.deb",
+    "sha256": "764ead4bd7ab1db72c9c670e0c6ac19c21f31c289b745d91a8a7a43e9901adf6"
+  },
+  {
+    "name": "python3-greenlet",
+    "version": "2.0.2-1",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-greenlet/python3-greenlet_2.0.2-1_armhf.deb",
+    "sha256": "bd163ff61fc243b75bbbadc461ccaf119f0a41218c5a92fd93c6ae999931d9b0"
+  },
+  {
+    "name": "python3-jinja2",
+    "version": "3.1.2-1+deb12u3",
+    "url": "https://deb.debian.org/debian/pool/main/j/jinja2/python3-jinja2_3.1.2-1+deb12u3_all.deb",
+    "sha256": "914e3a26742b488bca661dd12dc06198262c3a99b68f2f20ef7310aecdf82cae"
+  },
+  {
+    "name": "python3-libnacl",
+    "version": "1.8.0-3",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-libnacl/python3-libnacl_1.8.0-3_all.deb",
+    "sha256": "de6b64bf67ba6429043cb7a32cbb3213dfa45461d7ed8d3290186fe9ce02b4e6"
+  },
+  {
+    "name": "python3-markupsafe",
+    "version": "2.1.2-1+b1",
+    "url": "https://deb.debian.org/debian/pool/main/m/markupsafe/python3-markupsafe_2.1.2-1+b1_armhf.deb",
+    "sha256": "92df0b8306129f99993a8cedcc36f9758561e8cc48655f0c6b28c6b2ec3b19e0"
+  },
+  {
+    "name": "python3-pil",
+    "version": "9.4.0-1.1+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/p/pillow/python3-pil_9.4.0-1.1+deb12u1_armhf.deb",
+    "sha256": "f76b257e198c7aed3378137d83a9ac5cd7ba9bd76cbce723df69426f8d83735b"
+  },
+  {
+    "name": "python3-ply",
+    "version": "3.11-5",
+    "url": "https://deb.debian.org/debian/pool/main/p/ply/python3-ply_3.11-5_all.deb",
+    "sha256": "849d8c26e7909ada2ff36c2dbae6c6057195b8e4a0db03c9cbadb8d0e47f23c1"
+  },
+  {
+    "name": "python3-pycparser",
+    "version": "2.21-1",
+    "url": "https://deb.debian.org/debian/pool/main/p/pycparser/python3-pycparser_2.21-1_all.deb",
+    "sha256": "75b24be8984010092d36f29e5792ae7025da8cb374fd3a1102fb7cbca4df8487"
+  },
+  {
+    "name": "python3-serial",
+    "version": "3.5-1.1",
+    "url": "https://deb.debian.org/debian/pool/main/p/pyserial/python3-serial_3.5-1.1_all.deb",
+    "sha256": "ad0a09bfc3e56a70924ffb2e6257186d241038a0e7665f4f4f0814013ba82618"
+  },
+  {
+    "name": "python3-tornado",
+    "version": "6.2.0-3+deb12u4",
+    "url": "https://deb.debian.org/debian/pool/main/p/python-tornado/python3-tornado_6.2.0-3+deb12u4_armhf.deb",
+    "sha256": "c1c51da3499472b2e2ee3de20e76659e2d52f23839c2479e33d85936dccd72d1"
+  },
+  {
+    "name": "zlib1g",
+    "version": "1:1.2.13.dfsg-1",
+    "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_armhf.deb",
+    "sha256": "b52fcc443085ff9c676648b4d0fc97cd31b8f119bdd4e7534e50b6e9386502ba"
+  }
+]
