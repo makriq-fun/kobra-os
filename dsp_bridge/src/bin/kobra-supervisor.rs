@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -493,8 +494,45 @@ fn open_log(path: &Path) -> Stdio {
         .unwrap_or_else(|_| Stdio::null())
 }
 
+fn connect_klipper(sock_path: &Path) -> std::io::Result<UnixStream> {
+    let path = sock_path.as_os_str().as_bytes();
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if path.len() >= addr.sun_path.len() || path.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid Klipper socket path",
+        ));
+    }
+    addr.sun_family = libc::AF_UNIX as _;
+    for (dest, &byte) in addr.sun_path.iter_mut().zip(path) {
+        *dest = byte as _;
+    }
+    // A stopped Klipper can leave its listening queue full. Bound the
+    // connection step as well as reads so the watchdog loop stays responsive.
+    let fd = unsafe {
+        libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0)
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let result = unsafe {
+        libc::connect(
+            fd.as_raw_fd(),
+            (&addr as *const libc::sockaddr_un).cast(),
+            std::mem::size_of_val(&addr) as libc::socklen_t,
+        )
+    };
+    if result < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let stream = UnixStream::from(fd);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
 fn query_klipper(sock_path: &Path, request: &[u8]) -> Option<serde_json::Value> {
-    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let mut stream = connect_klipper(sock_path).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
     stream.write_all(request).ok()?;
@@ -516,6 +554,22 @@ fn query_klipper(sock_path: &Path, request: &[u8]) -> Option<serde_json::Value> 
     }
     let mut response: serde_json::Value = serde_json::from_slice(&buf).ok()?;
     Some(response.get_mut("result")?.take())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_klipper_listen_queue_does_not_block_supervisor() {
+        let path = std::env::temp_dir().join(format!("kobra-klipper-queue-{}", std::process::id()));
+        let listener = UnixListener::bind(&path).unwrap();
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        let _queued = connect_klipper(&path).unwrap();
+        let result = connect_klipper(&path);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
 }
 
 fn klipper_ready(sock_path: &Path) -> bool {
