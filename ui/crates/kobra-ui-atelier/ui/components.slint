@@ -23,16 +23,16 @@ export component TactileButton inherits Rectangle {
     border-radius: root.radius;
     border-width: 1px;
     border-color: !root.enabled ? AtelierTheme.border
-        : root.danger ? #A81722
-        : root.primary ? #C84212
-        : root.secondary-accent ? #1B46B0
+        : root.danger ? AtelierTheme.crimson-border
+        : root.primary ? AtelierTheme.accent-border
+        : root.secondary-accent ? AtelierTheme.cobalt-border
         : AtelierTheme.border-strong;
     background: !root.enabled ? AtelierTheme.well
-        : ta.pressed ? (root.danger ? #9B1520 : root.primary ? #C64113 : root.secondary-accent ? #1A42A6 : AtelierTheme.well)
+        : ta.pressed ? (root.danger ? AtelierTheme.crimson-press : root.primary ? AtelierTheme.accent-press : root.secondary-accent ? AtelierTheme.cobalt-press : AtelierTheme.well)
         : root.danger ? AtelierTheme.crimson
         : root.primary ? AtelierTheme.accent
         : root.secondary-accent ? AtelierTheme.cobalt
-        : AtelierTheme.surface;
+        : AtelierTheme.surface-alt;
 
     // Subtle tactile press depression + smooth surface transitions
     animate background { duration: 110ms; easing: ease-out; }
@@ -87,9 +87,9 @@ export component SegmentedPill inherits Rectangle {
 
     height: 28px;
     border-radius: 7px;
-    background: root.active ? AtelierTheme.ink : (ta.pressed ? AtelierTheme.well : AtelierTheme.surface);
+    background: root.active ? AtelierTheme.pill-active-bg : (ta.pressed ? AtelierTheme.well : AtelierTheme.surface);
     border-width: 1px;
-    border-color: root.active ? AtelierTheme.ink : AtelierTheme.border;
+    border-color: root.active ? AtelierTheme.cobalt : AtelierTheme.border;
     animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     animate border-color { duration: 150ms; easing: ease-out; }
 
@@ -102,7 +102,7 @@ export component SegmentedPill inherits Rectangle {
         font-family: AtelierTheme.font-sans;
         font-size: root.font-size;
         font-weight: 600;
-        color: root.active ? #FFFFFF : AtelierTheme.ink-muted;
+        color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
         animate color { duration: 150ms; easing: ease-out; }
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -210,7 +210,7 @@ export component ConfirmDialog inherits Rectangle {
 
     visible: self.opacity > 0.01;
     opacity: root.open ? 1.0 : 0.0;
-    background: #1A1917B0;
+    background: #080A0EC8;
     animate opacity { duration: 170ms; easing: ease-out; }
 
     TouchArea { enabled: root.open; }
@@ -280,7 +280,7 @@ export component PasswordKeyboardDialog inherits Rectangle {
 
     visible: self.opacity > 0.01;
     opacity: root.open ? 1.0 : 0.0;
-    background: #1A1917BA;
+    background: #080A0ED0;
     animate opacity { duration: 180ms; easing: ease-out; }
 
     TouchArea { enabled: root.open; }
@@ -388,7 +388,7 @@ export component SimDrawerOverlay inherits Rectangle {
 
     visible: self.opacity > 0.01;
     opacity: root.open ? 1.0 : 0.0;
-    background: #1A1917C0;
+    background: #080A0ED4;
     animate opacity { duration: 180ms; easing: ease-out; }
 
     TouchArea { enabled: root.open; clicked => { root.close-drawer(); } }

@@ -6,6 +6,12 @@
     "sha256": "2fc1edbc1619af941032e03ebfb89c6192814b884825aeeee147c3dee8fe2608"
   },
   {
+    "name": "libblas3",
+    "version": "3.11.0-2",
+    "url": "https://deb.debian.org/debian/pool/main/l/lapack/libblas3_3.11.0-2_armhf.deb",
+    "sha256": "267cadeb821488569481a8a49c09eb1d30bdc279fab3252f5fc848df7a896bfb"
+  },
+  {
     "name": "libblkid1",
     "version": "2.38.1-5+deb12u3",
     "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libblkid1_2.38.1-5+deb12u3_armhf.deb",
@@ -108,6 +114,12 @@
     "sha256": "f58562bf01efd6112b914182147ee149e0d4c90869046e31844da8803669eeb3"
   },
   {
+    "name": "libgfortran5",
+    "version": "12.2.0-14+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-12/libgfortran5_12.2.0-14+deb12u1_armhf.deb",
+    "sha256": "a4eb87b626f1b31a66ab2ac1bee84a7db8dd0c5cd19fe1da238e68e2064806d8"
+  },
+  {
     "name": "libglib2.0-0",
     "version": "2.74.6-2+deb12u9",
     "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_armhf.deb",
@@ -178,6 +190,12 @@
     "version": "1.20.1-2+deb12u5",
     "url": "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5support0_1.20.1-2+deb12u5_armhf.deb",
     "sha256": "85a53b81203d0773809a1a76c20bd92fc2aee7ae063592a8ed8e6499b86706fa"
+  },
+  {
+    "name": "liblapack3",
+    "version": "3.11.0-2",
+    "url": "https://deb.debian.org/debian/pool/main/l/lapack/liblapack3_3.11.0-2_armhf.deb",
+    "sha256": "430beb723bd1ca5826cf1c0263d549aaf13ca8ed39342d2924e33ce1dfc57da7"
   },
   {
     "name": "liblcms2-2",
@@ -436,6 +454,12 @@
     "version": "2.1.2-1+b1",
     "url": "https://deb.debian.org/debian/pool/main/m/markupsafe/python3-markupsafe_2.1.2-1+b1_armhf.deb",
     "sha256": "92df0b8306129f99993a8cedcc36f9758561e8cc48655f0c6b28c6b2ec3b19e0"
+  },
+  {
+    "name": "python3-numpy",
+    "version": "1:1.24.2-1+deb12u1",
+    "url": "https://deb.debian.org/debian/pool/main/n/numpy/python3-numpy_1.24.2-1+deb12u1_armhf.deb",
+    "sha256": "d37dbe9a9300ba81e9ade265a05da997e55fe6095b1ec6be6813a5ce5baed844"
   },
   {
     "name": "python3-pil",

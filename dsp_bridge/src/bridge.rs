@@ -12,10 +12,10 @@ use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
 use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{KlipperClient, Link, LinkStats, MESSAGE_SYNC};
+use crate::klipper::{encode_frame, encode_uint, KlipperClient, Link, LinkStats, MESSAGE_SYNC};
 use crate::lock::InstanceLock;
 use crate::proc;
-use crate::protocol::{CompatMode, ProtocolAdapter};
+use crate::protocol::{CompatMode, ProtocolAdapter, ProtocolOptions};
 use crate::pty::PtyLink;
 use crate::qualify::verify_one_shot_guard;
 
@@ -47,6 +47,12 @@ pub enum ReconnectPolicy {
 pub struct BridgeConfig {
     pub pty_link: String,
     pub compat: Option<CompatMode>,
+    pub protocol_opts: ProtocolOptions,
+    /// When set, intercept Klipper `reset` (`FIRMWARE_RESTART`) without sending
+    /// the broken in-RAM DSP reset, send `emergency_stop` to DSP, cleanly close
+    /// transport, and write a marker file at this path for the supervisor to
+    /// perform a safe SoC reboot.
+    pub reset_signal_file: Option<String>,
     pub one_shot_guard: bool,
     pub reconnect: ReconnectPolicy,
     pub max_spill: usize,
@@ -59,6 +65,8 @@ impl Default for BridgeConfig {
         Self {
             pty_link: "/tmp/klipper-pty".to_string(),
             compat: Some(CompatMode::V14R528),
+            protocol_opts: ProtocolOptions::default(),
+            reset_signal_file: None,
             one_shot_guard: false,
             reconnect: ReconnectPolicy::Persist,
             max_spill: 64 * 1024,
@@ -98,7 +106,15 @@ impl Bridge {
             client.identify_bounded(250, 12_000)?;
             // Drain any trailing 5-byte ACK emitted after the final identify chunk.
             while client.next_frame(20)?.is_some() {}
-            Some(ProtocolAdapter::from_dictionary(client.dictionary(), mode)?)
+            let mut opts = cfg.protocol_opts;
+            if cfg.reset_signal_file.is_some() {
+                opts.reset_via_host = true;
+            }
+            Some(ProtocolAdapter::from_dictionary_with_options(
+                client.dictionary(),
+                mode,
+                opts,
+            )?)
         } else {
             None
         };
@@ -120,18 +136,22 @@ impl Bridge {
     }
 
     pub fn run(mut self) -> Result<()> {
-        let res = pump_with_adapter(
+        let mut reset_triggered = false;
+        let reset_via_host = self.cfg.reset_signal_file.is_some();
+        let res = pump_with_adapter_inner(
             &mut self.host,
             &mut self.dsp,
             self.cfg.max_spill,
             self.cfg.reconnect,
             &STOP,
             self.adapter.take(),
+            reset_via_host,
+            &mut reset_triggered,
             || Ok(()),
         );
         let stats = self.dsp.stats();
         crate::log_info!(
-            "bridge stopped res={res:?} bytes_to_dsp={} bytes_from_dsp={} frames_to_dsp={} frames_from_dsp={} doorbells={}",
+            "bridge stopped res={res:?} reset_triggered={reset_triggered} bytes_to_dsp={} bytes_from_dsp={} frames_to_dsp={} frames_from_dsp={} doorbells={}",
             stats.bytes_to_dsp,
             stats.bytes_from_dsp,
             stats.frames_to_dsp,
@@ -147,6 +167,14 @@ impl Bridge {
         crate::log_info!("TRANSPORT_CLOSE_BEGIN");
         drop(self.dsp);
         crate::log_info!("TRANSPORT_CLOSE_RETURNED");
+        if reset_triggered {
+            if let Some(ref sig_path) = self.cfg.reset_signal_file {
+                let tmp = format!("{sig_path}.tmp");
+                let _ = std::fs::write(&tmp, b"firmware_restart\n");
+                let _ = std::fs::rename(&tmp, sig_path);
+                crate::log_info!("bridge: wrote host reset signal to {sig_path}");
+            }
+        }
         match res {
             Ok(_) => Ok(()),
             Err(Error::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
@@ -191,7 +219,33 @@ pub(crate) fn pump_with_adapter<L: Link>(
     limit: usize,
     reconnect: ReconnectPolicy,
     stop: &AtomicBool,
+    adapter: Option<ProtocolAdapter>,
+    on_tick: impl FnMut() -> Result<()>,
+) -> Result<LinkStats> {
+    let mut ignored = false;
+    pump_with_adapter_inner(
+        host,
+        dsp,
+        limit,
+        reconnect,
+        stop,
+        adapter,
+        false,
+        &mut ignored,
+        on_tick,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pump_with_adapter_inner<L: Link>(
+    host: &mut HostIo,
+    dsp: &mut L,
+    limit: usize,
+    reconnect: ReconnectPolicy,
+    stop: &AtomicBool,
     mut adapter: Option<ProtocolAdapter>,
+    reset_via_host: bool,
+    reset_triggered: &mut bool,
     mut on_tick: impl FnMut() -> Result<()>,
 ) -> Result<LinkStats> {
     if limit == 0 {
@@ -270,6 +324,22 @@ pub(crate) fn pump_with_adapter<L: Link>(
                 Err(e) if e.is_eagain() || e.is_interrupted() => {}
                 Err(e) => return Err(e),
             }
+        }
+
+        // Handle host-intercepted `reset` (`FIRMWARE_RESTART`): never forward
+        // the broken in-RAM DSP reset jump; instead force DSP hardware shutdown
+        // (`emergency_stop`) and exit cleanly so supervisor can reboot the SoC.
+        if reset_pending && reset_via_host {
+            crate::log_info!("bridge: intercepting FIRMWARE_RESTART -> sending emergency_stop and closing transport for safe SoC reboot");
+            if let Some(estop_id) = adapter.as_ref().and_then(|ad| ad.emergency_stop_id()) {
+                let mut payload = Vec::new();
+                encode_uint(estop_id, &mut payload);
+                let frame = encode_frame(0, &payload);
+                let _ = dsp.send(&frame);
+                thread::sleep(Duration::from_millis(50));
+            }
+            *reset_triggered = true;
+            return Ok(dsp.stats());
         }
 
         // Flush any queued reset frame before handling disconnect or DSP reboot.

@@ -4,9 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["desktop"]
+desktop = ["slint/backend-winit"]
+device = ["dep:fontique"]
+
 [dependencies]
 slint = { workspace = true }
 kobra-ui-core = { workspace = true }
+libc = { workspace = true }
+serde_json = { workspace = true }
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"], optional = true }
 
 [build-dependencies]
 slint-build = { workspace = true }

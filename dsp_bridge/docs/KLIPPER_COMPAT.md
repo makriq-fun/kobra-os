@@ -14,22 +14,30 @@
 
 ### 2. Различия протокола `28f60f7e` vs Klipper `v0.14.0`
 
-Из всех команд и ответов, используемых железом Kobra 2 Pro (4 оси + TMC2209 UART, 2 термистора, 2 нагревателя, 3 вентилятора, концевики X/Y/Z, индуктивный датчик `PG9`), изменились ровно **два** формата:
+При адаптации Klipper v0.14.0 мост переводит две схемы сообщений, используемые на этой аппаратной ревизии:
 
 | Сообщение (ID) | Заводской DSP (`28f60f7e`) | Upstream Klipper `v0.14.0` | Трансляция в `dsp_bridge/src/protocol.rs` |
 |---|---|---|---|
 | Ответ `config` (ID `72`) | `is_config=%c crc=%u move_count=%hu is_shutdown=%c` | `is_config=%c crc=%u is_shutdown=%c move_count=%hu` | Двусторонняя перестановка последних двух полей (включая упакованные многосообщенческие кадры) с пересчётом CRC16 |
 | Команда `config_stepper` (ID `42`) | `oid=%c step_pin=%c dir_pin=%c invert_step=%c` (фиксированный импульс `STEP_DELAY=2`, 2 мкс = 400 тиков) | `oid=%c step_pin=%c dir_pin=%c invert_step=%c step_pulse_ticks=%u` | Отбрасывание `step_pulse_ticks` со строгой проверкой `invert_step <= 1` (нет `STEPPER_STEP_BOTH_EDGE`) и `step_pulse_ticks <= 400` (`<= 2.0 мкс`) |
 
-Все остальные используемые сообщения (`identify`, `get_clock`, `get_uptime`, `allocate_oids`, `finalize_config`, `queue_step`, `set_next_step_dir`, `reset_step_clock`, `stepper_get_position`, `stepper_stop_on_trigger`, `config_digital_out`, `queue_digital_out`, `update_digital_out`, `set_digital_out_pwm_cycle`, `config_analog_in`, `query_analog_in`, `analog_in_state`, `config_endstop`, `endstop_home`, `endstop_query_state`, `config_trsync`, `trsync_*`, `config_tmcuart`, `tmcuart_send`, `tmcuart_response`, `emergency_stop`, `shutdown`, `stats`) проходят побитово без изменений. Для `query_analog_in` / `analog_in_state` в самом Klipper `v0.14.0` (`klippy/mcu.py`) сохранена встроенная обратная совместимость со старым форматом без `bytes_per_report`.
+У `config_tmcuart` сохраняется структура и меняется длительность бита. Мост публикует адаптированный словарь через `identify`, а обработка `reset` описана ниже. Для `query_analog_in` / `analog_in_state` сам Klipper `v0.14.0` (`klippy/mcu.py`) поддерживает старый формат без `bytes_per_report`. Остальные используемые команды шагов, нагрева, концевиков и опроса сохраняют формат DSP.
 
-## Честное отражение неподдерживаемых возможностей
+## Честное отражение неподдерживаемых возможностей и безопасный `FIRMWARE_RESTART`
 
 `ProtocolAdapter` (`CompatMode::V14R528`) **не подделывает** возможности, отсутствующие или сломанные в стоковом `dsp0A.bin`:
 
 - `STEPPER_STEP_BOTH_EDGE` и `config_pwm_out` не объявляются в словаре;
-- команда `reset` (ID `34` → `FUN_3200ee00` → `0x004006a0`) **исключена** из словаря `V14R528`: экспериментально на физическом R528 и по декомпиляции (`F_004006a0.c`, `F_32014b20.c`) установлено, что переход в `0x004006a0` в ОЗУ выполняет `dii` (инвалидацию D-cache без writeback) без перезагрузки секции `.data`/кучи и переинициализирует контроллер `sunxi_msgbox` поверх открытого канала Linux, вызывая недетерминированное зависание DSP (`RPMsg write delivery unknown`). Вместо этого `RESTART`, перезапуски процессов Klipper/Moonraker работают на постоянном PTY без сброса DSP, `emergency_stop` (`M112`) штатно выполняет аппаратный `shutdown` DSP, а полный сброс MCU после `emergency_stop` или смены пинов выполняется перезагрузкой SoC (аналогично штатному `/app/app`).
+- команда `reset` (ID `34` → `FUN_3200ee00` → `0x004006a0`) **никогда не пересылается** в заводской DSP: экспериментально на физическом R528 и по декомпиляции (`F_004006a0.c`, `F_32014b20.c`) установлено, что переход в `0x004006a0` в ОЗУ выполняет `dii` (инвалидацию D-cache без writeback) без перезагрузки секции `.data`/кучи и переинициализирует контроллер `sunxi_msgbox` поверх открытого канала Linux, вызывая зависание DSP.
+- В постоянном автономном режиме (`kobra-supervisor` передаёт `--reset-signal-file /tmp/kobra-klipper/reset-requested`) `ProtocolAdapter` включает `reset_via_host=true`: команда `reset` (`FIRMWARE_RESTART` из Mainsail/Atelier после `E-STOP` или смены конфигурации) перехватывается в `dsp_bridge`, выполняется штатный `emergency_stop` DSP + чистое закрытие RPMsg-транспорта, после чего `kobra-supervisor` выполняет чистую перезагрузку SoC Allwinner R528 с полным перезапуском DSP через U-Boot. Обычный `RESTART` и перезапуски процессов Klipper/Moonraker продолжают работать мгновенно на постоянном PTY без перезагрузки SoC.
 
-## Особенность bit-bang TMC2209 UART под Klipper `v0.14.0`
+## Исправление bit-bang TMC2209 UART на высоких скоростях под Klipper `v0.14.0`
 
-В отличие от `28f60f7e`, Klipper `v0.14.0` запускает периодическую проверку `TMCErrorCheck` (чтение `DRV_STATUS` и `GSTAT` раз в секунду по общему программному bit-bang UART `PE4`/`PE5`, `40 kbaud` = 25 мкс/бит). При нормальных скоростях печати (`45–90 мм/с`, `M220 S100..S200`) опрос проходит без ошибок; при экстремальном разгоне (`M220 S250`, ~10 000 шагов/с) шаговые прерывания DSP с фиксированным `STEP_DELAY=2 мкс` могут вносить джиттер в программный приём UART и вызывать срабатывание `Unable to read tmc uart ... GSTAT`.
+В отличие от `28f60f7e` (`9000` бод = `111 мкс/бит`), upstream Klipper `v0.14.0` поднял скорость программного bit-bang UART до `40000` бод (`25 мкс/бит`, `bit_time = 5000` тиков при 200 МГц) и добавил ежесекундный опрос `TMCErrorCheck` (`DRV_STATUS`/`GSTAT`). На скомпилированной с `-O0` прошивке `dsp0A.bin` шаговые прерывания (`STEP_DELAY=2 мкс`) на высоких скоростях вносят джиттер, разрушающий 25-микросекундный битовый интервал.
+
+Параметр `--tmcuart-baud <N>` по умолчанию задаёт **9000 бод**. Мост меняет `bit_time` в `config_tmcuart` с 5000 до 22222 тиков. TMC2209 подстраивается под скорость, битовый интервал увеличивается в 4,4 раза, а проверки `TMCErrorCheck` продолжают использовать реальные ответы. Результаты замеров приведены в [аппаратной квалификации](../../safe-firmware/KOBRA-OS.md).
+
+## Встроенный акселерометр LIS2DW12 и датчик филамента
+
+- **Input Shaping (`LIS2DW12`)** работает через оригинальный Klipper Linux MCU (`[mcu host]`) и `/dev/spidev1.0`. ARMv7 runtime содержит `python3-numpy` для `SHAPER_CALIBRATE AXIS=X`. Заводская конфигурация описывает также SPI0, но на проверенном экземпляре на этом порту не обнаружен отвечающий датчик. Для Y сохранены заводские `mzv` и 62 Гц.
+- **Датчик филамента**: оптико-механический датчик на `PE7` (`!PE7`, `0` = филамент присутствует) подключён через стандартную секцию `[filament_switch_sensor filament_sensor]` с автоматической паузой при окончании прутка.

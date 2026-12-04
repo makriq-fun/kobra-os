@@ -1,0 +1,19 @@
+#!/bin/sh
+# Safe reboot shim for Moonraker: triggers clean supervisor teardown before SoC reboot.
+set -eu
+BUNDLE=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+PYTHON=$BUNDLE/bin/python-armhf
+SOCK=${KOBRA_SUPERVISOR_SOCK:-/tmp/kobra-klipper/supervisor.sock}
+if [ -S "$SOCK" ] && [ -x "$PYTHON" ]; then
+    "$PYTHON" - "$SOCK" <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(5.0)
+    s.connect(sys.argv[1])
+    s.sendall(b'{"cmd":"reboot"}\n')
+    s.recv(1024)
+PY
+    exit 0
+fi
+sync
+exec /sbin/reboot

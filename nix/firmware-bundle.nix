@@ -1,4 +1,4 @@
-{ pkgs, dspBridgeArmv7, runtimeArmv7 }:
+{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.0.0" }:
 let
   klipperRev = "c9559fa04ec6b11fb1a9a1610903546319fcf310";
   klipperTag = "v0.14.0";
@@ -55,6 +55,39 @@ PY
     )
   '';
 
+  klipperMcuArmv7 = pkgs.runCommand "klipper-mcu-linux-armv7-${klipperTag}" {
+    nativeBuildInputs = [ pkgs.python3 pkgs.gnumake ];
+  } ''
+    mkdir -p "$TMPDIR/src" "$out/bin"
+    tar -xf ${klipperSrc} --strip-components=1 -C "$TMPDIR/src" \
+      "klipper-${klipperRev}/Makefile" \
+      "klipper-${klipperRev}/src" \
+      "klipper-${klipperRev}/scripts" \
+      "klipper-${klipperRev}/lib" \
+      "klipper-${klipperRev}/klippy"
+    cd "$TMPDIR/src"
+    cat > .config <<'CFG'
+CONFIG_LOW_LEVEL_OPTIONS=y
+CONFIG_MACH_LINUX=y
+CFG
+    make PYTHON="${pkgs.python3}/bin/python3" olddefconfig
+    # Build upstream Klipper Linux MCU as a PIE ARMv7 executable linked against
+    # the Bookworm glibc 2.36 runtime so it works seamlessly on R528 and QEMU.
+    make -j"''${NIX_BUILD_CORES:-4}" \
+      CC="${cc}/bin/${cc.targetPrefix}cc" \
+      AS="${cc}/bin/${cc.targetPrefix}as" \
+      LD="${cc}/bin/${cc.targetPrefix}ld" \
+      OBJCOPY="${cc}/bin/${cc.targetPrefix}objcopy" \
+      OBJDUMP="${cc}/bin/${cc.targetPrefix}objdump" \
+      STRIP="${cc}/bin/${cc.targetPrefix}strip" \
+      CPP="${cc}/bin/${cc.targetPrefix}cpp" \
+      PYTHON="${pkgs.python3}/bin/python3" \
+      CFLAGS="-iquote out -iquote src -iquote out/board-generic/ -std=gnu11 -O2 -fPIE -MD -Wall -Wold-style-definition -ffunction-sections -fdata-sections -fno-delete-null-pointer-checks -D_TIME_BITS=32" \
+      CFLAGS_klipper.elf="-fPIE -pie -Wl,--gc-sections -Wl,--build-id=none -L${runtimeArmv7}/runtime/lib/arm-linux-gnueabihf -L${runtimeArmv7}/runtime/usr/lib/arm-linux-gnueabihf -Wl,-rpath-link,${runtimeArmv7}/runtime/lib/arm-linux-gnueabihf:${runtimeArmv7}/runtime/usr/lib/arm-linux-gnueabihf -l:libc.so.6 -l:ld-linux-armhf.so.3 -l:libm.so.6 -lgcc" \
+      out/klipper.elf
+    ${cc}/bin/${cc.targetPrefix}strip --strip-unneeded -o "$out/bin/klipper_mcu" out/klipper.elf
+  '';
+
   moonrakerArmv7 = pkgs.runCommand "moonraker-${moonrakerTag}" { } ''
     mkdir -p "$out"
     tar -xf ${moonrakerSrc} --strip-components=1 -C "$out" \
@@ -78,8 +111,8 @@ EOF
     unzip -q ${mainsailZip} -d "$out"
   '';
 
-  bundle = pkgs.runCommand "kobra2pro-firmware-bundle" { } ''
-    mkdir -p "$out/bin" "$out/bin/shims" "$out/configs"
+  bundle = pkgs.runCommand "kobra2pro-firmware-bundle-${fwVersion}" { } ''
+    mkdir -p "$out/bin" "$out/bin/shims" "$out/configs" "$out/system"
     cp -r "${runtimeArmv7}/runtime" "$out/runtime"
     cp "${runtimeArmv7}/bin/python-armhf" "$out/bin/python-armhf"
     cp "${runtimeArmv7}/bin/nginx-armhf" "$out/bin/nginx-armhf"
@@ -88,8 +121,32 @@ EOF
 #!/bin/sh
 exec "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/ip-armhf" "$@"
 SH
-    chmod +x "$out/bin/shims/ip"
+    cp "${../safe-firmware/system/shims/supervisorctl}" "$out/bin/shims/supervisorctl"
+    cp "${../safe-firmware/system/shims/sudo}" "$out/bin/shims/sudo"
+    cp "${../safe-firmware/system/shims/reboot}" "$out/bin/shims/reboot"
+    chmod +x "$out/bin/shims/ip" "$out/bin/shims/supervisorctl" "$out/bin/shims/sudo" "$out/bin/shims/reboot"
+
     cp "${dspBridgeArmv7}/bin/dsp_bridge" "$out/bin/dsp_bridge"
+    cp "${dspBridgeArmv7}/bin/kobra-supervisor" "$out/bin/kobra-supervisor"
+    cp "${klipperMcuArmv7}/bin/klipper_mcu" "$out/bin/klipper_mcu.elf"
+    cat > "$out/bin/klipper-mcu-armhf" <<'SH'
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+rt=$root/runtime
+libs=$rt/lib/arm-linux-gnueabihf:$rt/usr/lib/arm-linux-gnueabihf
+exec "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
+    --argv0 "$root/bin/klipper-mcu-armhf" \
+    --library-path "$libs" \
+    "$root/bin/klipper_mcu.elf" "$@"
+SH
+    chmod +x "$out/bin/klipper-mcu-armhf" "$out/bin/klipper_mcu.elf"
+
+    ${pkgs.lib.optionalString (uiAtelierArmv7 != null) ''
+    cp "${uiAtelierArmv7}/bin/kobra-ui-atelier" "$out/bin/kobra-ui-atelier"
+    chmod +x "$out/bin/kobra-ui-atelier"
+    ''}
+
     cp -r "${klipperArmv7}" "$out/klipper"
     cp -r "${moonrakerArmv7}" "$out/moonraker"
     cp -r "${mainsail}" "$out/mainsail"
@@ -97,11 +154,99 @@ SH
     cp "${../safe-firmware/configs/moonraker.conf}" "$out/configs/moonraker.conf"
     cp "${../safe-firmware/configs/nginx.conf}" "$out/configs/nginx.conf"
     cp "${../safe-firmware/kobra-stack.sh}" "$out/bin/kobra-stack"
-    chmod +x "$out/bin/dsp_bridge" "$out/bin/python-armhf" "$out/bin/nginx-armhf" "$out/bin/ip-armhf" "$out/bin/kobra-stack"
+    cp "${../safe-firmware/system/wifi-dhcp-hook.sh}" "$out/bin/wifi-dhcp-hook"
+    cp "${../safe-firmware/system/kobra-update.sh}" "$out/bin/kobra-update"
+    cp "${../safe-firmware/system/kobra-boot-ctl.sh}" "$out/bin/kobra-boot"
+
+    cp "${../safe-firmware/system/rc.local.kobra}" "$out/system/rc.local.kobra"
+    cp "${../safe-firmware/system/kobra-boot.sh}" "$out/system/kobra-boot.sh"
+    cp "${../safe-firmware/system/kobra-update.sh}" "$out/system/kobra-update.sh"
+    cp "${../safe-firmware/system/kobra-boot-ctl.sh}" "$out/system/kobra-boot-ctl.sh"
+    cp "${../safe-firmware/system/kobra-provision.sh}" "$out/system/kobra-provision.sh"
+
+    chmod +x "$out/bin/dsp_bridge" "$out/bin/kobra-supervisor" "$out/bin/python-armhf" \
+             "$out/bin/nginx-armhf" "$out/bin/ip-armhf" "$out/bin/kobra-stack" \
+             "$out/bin/wifi-dhcp-hook" "$out/bin/kobra-update" "$out/bin/kobra-boot" \
+             "$out/system/kobra-boot.sh" "$out/system/kobra-update.sh" \
+             "$out/system/kobra-boot-ctl.sh" "$out/system/kobra-provision.sh"
+
+    cat > "$out/version.json" <<EOF
+{
+  "version": "${fwVersion}",
+  "board": "trigorilla-spe-a-r528",
+  "kernel": "5.4.61-ab619",
+  "klipper": "${klipperTag}-${builtins.substring 0 8 klipperRev}",
+  "moonraker": "${moonrakerTag}-${builtins.substring 0 8 moonrakerRev}",
+  "mainsail": "${mainsailTag}",
+  "dsp_bridge": "0.3.0",
+  "ui": "atelier-dark"
+}
+EOF
+
+    # Generate SHA-256 manifest of critical executables and templates verified at boot and update.
+    (
+      cd "$out"
+      sha256sum \
+        version.json \
+        bin/dsp_bridge \
+        bin/kobra-supervisor \
+        bin/klipper_mcu.elf \
+        bin/kobra-update \
+        bin/wifi-dhcp-hook \
+        ${pkgs.lib.optionalString (uiAtelierArmv7 != null) "bin/kobra-ui-atelier"} \
+        configs/kobra2pro.cfg \
+        configs/moonraker.conf \
+        configs/nginx.conf \
+        system/kobra-boot.sh \
+        system/kobra-update.sh \
+        > manifest.sha256
+    )
+  '';
+
+  updatePackage = pkgs.runCommand "kobra2pro-usb-update-${fwVersion}" {
+    nativeBuildInputs = [ pkgs.gnutar pkgs.gzip ];
+  } ''
+    mkdir -p "$out/installer"
+    tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
+      -czf "$out/kobra-fw-update.tar.gz" -C "${bundle}" .
+    (
+      cd "$out"
+      sha256sum kobra-fw-update.tar.gz > kobra-fw-update.sha256
+    )
+    cp "${bundle}/version.json" "$out/version.json"
+    cp "${bundle}/system/"* "$out/installer/"
+    cat > "$out/README_USB.txt" <<'TXT'
+Anycubic Kobra 2 Pro — Kobra OS USB Update & Emergency Recovery
+
+Use a FAT32 USB drive prepared with the files from the same Nix build.
+
+1. First installation on a printer with authorized root SSH access:
+   Copy the installer directory to /tmp/installer while in stock mode and run
+   /bin/sh /tmp/installer/kobra-provision.sh /tmp/installer as root.
+   Then use the offline procedure below. The first install keeps stock enabled.
+   Use kobra-boot once to request a trial and kobra-boot reboot to restart.
+
+2. Update from Atelier UI:
+   Copy kobra-fw-update.tar.gz and kobra-fw-update.sha256 to the root of a
+   FAT32 / exFAT / ext4 USB flash drive, plug into the printer, and tap
+   System -> Diagnostics -> Update from USB.
+
+3. Offline update with the recovery launcher installed:
+   In addition to the two files above, create an empty file named
+   KOBRA_AUTO_UPDATE on the root of the USB drive and power on the printer.
+
+4. Emergency return to stock Anycubic firmware (with the launcher installed):
+   Create an empty file named KOBRA_RECOVERY_STOCK on any FAT32/exFAT/ext4/NTFS
+   USB drive, plug it into the printer, and power on. After 3 short beeps the
+   printer boots directly into stock Anycubic firmware.
+
+5. Disable the launcher (restores stock /etc/rc.local, preserves user data):
+   Create an empty file named KOBRA_UNINSTALL on the USB drive and power on.
+TXT
   '';
 in
 {
-  inherit klipperArmv7 moonrakerArmv7 mainsail bundle;
+  inherit klipperArmv7 klipperMcuArmv7 moonrakerArmv7 mainsail bundle updatePackage;
   versions = {
     klipper = "${klipperTag} (${builtins.substring 0 8 klipperRev})";
     moonraker = "${moonrakerTag} (${builtins.substring 0 8 moonrakerRev})";

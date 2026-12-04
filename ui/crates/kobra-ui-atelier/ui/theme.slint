@@ -8,30 +8,48 @@ import "../../../assets/fonts/JetBrainsMono-Bold.ttf";
 export global AtelierTheme {
     out property <string> font-sans: "IBM Plex Sans";
     out property <string> font-mono: "JetBrains Mono";
+    // Ensures EmbedForSoftwareRenderer pre-rasterizes full Cyrillic & technical symbols
+    // used by dynamic Rust strings (i18n, Klipper errors, filenames, Wi-Fi SSIDs).
+    out property <string> _embedded-glyphs: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°×•—–…←→↑↓±²³µ✓✕№«»";
 
-    // Warm Swiss Daylight Paper-Ceramic Palette
-    out property <color> bg: #F4EFE6;
-    out property <color> rail: #ECE5D8;
-    out property <color> surface: #FFFFFF;
-    out property <color> surface-alt: #F9F6F0;
-    out property <color> well: #E7DFD1;
-    out property <color> border: #DDD3C2;
-    out property <color> border-strong: #C9BDA8;
+    // Atelier Dark — Anodized Obsidian / Braun Studio Dark Palette
+    // Calibrated for 4.3" 272x480 TFT legibility, subtle elevation, and zero glare.
+    out property <color> bg: #0E1014;
+    out property <color> rail: #13161C;
+    out property <color> surface: #191D26;
+    out property <color> surface-alt: #212632;
+    out property <color> well: #101319;
+    out property <color> border: #2A3140;
+    out property <color> border-strong: #3C465A;
 
-    out property <color> ink: #1A1917;
-    out property <color> ink-muted: #6C655B;
-    out property <color> ink-subtle: #948B7E;
+    out property <color> ink: #F2F4F8;
+    out property <color> ink-muted: #9BA5B8;
+    out property <color> ink-subtle: #69748A;
 
-    out property <color> accent: #E8541E;         // Safety Vermilion (Nozzle / Primary)
-    out property <color> accent-soft: #FDECE5;
-    out property <color> cobalt: #2457D6;         // Swiss Cobalt (Bed / Motion / Active)
-    out property <color> cobalt-soft: #E8EFFD;
-    out property <color> emerald: #157A4C;        // Botanical Emerald (Ready / Nominal)
-    out property <color> emerald-soft: #E3F5EC;
-    out property <color> amber: #C2740A;          // Ochre Warning
-    out property <color> amber-soft: #FDF2DF;
-    out property <color> crimson: #C61F2C;        // E-STOP / Fault
-    out property <color> crimson-soft: #FDE8EA;
+    out property <color> accent: #FF6B35;         // Thermal Vermilion-Orange (Nozzle / Primary)
+    out property <color> accent-press: #D95322;
+    out property <color> accent-border: #FF875A;
+    out property <color> accent-soft: #351C15;
+
+    out property <color> cobalt: #4C9AFF;         // Precision Studio Blue (Bed / Motion / Active)
+    out property <color> cobalt-press: #317CE0;
+    out property <color> cobalt-border: #78B4FF;
+    out property <color> cobalt-soft: #16263E;
+
+    out property <color> emerald: #2ED38C;        // Nominal Emerald (Ready / Connected)
+    out property <color> emerald-soft: #122E24;
+
+    out property <color> amber: #F5A623;          // Studio Amber (Heating / Warning / Unsaved)
+    out property <color> amber-soft: #332512;
+
+    out property <color> crimson: #E83B48;        // Safety Crimson (E-STOP / Fault)
+    out property <color> crimson-press: #C22733;
+    out property <color> crimson-border: #FF636E;
+    out property <color> crimson-soft: #36151A;
+
+    out property <color> pill-active-bg: #263248; // Distinct slate-blue active segmented pill
+    out property <color> dock-active-bg: #222938; // Elevated active bottom-dock capsule
+    out property <color> toast-bg: #232936;       // Elevated dark notification toast
 }
 
 export struct FileItemData {

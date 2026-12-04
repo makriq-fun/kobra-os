@@ -10,27 +10,28 @@ Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) an
 
 [DSP bridge and autonomous Klipper/Moonraker/Mainsail firmware stack](dsp_bridge/README.md)
 
-[Native Touch UI — Atelier (Rust + Slint, 272×480 portrait)](ui/README.md)
+[Native Touch UI — Atelier Dark (Rust + Slint, 272×480 portrait)](ui/README.md)
 
 ```bash
 nix run .#ui-atelier
 ```
 
-## Autonomous Open Klipper Stack (v0.2.0)
+## Kobra OS v1.0.0 — Autonomous Open Firmware Stack
 
 Reproducible single-flake Nix build (`flake.nix` at repository root) for **Anycubic Kobra 2 Pro** (`Trigorilla Spe A V1.0.0`, Allwinner R528, 109 MiB RAM, stock unmodified HiFi4 DSP `dsp0A.bin`):
 
-- `dsp_bridge v0.2.0` — static ARMv7 musl Rust transport bridge & schema-driven Klipper `v0.14.0` protocol adapter (`CLOCK_FREQ=200MHz`, `PA0..PG31`, `config` field-order & `config_stepper` translation, persistent PTY reconnect)
-- Unmodified upstream **Klipper `v0.14.0`** (`c9559fa0`) + **Moonraker `v0.11.0`** (`985c1d0b`) + **Mainsail `v2.19.0`** + **Nginx `1.22.1`** running autonomously on the printer (`http://192.168.3.45/`, no cloud/external host)
-- Hardware-watchdog-protected one-shot deployment and control (`safe-firmware/kobra-ctl.py`, `safe-firmware/kobra-stack.sh`)
+- **`dsp_bridge`** — static ARMv7 musl Rust transport bridge and Klipper `v0.14.0` protocol adapter. It translates R528 commands, configures TMC2209 at 9000 baud and routes `FIRMWARE_RESTART` through a full SoC reset.
+- **`kobra-supervisor`** — static ARMv7 musl autonomous supervisor owning `/dev/watchdog` (16 s), boot health confirmation & A/B slot promotion, independent per-service restart without interrupting prints, Wi-Fi (`8723du` + `wpa_supplicant` + `udhcpc`), USB hotplug (`/mnt/exUDISK`), and Moonraker `supervisord_cli` IPC
+- **Atelier Dark** (`kobra-ui-atelier`) — static ARMv7 musl Rust + Slint `SoftwareRenderer` portrait (`272×480`) dark-theme touchscreen UI on `/dev/fb0` + `/dev/input/event0` (~4.6 MiB RSS, 64 px tactile dock + horizontal swipe navigation, PWM6 backlight, PWM4 buzzer, 2-way Mainsail sync, full local offline control)
+- Unmodified upstream **Klipper `v0.14.0`** (`c9559fa0`) + **Klipper Linux MCU** (`klipper_mcu` for onboard `LIS2DW12` on `spidev1.0` + `python3-numpy`) + **Moonraker `v0.11.0`** (`985c1d0b`) + **Mainsail `v2.19.0`** + **Nginx `1.22.1`**
+- **Persistent boot and A/B USB updates** — a launcher in the writable Linux overlay checks USB recovery markers before starting the custom stack. Release slots and user data live separately on UDISK. Installation, recovery and hardware qualification are documented in [Kobra OS operation](safe-firmware/KOBRA-OS.md).
 
-Quick build, check, and deploy:
+Quick build, check, and USB update package:
 
 ```bash
 nix flake check -L
 nix build .#firmware-bundle -o result-bundle
-python3 safe-firmware/kobra-ctl.py deploy --bundle result-bundle
-python3 safe-firmware/run-passive-qual.py --hold 60 --limit 420
+nix build .#update-package -o result-update   # produces kobra-fw-update.tar.gz + .sha256 + README_USB.txt
 ```
 
 ## Repository scope

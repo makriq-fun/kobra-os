@@ -6,10 +6,12 @@ umask 022
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 
 BUNDLE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DATA=${KOBRA_DATA_DIR:-/mnt/UDISK/.kobra-klipper/data}
+DATA=${KOBRA_DATA_DIR:-/mnt/UDISK/kobra-os/data}
 RUN=${KOBRA_RUN_DIR:-/tmp/kobra-klipper}
 STATE=/tmp/kobra-rescue-once
 BRIDGE=$BUNDLE/bin/dsp_bridge
+HOST_MCU=$BUNDLE/bin/klipper-mcu-armhf
+ATELIER=$BUNDLE/bin/kobra-ui-atelier
 PYTHON=$BUNDLE/bin/python-armhf
 NGINX=$BUNDLE/bin/nginx-armhf
 
@@ -39,12 +41,14 @@ stop_pidfile() {
 }
 
 stop_stack() {
-    # Order matters: tear down HTTP -> Moonraker -> Klipper -> dsp_bridge (RPMsg).
+    # Order matters: tear down HTTP -> Moonraker -> Atelier -> Klipper -> Host MCU -> dsp_bridge (RPMsg).
     stop_pidfile "$RUN/nginx.pid" 20
     stop_pidfile "$RUN/moonraker.pid" 30
+    stop_pidfile "$RUN/atelier.pid" 20
     stop_pidfile "$RUN/klippy.pid" 30
+    stop_pidfile "$RUN/host_mcu.pid" 20
     stop_pidfile "$RUN/bridge.pid" 50
-    rm -f "$RUN/mcu.pty" "$RUN/klippy.sock" "$RUN/gcode.pty"
+    rm -f "$RUN/mcu.pty" "$RUN/host_mcu.pty" "$RUN/klippy.sock" "$RUN/gcode.pty"
 }
 
 init_data_dirs() {
@@ -80,6 +84,15 @@ start_moonraker_only() {
 start_nginx_only() {
     "$NGINX" -p "$RUN" -c "$RUN/nginx.conf" </dev/null >"$RUN/nginx.stdout" 2>&1 &
     printf '%s\n' "$!" > "$RUN/nginx.pid"
+}
+
+start_atelier_only() {
+    [ "${KOBRA_NO_UI:-0}" = "0" ] || return 0
+    [ -x "$ATELIER" ] || return 0
+    "$ATELIER" --device --data "$DATA" --moonraker "http://127.0.0.1:7125" \
+        --supervisor "$RUN/supervisor.sock" \
+        </dev/null >"$RUN/atelier.stdout" 2>&1 &
+    printf '%s\n' "$!" > "$RUN/atelier.pid"
 }
 
 wait_ready() {
@@ -192,7 +205,7 @@ start_stack() {
     init_data_dirs
     rm -f "$RUN/mcu.pty" "$RUN/klippy.sock" "$RUN/gcode.pty"
 
-    "$BRIDGE" run --one-shot-guard --pty-link "$RUN/mcu.pty" \
+    "$BRIDGE" run --one-shot-guard --pty-link "$RUN/mcu.pty" --tmcuart-baud "${KOBRA_TMCUART_BAUD:-9000}" \
         </dev/null >"$DATA/logs/dsp_bridge.log" 2>&1 &
     bpid=$!
     printf '%s\n' "$bpid" > "$RUN/bridge.pid"
@@ -214,10 +227,22 @@ start_stack() {
         usleep 100000 2>/dev/null || sleep 1
     done
 
+    if [ -x "$HOST_MCU" ]; then
+        rm -f "$RUN/host_mcu.pty"
+        "$HOST_MCU" -I "$RUN/host_mcu.pty" </dev/null >"$RUN/host_mcu.log" 2>&1 &
+        printf '%s\n' "$!" > "$RUN/host_mcu.pid"
+        j=0
+        while [ ! -e "$RUN/host_mcu.pty" ] && [ "$j" -lt 50 ]; do
+            usleep 100000 2>/dev/null || sleep 1
+            j=$((j + 1))
+        done
+    fi
+
     start_klipper_only
     start_moonraker_only
     start_nginx_only
     wait_ready
+    start_atelier_only
 }
 
 status_stack() {
@@ -310,9 +335,11 @@ out = {
     "meminfo_kb": meminfo(),
     "processes": {
         "dsp_bridge": proc_metrics(read_pid("bridge")),
+        "host_mcu": proc_metrics(read_pid("host_mcu")),
         "klipper": proc_metrics(read_pid("klippy")),
         "moonraker": proc_metrics(read_pid("moonraker")),
         "nginx": nginx_procs(),
+        "atelier": proc_metrics(read_pid("atelier")),
     },
 }
 
@@ -358,7 +385,7 @@ PY
 }
 
 logs_stack() {
-    for f in "$DATA/logs/dsp_bridge.log" "$DATA/logs/klippy.log" "$DATA/logs/moonraker.log" "$RUN/nginx-error.log" "$RUN/klippy.stdout" "$RUN/moonraker.stdout" "$RUN/nginx.stdout"; do
+    for f in "$DATA/logs/dsp_bridge.log" "$RUN/host_mcu.log" "$DATA/logs/klippy.log" "$DATA/logs/moonraker.log" "$RUN/nginx-error.log" "$RUN/atelier.stdout" "$RUN/klippy.stdout" "$RUN/moonraker.stdout" "$RUN/nginx.stdout"; do
         echo "=== $f ==="
         tail -n 40 "$f" 2>/dev/null || true
     done

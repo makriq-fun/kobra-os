@@ -90,6 +90,9 @@ pub trait SystemBackend {
     fn eject_usb(&mut self);
     fn set_capabilities(&mut self, caps: HardwareCapabilities);
 
-    // --- Power / Recovery ---
+    // --- Power / Recovery / Firmware Updates ---
     fn reboot_soc(&mut self);
+    fn trigger_usb_update(&mut self) {}
+    fn rollback_slot(&mut self) {}
+    fn switch_to_stock(&mut self) {}
 }

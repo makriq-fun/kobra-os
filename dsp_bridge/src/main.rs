@@ -5,7 +5,7 @@ use dsp_bridge::bridge::{Bridge, BridgeConfig, ReconnectPolicy};
 use dsp_bridge::dsp::DspConfig;
 use dsp_bridge::error::{Error, Result};
 use dsp_bridge::log::Level;
-use dsp_bridge::protocol::CompatMode;
+use dsp_bridge::protocol::{CompatMode, DSP_CLOCK_FREQ_HZ};
 use dsp_bridge::{ffi, klipper, log, pty, ring, share};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -32,6 +32,8 @@ USAGE:\n\
 RUN OPTIONS:\n\
   --pty-link PATH          stable symlink to the PTY slave (default /tmp/klipper-pty)\n\
   --compat v14|legacy|raw  protocol adaptation mode (default v14)\n\
+  --tmcuart-baud N         cap TMC2209 bit-bang UART baud (default 9000, 0=passthrough)\n\
+  --reset-signal-file PATH intercept Klipper reset (FIRMWARE_RESTART) for safe SoC reboot\n\
   --one-shot-guard         require active one-shot boot + restored stock rc.local\n\
   --expected-dma HEX       optionally pin the expected KBUF DMA physical address\n\
   --exit-on-disconnect     exit when Klipper closes the PTY instead of waiting\n\
@@ -100,6 +102,17 @@ fn cmd_run(args: &[String]) -> Result<()> {
         match arg.as_str() {
             "--pty-link" => cfg.pty_link = next_value(&mut iter, arg)?,
             "--compat" => cfg.compat = parse_compat(&next_value(&mut iter, arg)?)?,
+            "--tmcuart-baud" => {
+                let baud = parse_u32(&next_value(&mut iter, arg)?, arg)?;
+                cfg.protocol_opts.tmcuart_min_bit_time = if baud == 0 {
+                    0
+                } else {
+                    DSP_CLOCK_FREQ_HZ / baud
+                };
+            }
+            "--reset-signal-file" => {
+                cfg.reset_signal_file = Some(next_value(&mut iter, arg)?);
+            }
             "--one-shot-guard" => cfg.one_shot_guard = true,
             "--expected-dma" => {
                 cfg.dsp.expected_dma = Some(parse_u32(&next_value(&mut iter, arg)?, arg)?)

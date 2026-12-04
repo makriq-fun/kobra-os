@@ -39,6 +39,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 11:20".into(),
                 thumbnail: ThumbnailKind::Benchy,
+                thumbnail_png: None,
             },
             GcodeFile {
                 id: "int_cube".into(),
@@ -55,6 +56,7 @@ impl SimulatedBackend {
                 bed_temp: 80,
                 modified: "2026-12-03 19:45".into(),
                 thumbnail: ThumbnailKind::CalibrationCube,
+                thumbnail_png: None,
             },
             GcodeFile {
                 id: "int_fanduct".into(),
@@ -71,6 +73,7 @@ impl SimulatedBackend {
                 bed_temp: 100,
                 modified: "2026-12-02 22:10".into(),
                 thumbnail: ThumbnailKind::FanDuct,
+                thumbnail_png: None,
             },
             GcodeFile {
                 id: "int_chain".into(),
@@ -87,6 +90,7 @@ impl SimulatedBackend {
                 bed_temp: 80,
                 modified: "2026-12-01 16:05".into(),
                 thumbnail: ThumbnailKind::CableChain,
+                thumbnail_png: None,
             },
         ];
 
@@ -106,6 +110,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 14:02".into(),
                 thumbnail: ThumbnailKind::Dragon,
+                thumbnail_png: None,
             },
             GcodeFile {
                 id: "usb_grid".into(),
@@ -122,6 +127,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 09:18".into(),
                 thumbnail: ThumbnailKind::Gridfinity,
+                thumbnail_png: None,
             },
             GcodeFile {
                 id: "usb_spool".into(),
@@ -138,6 +144,7 @@ impl SimulatedBackend {
                 bed_temp: 50,
                 modified: "2026-12-03 13:55".into(),
                 thumbnail: ThumbnailKind::SpoolHolder,
+                thumbnail_png: None,
             },
         ];
 
@@ -391,6 +398,10 @@ impl SimulatedBackend {
                 storage_used_gib: 0.64,
                 storage_total_gib: 6.50,
                 uptime_sec: 4820,
+                firmware_version: "1.0.0".into(),
+                active_slot: "a".into(),
+                fallback_slot: "b".into(),
+                usb_update_available: false,
             },
             logs,
             banner: None,

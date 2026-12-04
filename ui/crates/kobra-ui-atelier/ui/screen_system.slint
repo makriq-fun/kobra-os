@@ -26,6 +26,9 @@ export component AtelierSystemScreen inherits Rectangle {
     in property <string> cpu-str;
     in property <string> disk-str;
     in property <string> versions-str;
+    in property <string> slot-str;
+    in property <bool> has-fallback-slot;
+    in property <bool> has-usb-update;
     in property <[LogItemData]> logs;
 
     in property <string> lbl-wifi;
@@ -63,6 +66,9 @@ export component AtelierSystemScreen inherits Rectangle {
     callback restart-klipper();
     callback restart-moonraker();
     callback request-reboot();
+    callback request-usb-update();
+    callback request-rollback();
+    callback request-switch-stock();
     callback clear-logs();
 
     background: transparent;
@@ -152,8 +158,8 @@ export component AtelierSystemScreen inherits Rectangle {
                             height: 120px;
                             border-radius: 6px;
                             border-width: 1px;
-                            border-color: AtelierTheme.border;
-                            background: #FFFFFF;
+                            border-color: AtelierTheme.border-strong;
+                            background: #F4F6FA;
                             clip: true;
                             Image { source: root.qr-image; width: 100%; height: 100%; }
                         }
@@ -297,10 +303,51 @@ export component AtelierSystemScreen inherits Rectangle {
             // Service Controls
             HorizontalLayout {
                 spacing: 4px;
-                height: 30px;
-                TactileButton { label: "Klipper ↻"; font-size: 9.5px; horizontal-stretch: 1; clicked => { root.restart-klipper(); } }
-                TactileButton { label: "Moonraker ↻"; font-size: 9.5px; horizontal-stretch: 1; clicked => { root.restart-moonraker(); } }
-                TactileButton { label: "Reboot"; danger: true; font-size: 9.5px; width: 66px; clicked => { root.request-reboot(); } }
+                height: 28px;
+                TactileButton { label: "Klipper ↻"; font-size: 9px; horizontal-stretch: 1; clicked => { root.restart-klipper(); } }
+                TactileButton { label: "Moonraker ↻"; font-size: 9px; horizontal-stretch: 1; clicked => { root.restart-moonraker(); } }
+                TactileButton { label: "Reboot"; danger: true; font-size: 9px; width: 62px; clicked => { root.request-reboot(); } }
+            }
+
+            // Firmware A/B Slot, USB Update & Stock Recovery Controls
+            AtelierCard {
+                height: 54px;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+                    Text {
+                        text: root.slot-str;
+                        font-family: AtelierTheme.font-mono;
+                        font-size: 8.5px;
+                        color: AtelierTheme.emerald;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        height: 24px;
+                        TactileButton {
+                            label: root.is-ru ? "Обнов. USB" : "USB Update";
+                            primary: root.has-usb-update;
+                            enabled: root.has-usb-update;
+                            font-size: 8.5px;
+                            horizontal-stretch: 1;
+                            clicked => { root.request-usb-update(); }
+                        }
+                        TactileButton {
+                            label: root.is-ru ? "Откат" : "Rollback";
+                            enabled: root.has-fallback-slot;
+                            font-size: 8.5px;
+                            width: 60px;
+                            clicked => { root.request-rollback(); }
+                        }
+                        TactileButton {
+                            label: root.is-ru ? "Заводская" : "Stock FW";
+                            font-size: 8.5px;
+                            width: 72px;
+                            clicked => { root.request-switch-stock(); }
+                        }
+                    }
+                }
             }
 
             // Tall Scrollable Logs Card

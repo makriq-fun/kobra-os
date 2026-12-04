@@ -1,0 +1,12 @@
+#!/bin/sh
+# Minimal reversible Kobra OS boot hook.
+# A missing or damaged manager leaves the ROM startup path available.
+if (
+    cd /etc/kobra-boot &&
+    [ -x kobra-boot.sh ] &&
+    sha256sum -c boot.sha256 >/dev/null 2>&1
+); then
+    /etc/kobra-boot/kobra-boot.sh && exit 0
+fi
+
+exec /bin/sh /rom/etc/rc.local

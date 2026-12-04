@@ -18,14 +18,23 @@ class Kobra2ProConfigTests(unittest.TestCase):
 
     def test_required_sections_and_safe_thermal_limits(self):
         for sec in (
-            "mcu", "printer", "stepper_x", "stepper_y", "stepper_z", "extruder",
+            "mcu", "mcu host", "printer", "stepper_x", "stepper_y", "stepper_z", "extruder",
             "heater_bed", "verify_heater extruder", "verify_heater heater_bed",
             "tmc2209 stepper_x", "tmc2209 stepper_y", "tmc2209 stepper_z",
             "tmc2209 extruder", "fan", "heater_fan hotend_cooling_fan",
             "controller_fan board_cooling_fan", "probe", "safe_z_home",
-            "bed_mesh", "virtual_sdcard",
+            "bed_mesh", "lis2dw hotend", "resonance_tester",
+            "filament_switch_sensor filament_sensor", "virtual_sdcard",
         ):
             self.assertIn(sec, self.cfg, f"missing section [{sec}]")
+
+        # Mesh fade must be enabled with safe range (> bed tilt amplitude).
+        self.assertGreaterEqual(self.cfg.getfloat("bed_mesh", "fade_start"), 0.5)
+        self.assertGreaterEqual(self.cfg.getfloat("bed_mesh", "fade_end"), 5.0)
+        self.assertNotIn("fade_target", self.cfg["bed_mesh"])
+        self.assertEqual(self.cfg.get("lis2dw hotend", "spi_bus"), "spidev1.0")
+        self.assertGreaterEqual(self.cfg.getint("lis2dw hotend", "spi_speed"), 4000000)
+        self.assertEqual(self.cfg.get("filament_switch_sensor filament_sensor", "switch_pin"), "!PE7")
 
         # Cold-end open-thermistor protection must stay enabled (unlike stock -200).
         self.assertGreaterEqual(self.cfg.getfloat("extruder", "min_temp"), 5.0)

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Minimal sudo shim for Moonraker running as root on TinaLinux (no sudo installed).
+# Routes reboot/poweroff cleanly through kobra-supervisor so dsp_bridge closes cleanly.
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -n|-k|-S|-E) shift ;;
+        -p|-u|-g) shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+[ "$#" -gt 0 ] || exit 0
+exec "$@"

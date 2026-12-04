@@ -134,6 +134,7 @@ pub struct GcodeFile {
     pub bed_temp: u16,
     pub modified: String,
     pub thumbnail: ThumbnailKind,
+    pub thumbnail_png: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,6 +393,10 @@ pub struct SystemDiagnostics {
     pub storage_used_gib: f32,
     pub storage_total_gib: f32,
     pub uptime_sec: u32,
+    pub firmware_version: String,
+    pub active_slot: String,
+    pub fallback_slot: String,
+    pub usb_update_available: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,6 @@
 fn main() {
-    slint_build::compile("ui/main.slint").expect("Failed to compile Atelier Slint UI");
+    let config = slint_build::CompilerConfiguration::new()
+        .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer);
+    slint_build::compile_with_config("ui/main.slint", config)
+        .expect("Failed to compile Atelier Slint UI");
 }

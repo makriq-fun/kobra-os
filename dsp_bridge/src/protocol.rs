@@ -44,12 +44,46 @@ use crate::klipper::{
 /// (`STEP_DELAY=2` at 200 MHz = 400 ticks).
 pub const MAX_DSP_STEP_PULSE_TICKS: u32 = 400;
 
+/// Real R528 DSP timer clock frequency in Hz.
+pub const DSP_CLOCK_FREQ_HZ: u32 = 200_000_000;
+
+/// Default TMC2209 bit-bang UART baud rate for R528 DSP (`-O0` firmware).
+///
+/// Upstream Klipper v0.14.0 defaults to 40 kbaud (25 us/bit), which collides
+/// with concurrent stepper timer ISRs at high step rates (>10 ksteps/s) and
+/// amplifies timer jitter inside `tmcuart_send_sync_event`. Using 9000 baud
+/// (111.1 us/bit, matching Klipper 28f60f7e / AVR) reduces `tmcuart` IRQ load
+/// and increases bit jitter margin by 4.4x while remaining natively supported
+/// by TMC2209 auto-baud.
+pub const DEFAULT_TMCUART_BAUD: u32 = 9_000;
+
 const CMD_IDENTIFY: u32 = 1;
 const STOCK_CONFIG_RESP: &str = "config is_config=%c crc=%u move_count=%hu is_shutdown=%c";
 const MODERN_CONFIG_RESP: &str = "config is_config=%c crc=%u is_shutdown=%c move_count=%hu";
 const STOCK_STEPPER_CMD: &str = "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c";
 const MODERN_STEPPER_CMD: &str =
     "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c step_pulse_ticks=%u";
+const STOCK_TMCUART_CMD: &str =
+    "config_tmcuart oid=%c rx_pin=%u pull_up=%c tx_pin=%u bit_time=%u";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProtocolOptions {
+    /// Minimum `bit_time` ticks enforced on `config_tmcuart` (0 = passthrough).
+    pub tmcuart_min_bit_time: u32,
+    /// When true, advertise `reset` in V14R528 mode and intercept it cleanly
+    /// without forwarding the broken in-RAM DSP jump (`0x004006a0`) to the DSP,
+    /// allowing the host supervisor to perform a safe SoC reboot on `FIRMWARE_RESTART`.
+    pub reset_via_host: bool,
+}
+
+impl Default for ProtocolOptions {
+    fn default() -> Self {
+        Self {
+            tmcuart_min_bit_time: DSP_CLOCK_FREQ_HZ / DEFAULT_TMCUART_BAUD,
+            reset_via_host: false,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatMode {
@@ -127,10 +161,13 @@ pub struct HostEvents {
 /// Bidirectional, multi-message Klipper frame translator.
 pub struct ProtocolAdapter {
     mode: CompatMode,
+    opts: ProtocolOptions,
     patched_zlib: Vec<u8>,
     host_cmds: Vec<Option<MessageSchema>>,
     dsp_resps: Vec<Option<MessageSchema>>,
     cmd_config_stepper: u32,
+    cmd_config_tmcuart: Option<u32>,
+    cmd_emergency_stop: Option<u32>,
     cmd_reset: u32,
     resp_config: u32,
     host_buf: StreamBuf,
@@ -139,8 +176,17 @@ pub struct ProtocolAdapter {
 }
 
 impl ProtocolAdapter {
-    /// Validate the live factory DSP dictionary and construct a translator.
+    /// Validate the live factory DSP dictionary and construct a translator with default options.
     pub fn from_dictionary(raw_json: &str, mode: CompatMode) -> Result<Self> {
+        Self::from_dictionary_with_options(raw_json, mode, ProtocolOptions::default())
+    }
+
+    /// Validate the live factory DSP dictionary and construct a translator with explicit options.
+    pub fn from_dictionary_with_options(
+        raw_json: &str,
+        mode: CompatMode,
+        opts: ProtocolOptions,
+    ) -> Result<Self> {
         let mut val: serde_json::Value = serde_json::from_str(raw_json)
             .map_err(|_| Error::protocol("invalid dictionary JSON"))?;
 
@@ -153,6 +199,8 @@ impl ProtocolAdapter {
         )?;
 
         let cmd_config_stepper = find_exact_id(&val, "commands", STOCK_STEPPER_CMD)?;
+        let cmd_config_tmcuart = find_exact_id(&val, "commands", STOCK_TMCUART_CMD).ok();
+        let cmd_emergency_stop = find_name_id(&val, "commands", "emergency_stop").ok();
         let cmd_reset = find_name_id(&val, "commands", "reset")?;
         let resp_config = find_exact_id(&val, "responses", STOCK_CONFIG_RESP)?;
 
@@ -160,7 +208,10 @@ impl ProtocolAdapter {
         let config = val["config"]
             .as_object_mut()
             .ok_or_else(|| Error::protocol("dictionary missing config object"))?;
-        config.insert("CLOCK_FREQ".to_string(), serde_json::json!(200_000_000));
+        config.insert(
+            "CLOCK_FREQ".to_string(),
+            serde_json::json!(DSP_CLOCK_FREQ_HZ),
+        );
         config.remove("RESERVE_PINS_crystal");
         config.remove("RESERVE_PINS_USB");
 
@@ -202,9 +253,12 @@ impl ProtocolAdapter {
             // back to _ResetVector in DRAM using `dii` (D-cache invalidate without
             // writeback) without reloading `.data`/heap and re-initializes the SoC
             // MSGBOX hardware while Linux sunxi-msgbox holds the channel, causing
-            // nondeterministic DSP lockups on real R528 silicon.  Omit it honestly
-            // so Klipper never triggers a corrupting in-RAM soft reset.
-            cmds.remove("reset");
+            // nondeterministic DSP lockups on real R528 silicon.
+            // Only advertise `reset` when `reset_via_host` is enabled, in which case
+            // we intercept it and never forward it to the DSP.
+            if !opts.reset_via_host {
+                cmds.remove("reset");
+            }
         }
 
         let host_cmds = build_schema_table(
@@ -217,17 +271,22 @@ impl ProtocolAdapter {
             .map_err(|_| Error::protocol("failed to serialize patched dictionary JSON"))?;
         let patched_zlib = miniz_oxide::deflate::compress_to_vec_zlib(&patched_json, 9);
         crate::log_info!(
-            "protocol: mode={mode:?} patched dictionary ({} JSON -> {} zlib bytes, CLOCK_FREQ=200MHz, PA0..PG31)",
+            "protocol: mode={mode:?} patched dictionary ({} JSON -> {} zlib bytes, CLOCK_FREQ=200MHz, PA0..PG31, tmcuart_min_bit_time={}, reset_via_host={})",
             patched_json.len(),
-            patched_zlib.len()
+            patched_zlib.len(),
+            opts.tmcuart_min_bit_time,
+            opts.reset_via_host
         );
 
         Ok(Self {
             mode,
+            opts,
             patched_zlib,
             host_cmds,
             dsp_resps,
             cmd_config_stepper,
+            cmd_config_tmcuart,
+            cmd_emergency_stop,
             cmd_reset,
             resp_config,
             host_buf: StreamBuf::new(256),
@@ -238,6 +297,14 @@ impl ProtocolAdapter {
 
     pub fn mode(&self) -> CompatMode {
         self.mode
+    }
+
+    pub fn options(&self) -> ProtocolOptions {
+        self.opts
+    }
+
+    pub fn emergency_stop_id(&self) -> Option<u32> {
+        self.cmd_emergency_stop
     }
 
     pub fn patched_zlib(&self) -> &[u8] {
@@ -339,7 +406,38 @@ impl ProtocolAdapter {
 
             if id == self.cmd_reset {
                 events.saw_reset = true;
-                out_payload.extend_from_slice(&payload[msg_start..pos]);
+                if self.opts.reset_via_host {
+                    // Intercept and drop broken in-RAM DSP reset; host supervisor
+                    // handles clean SoC reboot after safe transport teardown.
+                    modified = true;
+                } else {
+                    out_payload.extend_from_slice(&payload[msg_start..pos]);
+                }
+                continue;
+            }
+
+            if self.opts.tmcuart_min_bit_time > 0 && Some(id) == self.cmd_config_tmcuart {
+                let oid = decode_byte(payload, &mut pos)?;
+                let rx_pin = decode_uint(payload, &mut pos)?;
+                let pull_up = decode_byte(payload, &mut pos)?;
+                let tx_pin = decode_uint(payload, &mut pos)?;
+                let bit_time = decode_uint(payload, &mut pos)?;
+                if bit_time < self.opts.tmcuart_min_bit_time {
+                    let new_bt = self.opts.tmcuart_min_bit_time;
+                    crate::log_info!(
+                        "protocol: tune config_tmcuart oid={oid} rx={rx_pin} tx={tx_pin} bit_time {bit_time} -> {new_bt} (~{} baud)",
+                        DSP_CLOCK_FREQ_HZ / new_bt
+                    );
+                    encode_uint(id, &mut out_payload);
+                    encode_uint(u32::from(oid), &mut out_payload);
+                    encode_uint(rx_pin, &mut out_payload);
+                    encode_uint(u32::from(pull_up), &mut out_payload);
+                    encode_uint(tx_pin, &mut out_payload);
+                    encode_uint(new_bt, &mut out_payload);
+                    modified = true;
+                } else {
+                    out_payload.extend_from_slice(&payload[msg_start..pos]);
+                }
                 continue;
             }
 
@@ -380,6 +478,10 @@ impl ProtocolAdapter {
 
         if !modified {
             return Ok((None, events));
+        }
+        if out_payload.is_empty() {
+            // Frame contained only intercepted command(s) (e.g. host-handled `reset`).
+            return Ok((Some(Vec::new()), events));
         }
         if MESSAGE_MIN + out_payload.len() > MESSAGE_MAX {
             return Err(Error::protocol(
@@ -575,9 +677,11 @@ mod tests {
             "config_digital_out oid=%c pin=%u value=%c default_value=%c max_duration=%u": 21,
             "reset_step_clock oid=%c clock=%u": 25,
             "reset": 34,
+            "emergency_stop": 36,
             "get_clock": 40,
             "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c": 42,
-            "get_config": 59
+            "get_config": 59,
+            "config_tmcuart oid=%c rx_pin=%u pull_up=%c tx_pin=%u bit_time=%u": 61
         },
         "responses": {
             "identify_response offset=%u data=%.*s": 0,
@@ -772,5 +876,54 @@ mod tests {
         let mut out = VecDeque::new();
         let ev = adapter.process_host(&encode_frame(3, &[34]), &mut out).unwrap();
         assert!(ev.saw_reset);
+    }
+
+    #[test]
+    fn tunes_config_tmcuart_bit_time_for_r528_dsp() {
+        let mut adapter =
+            ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
+        // Klipper v0.14.0 sends bit_time = 5000 (40 kbaud at 200 MHz).
+        let mut payload = Vec::new();
+        encode_uint(61, &mut payload);
+        encode_uint(4, &mut payload); // oid
+        encode_uint(133, &mut payload); // PE5 rx_pin
+        encode_uint(0, &mut payload); // pull_up
+        encode_uint(132, &mut payload); // PE4 tx_pin
+        encode_uint(5000, &mut payload); // 40 kbaud
+
+        let frame = encode_frame(7, &payload);
+        let mut out = VecDeque::new();
+        adapter.process_host(&frame, &mut out).unwrap();
+        let out_bytes: Vec<u8> = out.into_iter().collect();
+        assert_eq!(check_frame(&out_bytes), out_bytes.len() as isize);
+        let p = &out_bytes[2..out_bytes.len() - MESSAGE_TRAILER_SIZE];
+        let mut pos = 0;
+        assert_eq!(decode_uint(p, &mut pos).unwrap(), 61);
+        assert_eq!(decode_byte(p, &mut pos).unwrap(), 4);
+        assert_eq!(decode_uint(p, &mut pos).unwrap(), 133);
+        assert_eq!(decode_byte(p, &mut pos).unwrap(), 0);
+        assert_eq!(decode_uint(p, &mut pos).unwrap(), 132);
+        assert_eq!(decode_uint(p, &mut pos).unwrap(), DSP_CLOCK_FREQ_HZ / DEFAULT_TMCUART_BAUD);
+        assert_eq!(pos, p.len());
+    }
+
+    #[test]
+    fn reset_via_host_advertises_and_intercepts_without_forwarding() {
+        let opts = ProtocolOptions {
+            tmcuart_min_bit_time: 22_222,
+            reset_via_host: true,
+        };
+        let mut adapter =
+            ProtocolAdapter::from_dictionary_with_options(SAMPLE_STOCK_DICT, CompatMode::V14R528, opts)
+                .unwrap();
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(adapter.patched_zlib()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(v["commands"]["reset"], 34);
+
+        let mut out = VecDeque::new();
+        let ev = adapter.process_host(&encode_frame(4, &[34]), &mut out).unwrap();
+        assert!(ev.saw_reset);
+        // Must NOT emit the broken in-RAM DSP reset frame to the DSP!
+        assert!(out.is_empty());
     }
 }

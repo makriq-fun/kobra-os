@@ -93,6 +93,24 @@ C
     "$TMPDIR/sfd/src/streaming_form_data/_parser.c" \
     -l:libpython3.11.so.1.0 -l:libc.so.6 -lgcc
 
+  # Wire Debian alternatives for BLAS/LAPACK so numpy finds libblas.so.3/liblapack.so.3.
+  ln -sf blas/libblas.so.3 "$out/runtime/usr/lib/arm-linux-gnueabihf/libblas.so.3"
+  ln -sf lapack/liblapack.so.3 "$out/runtime/usr/lib/arm-linux-gnueabihf/liblapack.so.3"
+
+  # Trim heavy numpy test/f2py/distutils trees not needed for SHAPER_CALIBRATE.
+  rm -rf "$out/runtime/usr/lib/python3/dist-packages/numpy/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/f2py" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/distutils" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/doc" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/core/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/lib/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/linalg/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/fft/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/ma/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/polynomial/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/random/tests" \
+         "$out/runtime/usr/lib/python3/dist-packages/numpy/typing/tests"
+
   # Remove unused large stdlib test/gui/idle modules to reduce disk & tmp overhead.
   rm -rf "$out/runtime/usr/lib/python3.11/test" \
          "$out/runtime/usr/lib/python3.11/tkinter" \

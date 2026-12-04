@@ -17,9 +17,9 @@ component DockItem inherits Rectangle {
     in property <bool> active;
     callback clicked();
 
-    height: 46px;
+    height: 58px;
     background: ta.pressed ? AtelierTheme.well : transparent;
-    border-radius: 7px;
+    border-radius: 8px;
     animate background { duration: 100ms; }
 
     ta := TouchArea {
@@ -30,15 +30,15 @@ component DockItem inherits Rectangle {
         y: ta.pressed ? 1.5px : 0px;
         height: parent.height;
         alignment: center;
-        spacing: 3px;
+        spacing: 4px;
         animate y { duration: 75ms; easing: ease-out; }
 
         HorizontalLayout {
             alignment: center;
             Image {
                 source: root.icon;
-                width: 17px;
-                height: 17px;
+                width: 21px;
+                height: 21px;
                 colorize: root.active ? AtelierTheme.accent : AtelierTheme.ink-muted;
                 animate colorize { duration: 160ms; }
             }
@@ -46,7 +46,7 @@ component DockItem inherits Rectangle {
         Text {
             text: root.label;
             font-family: AtelierTheme.font-sans;
-            font-size: 8.5px;
+            font-size: 9.5px;
             font-weight: root.active ? 700 : 600;
             color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
             animate color { duration: 160ms; }
@@ -58,17 +58,34 @@ component DockItem inherits Rectangle {
 
 export component AtelierWindow inherits Window {
     title: "Kobra 2 Pro — Atelier (272×480)";
+    default-font-family: AtelierTheme.font-sans;
     width: 272px;
     height: 480px;
     background: AtelierTheme.bg;
+    // Ensures EmbedForSoftwareRenderer pre-rasterizes all Cyrillic & technical glyphs across all weights/sizes.
+    in property <string> _embedded-glyphs: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°×•—–…←→↑↓±²³µ✓✕№«»Δ";
 
     // Navigation: 0=Home, 1=Files, 2=Control, 3=Calib, 4=System
     in property <bool> animations-enabled: true;
+    in property <bool> is-simulator: true;
+    in property <string> slot-str: "Slot A • v1.0.0";
+    in property <bool> has-fallback-slot: false;
+    in property <bool> has-usb-update: false;
+
     in-out property <int> active-nav: 0;
     in-out property <int> files-subtab: 0;
     in-out property <int> control-subtab: 0;
     in-out property <int> calib-subtab: 0;
     in-out property <int> system-subtab: 0;
+
+    out property <bool> modal-open: root.confirm-kind != 0
+        || root.wifi-pwd-open
+        || root.sim-drawer-open
+        || root.screen-asleep
+        || root.state-code == 0
+        || root.state-code == 7
+        || root.state-code == 8
+        || root.state-code == 9;
 
     // Modals & Overlays
     in-out property <bool> sim-drawer-open: false;
@@ -334,6 +351,9 @@ export component AtelierWindow inherits Window {
     callback restart-klipper();
     callback restart-moonraker();
     callback reboot-soc();
+    callback usb-update();
+    callback rollback-slot();
+    callback switch-to-stock();
     callback retry-connection();
     callback clear-banner();
     callback clear-logs();
@@ -468,10 +488,32 @@ export component AtelierWindow inherits Window {
                 }
             }
 
-            // Active Portrait Editorial Workspace (272 x 392) — Smooth 5-Screen Sliding Carousel
+            // Active Portrait Editorial Workspace — Smooth 5-Screen Sliding Carousel
             Rectangle {
                 vertical-stretch: 1;
                 clip: true;
+
+                // Desktop simulator swipe fallback (drag on workspace background).
+                // On physical R528 hardware, fbdev.rs detects swipes across the entire workspace
+                // (even starting on top of cards/buttons) without false button taps.
+                TouchArea {
+                    property <length> drag-start-x: 0px;
+                    property <length> drag-start-y: 0px;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.down {
+                            self.drag-start-x = self.mouse-x;
+                            self.drag-start-y = self.mouse-y;
+                        } else if ev.kind == PointerEventKind.up {
+                            if !root.modal-open {
+                                if (self.mouse-x - self.drag-start-x) < -48px && abs(self.mouse-x - self.drag-start-x) > abs(self.mouse-y - self.drag-start-y) * 1.5 {
+                                    if root.active-nav < 4 { root.user-touch(); root.active-nav += 1; }
+                                } else if (self.mouse-x - self.drag-start-x) > 48px && abs(self.mouse-x - self.drag-start-x) > abs(self.mouse-y - self.drag-start-y) * 1.5 {
+                                    if root.active-nav > 0 { root.user-touch(); root.active-nav -= 1; }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Horizontal sliding viewport (all 5 stations side-by-side)
                 Rectangle {
@@ -644,6 +686,7 @@ export component AtelierWindow inherits Window {
                     sound-enabled: root.sound-enabled; buzzer-supported: root.buzzer-supported; is-ru: root.is-ru;
                     macros: root.macros; ram-str: root.ram-str; ram-ratio: root.ram-ratio;
                     cpu-str: root.cpu-str; disk-str: root.disk-str; versions-str: root.versions-str; logs: root.logs;
+                    slot-str: root.slot-str; has-fallback-slot: root.has-fallback-slot; has-usb-update: root.has-usb-update;
                     lbl-wifi: root.l-wifi; lbl-settings: root.l-settings; lbl-macros: root.l-macros; lbl-diag: root.l-diag;
                     lbl-scan: root.l-scan; lbl-disconnect: root.l-disconnect; lbl-scan-qr: root.l-scan-qr;
                     lbl-brightness: root.l-brightness; lbl-timeout: root.l-timeout; lbl-sleep-now: root.l-sleep-now;
@@ -664,6 +707,9 @@ export component AtelierWindow inherits Window {
                     restart-klipper => { root.user-touch(); root.restart-klipper(); }
                     restart-moonraker => { root.user-touch(); root.restart-moonraker(); }
                     request-reboot => { root.user-touch(); root.confirm-kind = 3; }
+                    request-rollback => { root.user-touch(); root.confirm-kind = 4; }
+                    request-switch-stock => { root.user-touch(); root.confirm-kind = 5; }
+                    request-usb-update => { root.user-touch(); root.confirm-kind = 6; }
                         clear-logs => { root.user-touch(); root.clear-logs(); }
                     }
                 }
@@ -678,7 +724,7 @@ export component AtelierWindow inherits Window {
                     width: parent.width - 16px;
                     height: 38px;
                     border-radius: 8px;
-                    background: AtelierTheme.ink;
+                    background: AtelierTheme.toast-bg;
                     border-width: 1px;
                     border-color: root.banner-level == 2 ? AtelierTheme.crimson : root.banner-level == 1 ? AtelierTheme.amber : AtelierTheme.emerald;
                     animate y { duration: root.animations-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -688,17 +734,17 @@ export component AtelierWindow inherits Window {
                         padding-left: 9px; padding-right: 9px; spacing: 6px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            Text { text: root.banner-title; font-family: AtelierTheme.font-sans; font-size: 10px; font-weight: 700; color: #FFFFFF; overflow: elide; }
-                            Text { text: root.banner-detail; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: #D8D1C6; overflow: elide; }
+                            Text { text: root.banner-title; font-family: AtelierTheme.font-sans; font-size: 10px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
+                            Text { text: root.banner-detail; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.ink-muted; overflow: elide; }
                         }
-                        Text { text: "✕"; font-size: 11px; color: #A8A094; vertical-alignment: center; }
+                        Text { text: "✕"; font-size: 11px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
                     }
                 }
             }
 
-            // Bottom 5-Station Tactile Studio Dock (54px) with Sliding Porcelain Pill & Vermilion Bar
+            // Bottom 5-Station Tactile Studio Dock (64px) — Larger Touch Targets + Sliding Capsule
             Rectangle {
-                height: 54px;
+                height: 64px;
                 background: AtelierTheme.rail;
 
                 Rectangle {
@@ -708,23 +754,23 @@ export component AtelierWindow inherits Window {
                     background: AtelierTheme.border;
                 }
 
-                // Sliding active porcelain pill + top vermilion bar
+                // Sliding active elevated obsidian capsule + top vermilion bar
                 Rectangle {
-                    property <length> slot-w: (parent.width - 8px - 12px) / 5;
-                    x: 4px + root.active-nav * (self.slot-w + 3px);
-                    y: 4px;
+                    property <length> slot-w: (parent.width - 6px - 8px) / 5;
+                    x: 3px + root.active-nav * (self.slot-w + 2px);
+                    y: 3px;
                     width: self.slot-w;
-                    height: 46px;
-                    border-radius: 7px;
-                    background: AtelierTheme.surface;
+                    height: 58px;
+                    border-radius: 8px;
+                    background: AtelierTheme.dock-active-bg;
                     border-width: 1px;
-                    border-color: AtelierTheme.border;
+                    border-color: AtelierTheme.border-strong;
                     animate x { duration: root.animations-enabled ? 210ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
                     Rectangle {
-                        x: 10px;
+                        x: 8px;
                         y: 0px;
-                        width: parent.width - 20px;
+                        width: parent.width - 16px;
                         height: 3px;
                         border-radius: 1.5px;
                         background: AtelierTheme.accent;
@@ -732,8 +778,8 @@ export component AtelierWindow inherits Window {
                 }
 
                 HorizontalLayout {
-                    padding: 4px;
-                    spacing: 3px;
+                    padding: 3px;
+                    spacing: 2px;
                     DockItem { label: root.l-nav-home; icon: @image-url("../../../assets/icons/home.svg"); active: root.active-nav == 0; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 0; } }
                     DockItem { label: root.l-nav-files; icon: @image-url("../../../assets/icons/files.svg"); active: root.active-nav == 1; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 1; } }
                     DockItem { label: root.l-nav-control; icon: @image-url("../../../assets/icons/move.svg"); active: root.active-nav == 2; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 2; } }
@@ -763,7 +809,7 @@ export component AtelierWindow inherits Window {
 
         if root.state-code == 7 : Rectangle {
             width: 100%; height: 100%;
-            background: #1A1917CC;
+            background: #080A0ED6;
             TouchArea {}
             AtelierCard {
                 width: 248px; height: 224px;
@@ -785,21 +831,21 @@ export component AtelierWindow inherits Window {
 
         if root.state-code == 8 : Rectangle {
             width: 100%; height: 100%;
-            background: #9E141F;
+            background: #6B111A;
             TouchArea {}
             VerticalLayout {
                 padding: 20px; spacing: 12px; alignment: center;
                 HorizontalLayout { alignment: center; Image { source: @image-url("../../../assets/icons/stop.svg"); width: 42px; height: 42px; colorize: #FFFFFF; } }
                 Text { text: root.l-estop-title; font-family: AtelierTheme.font-sans; font-size: 16px; font-weight: 700; color: #FFFFFF; horizontal-alignment: center; wrap: word-wrap; }
                 Text { text: root.l-estop-desc; font-family: AtelierTheme.font-sans; font-size: 11px; color: #FDE2E4; wrap: word-wrap; horizontal-alignment: center; }
-                TactileButton { label: root.l-reboot; height: 40px; clicked => { root.reboot-soc(); } }
-                TactileButton { label: root.l-sim-recovery; height: 40px; clicked => { root.pick-scenario("ready"); } }
+                TactileButton { label: root.l-reboot; primary: true; height: 40px; clicked => { root.reboot-soc(); } }
+                if root.is-simulator : TactileButton { label: root.l-sim-recovery; height: 40px; clicked => { root.pick-scenario("ready"); } }
             }
         }
 
         if root.state-code == 9 : Rectangle {
             width: 100%; height: 100%;
-            background: #1A1917D8;
+            background: #080A0EE0;
             TouchArea {}
             AtelierCard {
                 width: 248px; height: 214px;
@@ -817,13 +863,26 @@ export component AtelierWindow inherits Window {
         ConfirmDialog {
             width: 100%; height: 100%;
             open: root.confirm-kind != 0;
-            title: root.confirm-kind == 1 ? root.l-confirm-cancel-t : root.confirm-kind == 2 ? root.l-confirm-delete-t : root.l-reboot + "?";
-            body: root.confirm-kind == 1 ? root.l-confirm-cancel-b : root.confirm-kind == 2 ? root.pending-delete-name : "Allwinner R528 SoC reboot";
+            title: root.confirm-kind == 1 ? root.l-confirm-cancel-t
+                : root.confirm-kind == 2 ? root.l-confirm-delete-t
+                : root.confirm-kind == 4 ? (root.is-ru ? "Откатить прошивку?" : "Rollback firmware?")
+                : root.confirm-kind == 5 ? (root.is-ru ? "Загрузить заводскую?" : "Boot stock firmware?")
+                : root.confirm-kind == 6 ? (root.is-ru ? "Обновить с USB?" : "Update from USB?")
+                : root.l-reboot + "?";
+            body: root.confirm-kind == 1 ? root.l-confirm-cancel-b
+                : root.confirm-kind == 2 ? root.pending-delete-name
+                : root.confirm-kind == 4 ? (root.is-ru ? "Переключить на предыдущий слот и перезагрузить." : "Switch to previous A/B slot and reboot.")
+                : root.confirm-kind == 5 ? (root.is-ru ? "Перезагрузить в заводскую прошивку Anycubic (данные сохранятся)." : "Reboot into stock Anycubic firmware (user data preserved).")
+                : root.confirm-kind == 6 ? (root.is-ru ? "Установить пакет с USB в резервный слот и перезагрузить." : "Install USB package into inactive slot and reboot.")
+                : "Allwinner R528 SoC reboot";
             yes-label: root.l-yes; no-label: root.l-no;
             confirmed => {
                 if root.confirm-kind == 1 { root.cancel-print(); }
                 else if root.confirm-kind == 2 { root.delete-file(root.pending-delete-id); }
                 else if root.confirm-kind == 3 { root.reboot-soc(); }
+                else if root.confirm-kind == 4 { root.rollback-slot(); }
+                else if root.confirm-kind == 5 { root.switch-to-stock(); }
+                else if root.confirm-kind == 6 { root.usb-update(); }
                 root.confirm-kind = 0;
             }
             dismissed => { root.confirm-kind = 0; }
@@ -838,7 +897,7 @@ export component AtelierWindow inherits Window {
             dismissed => { root.wifi-pwd-open = false; }
         }
 
-        if root.brightness-pct < 85 && !root.screen-asleep : Rectangle {
+        if root.is-simulator && root.brightness-pct < 85 && !root.screen-asleep : Rectangle {
             width: 100%; height: 100%;
             background: rgba(0, 0, 0, (100 - root.brightness-pct) * 0.0055);
             animate background { duration: 180ms; }
@@ -847,15 +906,15 @@ export component AtelierWindow inherits Window {
         // Smooth Display Sleep Blackout Fade
         Rectangle {
             width: 100%; height: 100%;
-            background: #0C0B0A;
+            background: #060709;
             opacity: root.screen-asleep ? 1.0 : 0.0;
             visible: self.opacity > 0.01;
             animate opacity { duration: root.animations-enabled ? 280ms : 0ms; easing: ease-in-out; }
             TouchArea { enabled: root.screen-asleep; clicked => { root.wake-screen(); } }
             VerticalLayout {
                 alignment: center; spacing: 8px; padding: 20px;
-                Text { text: root.ext-cur + "°  /  " + root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 20px; color: #4A4640; horizontal-alignment: center; }
-                Text { text: root.l-tap-wake; font-family: AtelierTheme.font-sans; font-size: 11px; color: #6B655B; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: root.ext-cur + "°  /  " + root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 20px; color: #3A4252; horizontal-alignment: center; }
+                Text { text: root.l-tap-wake; font-family: AtelierTheme.font-sans; font-size: 11px; color: #546076; horizontal-alignment: center; wrap: word-wrap; }
             }
         }
 

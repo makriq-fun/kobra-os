@@ -1,0 +1,88 @@
+#!/bin/sh
+# Moonraker SupervisordCliProvider shim talking to kobra-supervisor IPC socket.
+set -eu
+BUNDLE=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+PYTHON=$BUNDLE/bin/python-armhf
+SOCK=${KOBRA_SUPERVISOR_SOCK:-/tmp/kobra-klipper/supervisor.sock}
+
+# Strip optional `-c <conf>` arguments if Moonraker passes them.
+if [ "${1:-}" = "-c" ]; then
+    shift 2
+fi
+
+exec "$PYTHON" - "$SOCK" "$@" <<'PY'
+import json, os, socket, sys
+
+sock_path = sys.argv[1]
+args = sys.argv[2:]
+if not args:
+    sys.exit(2)
+
+def call(req):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5.0)
+        s.connect(sock_path)
+        s.sendall((json.dumps(req) + "\n").encode())
+        buf = b""
+        while not buf.endswith(b"\n"):
+            ch = s.recv(4096)
+            if not ch:
+                break
+            buf += ch
+        return json.loads(buf.decode())
+
+def fallback_pid(name):
+    mapping = {"klipper": "klippy", "moonraker": "moonraker", "nginx": "nginx", "atelier": "atelier"}
+    p = f"/tmp/kobra-klipper/{mapping.get(name, name)}.pid"
+    try:
+        pid = int(open(p).read().strip())
+        os.kill(pid, 0)
+        return pid
+    except Exception:
+        return 0
+
+def fmt_uptime(sec):
+    h = sec // 3600
+    m = (sec % 3600) // 60
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:02d}"
+
+action = args[0]
+if action == "status":
+    wanted = args[1:] if len(args) > 1 else ["klipper", "moonraker", "nginx", "atelier"]
+    if not os.path.exists(sock_path):
+        for name in wanted:
+            pid = fallback_pid(name)
+            if pid:
+                print(f"{name:16s} RUNNING   pid {pid}, uptime 0:00:00")
+            else:
+                print(f"{name:16s} STOPPED   Not started")
+        sys.exit(0)
+    resp = call({"cmd": "status"})
+    svcs = resp.get("services", {})
+    exit_code = 0
+    for name in wanted:
+        info = svcs.get(name)
+        if not info:
+            print(f"{name:16s} STOPPED   Not started")
+            exit_code = 3
+            continue
+        if info.get("running"):
+            pid = info.get("pid", 0)
+            up = fmt_uptime(int(info.get("uptime_sec", 0)))
+            print(f"{name:16s} RUNNING   pid {pid}, uptime {up}")
+        else:
+            print(f"{name:16s} STOPPED   Not started")
+            exit_code = 3
+    sys.exit(exit_code)
+elif action in ("restart", "start", "stop") and len(args) >= 2:
+    svc = args[1]
+    resp = call({"cmd": action, "service": svc})
+    if not resp.get("ok"):
+        print(resp.get("error", "failed"), file=sys.stderr)
+        sys.exit(1)
+    print(f"{svc}: {action}ed")
+else:
+    print(f"unsupported supervisorctl args: {args}", file=sys.stderr)
+    sys.exit(2)
+PY

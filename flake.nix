@@ -85,6 +85,7 @@
           runHook preInstall
           mkdir -p $out/bin
           cp target/armv7-unknown-linux-musleabihf/release/dsp_bridge $out/bin/dsp_bridge
+          cp target/armv7-unknown-linux-musleabihf/release/kobra-supervisor $out/bin/kobra-supervisor
           runHook postInstall
         '';
         meta.description = "Static ARMv7 musl Klipper DSP bridge & protocol adapter";
@@ -98,12 +99,82 @@
         cargoTestFlags = [ "--lib" ];
       };
 
+      uiSource = pkgs: pkgs.lib.fileset.toSource {
+        root = ./ui;
+        fileset = pkgs.lib.fileset.unions [
+          ./ui/Cargo.toml
+          ./ui/Cargo.lock
+          ./ui/assets
+          ./ui/crates
+        ];
+      };
+
+      uiAtelierArmv7 = pkgs: pkgs.stdenv.mkDerivation {
+        pname = "kobra-ui-atelier-armv7";
+        inherit version;
+        src = uiSource pkgs;
+        cargoDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./ui/Cargo.lock; };
+        nativeBuildInputs = [
+          pkgs.rustPlatform.cargoSetupHook
+          pkgs.cargo
+          pkgs.lld
+          pkgs.gnutar
+          pkgs.xz
+        ];
+        buildPhase = ''
+          runHook preBuild
+          export CARGO_NET_OFFLINE=true
+
+          RUST_DIST=${unpack pkgs "rustc-dist" (rustcTar pkgs)}/rustc-${rustVersion}-x86_64-unknown-linux-gnu/rustc
+          HOST_STD_DIST=${unpack pkgs "rust-host-std-dist" (rustHostStdTar pkgs)}/rust-std-${rustVersion}-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu
+          STD_DIST=${unpack pkgs "rust-std-dist" (rustStdTar pkgs)}/rust-std-${rustVersion}-armv7-unknown-linux-musleabihf/rust-std-armv7-unknown-linux-musleabihf
+
+          cp -r "$RUST_DIST" "$TMPDIR/rust"
+          chmod -R u+w "$TMPDIR/rust"
+          cp -r "$HOST_STD_DIST/lib/rustlib/x86_64-unknown-linux-gnu" "$TMPDIR/rust/lib/rustlib/"
+          cp -r "$STD_DIST/lib/rustlib/armv7-unknown-linux-musleabihf" "$TMPDIR/rust/lib/rustlib/"
+
+          LOADER=${pkgs.glibc.out}/lib/ld-linux-x86-64.so.2
+          LIBPATH="$TMPDIR/rust/lib:${pkgs.glibc.out}/lib:${pkgs.gcc.cc.lib}/lib:${pkgs.zlib.out}/lib"
+
+          cat > "$TMPDIR/rustc-wrap" <<EOF
+          #!/bin/sh
+          case " \$* " in
+            *" --target armv7-unknown-linux-musleabihf "*) ;;
+            *) set -- "\$@" -C linker-features=-lld ;;
+          esac
+          exec "$LOADER" --library-path "$LIBPATH" "$TMPDIR/rust/bin/rustc" "\$@"
+          EOF
+          chmod +x "$TMPDIR/rustc-wrap"
+          export RUSTC="$TMPDIR/rustc-wrap"
+          # In musl, dlopen/dlsym/dlclose live in libc.a; libloading passes -ldl,
+          # so provide an empty libdl.a (matching standard musl toolchains).
+          mkdir -p "$TMPDIR/musl-compat"
+          ar rcs "$TMPDIR/musl-compat/libdl.a"
+          export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="-C linker=${pkgs.lld}/bin/ld.lld -C linker-flavor=ld.lld -C link-self-contained=yes -L native=$TMPDIR/musl-compat"
+
+          cargo build --release --locked --offline \
+            --target armv7-unknown-linux-musleabihf \
+            -p kobra-ui-atelier \
+            --no-default-features --features device
+          runHook postBuild
+        '';
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out/bin
+          cp target/armv7-unknown-linux-musleabihf/release/kobra-ui-atelier $out/bin/kobra-ui-atelier
+          runHook postInstall
+        '';
+        meta.description = "Static ARMv7 musl Atelier Dark portrait (272x480) fbdev/touch UI";
+      };
+
       runtimeArmv7 = pkgs: import ./nix/runtime-armv7.nix { inherit pkgs; };
 
       fw = pkgs: import ./nix/firmware-bundle.nix {
         inherit pkgs;
         dspBridgeArmv7 = dspBridgeArmv7 pkgs;
         runtimeArmv7 = runtimeArmv7 pkgs;
+        uiAtelierArmv7 = uiAtelierArmv7 pkgs;
       };
 
       ui = pkgs: import ./nix/ui-prototypes.nix { inherit pkgs; };
@@ -117,14 +188,17 @@
         {
           default = f.bundle;
           firmware-bundle = f.bundle;
+          update-package = f.updatePackage;
           dsp-bridge-armv7 = dspBridgeArmv7 pkgs;
           dsp-bridge-host = dspBridgeHost pkgs;
           python3-runtime-armv7 = runtimeArmv7 pkgs;
           klipper-armv7 = f.klipperArmv7;
+          klipper-mcu-armv7 = f.klipperMcuArmv7;
           moonraker-armv7 = f.moonrakerArmv7;
           mainsail = f.mainsail;
 
           ui-atelier = u.uiAtelier;
+          ui-atelier-armv7 = uiAtelierArmv7 pkgs;
         });
 
       apps = forAll (pkgs:
@@ -205,19 +279,26 @@
             export PYTHONNOUSERSITE=1
             export PYTHONDONTWRITEBYTECODE=1
 
-            # 1. Verify Klipper v0.14.0 Python 3.11 imports & c_helper.so symbols in QEMU ARMv7.
+            # 1. Verify Klipper v0.14.0 Python 3.11 imports, numpy/shaper_calibrate & c_helper.so symbols in QEMU ARMv7.
             (
               cd "${bundle}/klipper/klippy"
               ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
                 --library-path "$libs" "$rt/usr/bin/python3.11" -c '
-import serial, jinja2, greenlet, cffi, zlib, chelper
+import serial, jinja2, greenlet, cffi, zlib, chelper, numpy
+from extras import shaper_calibrate, lis2dw
 m, l = chelper.get_ffi()
 assert l.free is not None
 p = l.trdispatch_alloc()
 l.free(p)
-print("KLIPPER_ARMV7_SMOKE_OK")
+a = numpy.fft.rfft(numpy.ones(64))
+assert len(a) == 33
+print("KLIPPER_ARMV7_SMOKE_OK numpy=" + numpy.__version__)
 '
             )
+
+            # 1b. Verify Klipper Linux host MCU (klipper_mcu for LIS2DW12 SPI accelerometers) in QEMU ARMv7.
+            (${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
+              --library-path "$libs" "${bundle}/bin/klipper_mcu.elf" -h 2>&1 || true) | grep -q "Usage:"
 
             # 2. Verify Moonraker v0.11.0 Python 3.11 imports, version lookup & compiled streaming_form_data._parser in QEMU ARMv7.
             ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
@@ -253,6 +334,15 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             # 4. Verify Mainsail static assets exist.
             test -f "${bundle}/mainsail/index.html"
 
+            # 5. Verify static ARMv7 kobra-supervisor and Atelier Dark UI in QEMU ARMv7.
+            ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "${bundle}/bin/kobra-supervisor" --help | grep -q "kobra-supervisor"
+            ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "${bundle}/bin/kobra-ui-atelier" \
+              --lang ru --scenario printing --screenshot "$TMPDIR/arm-atelier.png"
+            test -s "$TMPDIR/arm-atelier.png"
+
+            # 6. Verify bundle SHA-256 manifest passes cleanly.
+            (cd "${bundle}" && sha256sum -c manifest.sha256)
+
             touch "$out"
           '';
 
@@ -262,7 +352,7 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
           '';
 
           safe-firmware-tests = pkgs.runCommand "safe-firmware-unit-tests" {
-            nativeBuildInputs = [ pkgs.python3 pkgs.e2fsprogs pkgs.squashfsTools pkgs.git pkgs.openssh ];
+            nativeBuildInputs = [ pkgs.python3 pkgs.e2fsprogs pkgs.squashfsTools pkgs.git pkgs.openssh pkgs.util-linux pkgs.gnutar ];
           } ''
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./safe-firmware} -p 'test_*.py'
             touch "$out"

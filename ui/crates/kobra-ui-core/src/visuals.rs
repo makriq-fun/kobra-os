@@ -5,6 +5,7 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 #[derive(Debug, Clone, Copy)]
 pub enum VisualTheme {
     AtelierLight,
+    AtelierDark,
     TelemetryDark,
     KineticDark,
 }
@@ -198,6 +199,7 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
 
     let (bg_top, bg_bot, grid_col) = match theme {
         VisualTheme::AtelierLight => ([241, 236, 226], [229, 221, 208], [186, 177, 162, 110]),
+        VisualTheme::AtelierDark => ([28, 33, 44], [17, 20, 28], [62, 73, 96, 130]),
         VisualTheme::TelemetryDark => ([16, 24, 34], [10, 15, 22], [44, 72, 102, 120]),
         VisualTheme::KineticDark => ([30, 33, 50], [20, 22, 34], [76, 82, 118, 110]),
     };
@@ -352,6 +354,7 @@ pub fn render_bed_mesh_heatmap(
 
     let empty_bg = match theme {
         VisualTheme::AtelierLight => [234, 228, 217],
+        VisualTheme::AtelierDark => [18, 22, 30],
         VisualTheme::TelemetryDark => [15, 22, 32],
         VisualTheme::KineticDark => [28, 31, 46],
     };
@@ -393,9 +396,19 @@ pub fn render_bed_mesh_heatmap(
         }
     }
 
-    let c_low = [36, 112, 224];
-    let c_mid = [34, 192, 134];
-    let c_high = [238, 92, 46];
+    // Auto-scale heatmap to actual bed deviation (at least +-0.20 mm) so real
+    // tilted beds (e.g. -0.62..+0.73 mm on Kobra 2 Pro) show crisp topography.
+    let mut max_abs = 0.20f32;
+    for row in grid {
+        for &v in row {
+            if v.abs() > max_abs {
+                max_abs = v.abs();
+            }
+        }
+    }
+    let c_low = [52, 134, 242];
+    let c_mid = [46, 211, 140];
+    let c_high = [255, 107, 53];
 
     for py in 0..ih {
         let fy = (py as f32 / (ih - 1).max(1) as f32) * 4.0;
@@ -414,8 +427,7 @@ pub fn render_bed_mesh_heatmap(
             let bot = v01 + (v11 - v01) * tx;
             let val = top + (bot - top) * ty;
 
-            // Map -0.20..+0.20 mm
-            let norm = ((val + 0.18) / 0.36).clamp(0.0, 1.0);
+            let norm = ((val + max_abs) / (2.0 * max_abs)).clamp(0.0, 1.0);
             let mut rgb = if norm < 0.5 {
                 lerp_rgb(c_low, c_mid, norm * 2.0)
             } else {
@@ -481,6 +493,12 @@ pub fn render_thermal_chart(
             [222, 214, 200, 160],
             [232, 84, 30, 255],
             [37, 99, 235, 255],
+        ),
+        VisualTheme::AtelierDark => (
+            [16, 19, 25],
+            [38, 46, 61, 180],
+            [255, 107, 53, 255],
+            [76, 154, 255, 255],
         ),
         VisualTheme::TelemetryDark => (
             [13, 19, 28],
@@ -613,4 +631,54 @@ pub fn render_radial_gauge(
 
 fn width_or_size(s: u32) -> u32 {
     s
+}
+
+/// Decode a real PNG thumbnail (e.g. from Moonraker G-code metadata) into a Slint Image.
+pub fn decode_png_thumbnail(bytes: &[u8]) -> Option<Image> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let w = info.width;
+    let h = info.height;
+    let data = &buf[..info.buffer_size()];
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    match info.color_type {
+        png::ColorType::Rgba => {
+            if data.len() == rgba.len() {
+                rgba.copy_from_slice(data);
+            } else {
+                return None;
+            }
+        }
+        png::ColorType::Rgb => {
+            for (i, chunk) in data.chunks_exact(3).enumerate() {
+                rgba[i * 4] = chunk[0];
+                rgba[i * 4 + 1] = chunk[1];
+                rgba[i * 4 + 2] = chunk[2];
+                rgba[i * 4 + 3] = 255;
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for (i, chunk) in data.chunks_exact(2).enumerate() {
+                rgba[i * 4] = chunk[0];
+                rgba[i * 4 + 1] = chunk[0];
+                rgba[i * 4 + 2] = chunk[0];
+                rgba[i * 4 + 3] = chunk[1];
+            }
+        }
+        png::ColorType::Grayscale => {
+            for (i, &g) in data.iter().enumerate() {
+                rgba[i * 4] = g;
+                rgba[i * 4 + 1] = g;
+                rgba[i * 4 + 2] = g;
+                rgba[i * 4 + 3] = 255;
+            }
+        }
+        _ => return None,
+    }
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
+    buffer.make_mut_bytes().copy_from_slice(&rgba);
+    Some(Image::from_rgba8(buffer))
 }

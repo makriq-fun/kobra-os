@@ -2123,7 +2123,10 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 name = "kobra-ui-atelier"
 version = "0.1.0"
 dependencies = [
+ "fontique",
  "kobra-ui-core",
+ "libc",
+ "serde_json",
  "slint",
  "slint-build",
 ]
@@ -2132,8 +2135,10 @@ dependencies = [
 name = "kobra-ui-core"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "png 0.17.16",
  "qrcode",
+ "serde_json",
  "slint",
 ]
 
