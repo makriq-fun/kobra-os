@@ -53,10 +53,9 @@ The private SSH key is intentionally not committed. Generate a new key, add its 
 - `exploit/recovery_update.bin` — recovery payload (2,780,736 bytes): root shell + dropbear + SSH key.
 - `exploit/payload/etc/init.d/S99swupdate_autorun` — first 423-byte bootstrap; stock `/etc/rc.local` untouched.
 - `exploit/payload/opt/bin/rootshell` — static ARM shell server.
-- `recovery_payload/` — recovery S99 (1,236 bytes), `opt/sbin/dropbear`, glibc 2.27 libs, host keys, `authorized_keys`.
+- `recovery_payload/` — recovery S99 (1,236 bytes), `opt/sbin/dropbear`, glibc 2.27 libs, host keys. The package ships no `authorized_keys`: dropbear runs with `-s`, so add your own public key to `/root/.ssh/authorized_keys` on the printer first.
 - `hardened_S99swupdate_autorun` — hardened S99 (1,243 bytes): dropbear only, no rootshell autostart.
 - `dropbear_pkg.tar.gz` — dropbear + glibc 2.27 package.
-- `exploit/id_ed25519*` — SSH key authorized in `/root/.ssh/authorized_keys`.
 - `exploit/update_rc_local.bin` — older, riskier variant that replaces `/etc/rc.local`.
 - `exploit/build_update_bin.py` — builds the encrypted `update.bin`.
 - `exploit/rootshell.c` — source of the static shell server.

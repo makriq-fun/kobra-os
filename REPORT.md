@@ -296,7 +296,7 @@ host=pc
 Для восстановления собран `exploit/recovery_update.bin` (2 780 736 байт, SHA-256 `fce6c1df...`):
 
 - возвращает `/opt/bin/rootshell` и запускает его на 2323;
-- ставит `/opt/sbin/dropbear` + glibc 2.27 в `/opt/lib`, symlink'и NSS, host keys и `/root/.ssh/authorized_keys`;
+- ставит `/opt/sbin/dropbear` + glibc 2.27 в `/opt/lib`, symlink'и NSS и host keys; клиентский `authorized_keys` в пакет не входит — свой ключ добавляется на принтере;
 - пишет recovery-версию `S99swupdate_autorun` (1 236 байт, md5 `52f168...`), `.stock` (234 байта) не трогает;
 - `/etc/rc.local` не меняет.
 
@@ -564,11 +564,10 @@ tar zxf setup.tar.gz
 - `exploit/recovery_update.bin` — recovery-payload (2 780 736 байт), SHA-256 `fce6c1df...`; rootshell + dropbear + ключ.
 - `exploit/update_rc_local.bin` — старый вариант с заменой `/etc/rc.local` (9 488 байт, не рекомендуется).
 - `exploit/payload/` — `etc/init.d/S99swupdate_autorun` (423 байта), `.stock`, `opt/bin/rootshell`.
-- `recovery_payload/` — recovery-версия `S99` (1 236 байт), `opt/bin/rootshell`, `opt/sbin/dropbear`, `opt/lib/*2.27*`, host keys, `authorized_keys`.
+- `recovery_payload/` — recovery-версия `S99` (1 236 байт), `opt/bin/rootshell`, `opt/sbin/dropbear`, `opt/lib/*2.27*`, host keys.
 - `hardened_S99swupdate_autorun` — hardened `S99` (1 243 байта, md5 `a411da7d...`), без автозапуска rootshell.
 - `dropbear_pkg.tar.gz`, `dropbear_pkg/` — dropbear + glibc 2.27 package.
 - `exploit/build_update_bin.py` — сборщик.
-- `exploit/id_ed25519.pub` — публичный ключ, authorized в `/root/.ssh/authorized_keys`; приватный `id_ed25519` в репозиторий не коммитится.
 - `persist_S99.sh` — старый вариант автозапуска dropbear без recovery-симлинков.
 - `artifacts/proof/` — декомпиляция, логи, извлечённые файлы, ZIP, маркер, `recovery_session.txt`, `hardening_session.txt`.
 - `artifacts/decomp`, `decomp2` — полная декомпиляция затронутых функций.
