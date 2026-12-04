@@ -99,7 +99,7 @@ class EmmcTests(unittest.TestCase):
         self.env = os.environ | {"PATH": f"{self.work}:{os.environ['PATH']}",
                                  "KOBRA_FIXTURE": str(self.work)}
         fake = self.work / "ssh"
-        fake.write_text(FAKE_SSH)
+        fake.write_text(f"#!{sys.executable}\n" + FAKE_SSH.split("\n", 1)[1])
         fake.chmod(0o700)
 
     def fixture(self):

@@ -4,6 +4,7 @@ set -eu
 umask 077
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 state=/tmp/kobra-rescue-once
+stack=/mnt/UDISK/.kobra-klipper/bundle/bin/kobra-stack
 [ -r "$state/boot-id" ] || exit 1
 cmp -s "$state/boot-id" /proc/sys/kernel/random/boot_id || exit 1
 case "${SSH_ORIGINAL_COMMAND:-}" in
@@ -53,16 +54,14 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     qualify-mmap) exec /etc/kobra-rescue/dsp_bridge qualify mmap ;;
     qualify-rpmsg) exec /etc/kobra-rescue/dsp_bridge qualify rpmsg ;;
     qualify-queries) exec /etc/kobra-rescue/dsp_bridge qualify queries 0x4784c000 /etc/kobra-rescue/dsp_dictionary.json ;;
-    qualify-klipper) exec /etc/kobra-rescue/run-klipper-trial.sh ;;
-    klipper-start) exec /etc/kobra-rescue/klipper-session.sh start ;;
-    klipper-start-override) exec /etc/kobra-rescue/klipper-session.sh start-override ;;
-    klipper-rpc) exec /etc/kobra-rescue/klipper-session.sh rpc ;;
-    klipper-status) exec /etc/kobra-rescue/klipper-session.sh status ;;
-    klipper-estop) exec /etc/kobra-rescue/klipper-session.sh estop ;;
-    klipper-stop) exec /etc/kobra-rescue/klipper-session.sh stop ;;
-    klipper-put-cfg) exec /etc/kobra-rescue/klipper-session.sh put-cfg ;;
-    klipper-put-gcode) exec /etc/kobra-rescue/klipper-session.sh put-gcode ;;
-    klipper-logs) exec /etc/kobra-rescue/klipper-session.sh logs ;;
+    stack-start) exec "$stack" start ;;
+    stack-stop) exec "$stack" stop ;;
+    stack-status) exec "$stack" status ;;
+    stack-estop) exec "$stack" estop ;;
+    stack-logs) exec "$stack" logs ;;
+    stack-restart-klipper) exec "$stack" restart-klipper ;;
+    stack-restart-moonraker) exec "$stack" restart-moonraker ;;
+    stack-reset-configs) exec "$stack" reset-configs ;;
     kmsg-capture) exec /etc/kobra-rescue/dsp_bridge kmsg-capture 25 ;;
     dmesg-tail) dmesg | tail -n 80 ;;
     *) exit 2 ;;

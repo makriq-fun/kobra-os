@@ -35,21 +35,29 @@ def generate(
     layer_h=0.20,
     line_w=0.42,
     skip_home=False,
+    calibrate_mesh=False,
 ):
     lines = []
     emit = lines.append
 
-    emit("; Kobra 2 Pro Klipper 28f60f7e First-Print Calibration Tile")
+    emit("; Kobra 2 Pro Klipper v0.14.0 Calibration Tile")
     emit(f"; Size: {size:.1f}x{size:.1f}x{layers * layer_h:.2f} mm, center=({cx:.1f},{cy:.1f})")
     emit(f"; Temps: hotend={hotend_temp}C bed={bed_temp}C fan={fan_speed}/255")
     emit("G90 ; absolute XYZ")
     emit("M83 ; relative extrusion")
     emit("M106 S0 ; part fan off for first layer")
     emit(f"M140 S{bed_temp}")
-    emit(f"M104 S{hotend_temp}")
-    if not skip_home:
+    if calibrate_mesh:
+        emit("M104 S150 ; non-oozing standby during mesh")
         emit("G28")
-        emit("BED_MESH_PROFILE LOAD=default")
+        emit(f"M190 S{bed_temp}")
+        emit("BED_MESH_CALIBRATE")
+        emit(f"M104 S{hotend_temp}")
+    else:
+        emit(f"M104 S{hotend_temp}")
+        if not skip_home:
+            emit("G28")
+            emit("BED_MESH_PROFILE LOAD=default")
     emit("G1 Z10.0 F600")
     emit("G1 X10.0 Y20.0 F3600")
     emit(f"M190 S{bed_temp}")
@@ -186,6 +194,7 @@ def main():
     p.add_argument("--size", type=float, default=20.0)
     p.add_argument("--layers", type=int, default=16)
     p.add_argument("--skip-home", action="store_true")
+    p.add_argument("--calibrate-mesh", action="store_true")
     args = p.parse_args()
     generate(
         args.output,
@@ -195,6 +204,7 @@ def main():
         size=args.size,
         layers=args.layers,
         skip_home=args.skip_home,
+        calibrate_mesh=args.calibrate_mesh,
     )
 
 
