@@ -51,14 +51,14 @@ USAGE:\n\
   dsp_bridge qualify wdt-test-reset SECONDS\n\
   dsp_bridge qualify handshake|identify REVIEWED_HEX_DMA\n\
   dsp_bridge qualify queries REVIEWED_HEX_DMA REVIEWED_JSON\n\
-  dsp_bridge qualify bridge REVIEWED_HEX_DMA PTY_LINK\n\
+  dsp_bridge qualify bridge|bridge-r528 REVIEWED_HEX_DMA PTY_LINK\n\
   dsp_bridge wdt-guard STATE_DIR MAX_UPTIME STARTUP_GRACE LEASE WDT_TIMEOUT\n\
   dsp_bridge probe --share-only    read the DSP descriptor\n\
   dsp_bridge probe --map-ro        verify the already selected factory RO mapping\n\
   dsp_bridge stock-observe SECONDS  read and decode live factory KBUF traffic\n\
   dsp_bridge kmsg-capture SECONDS  stream read-only kernel records to stdout\n\
   dsp_bridge selftest [options]    run on-target protocol/PTY checks\n\
-  dsp_bridge simulate SOCKET [--drop-doorbells]\n\
+  dsp_bridge simulate SOCKET [--drop-doorbells] [--patch-r528-dict]\n\
   dsp_bridge sim-probe SOCKET\n\
   dsp_bridge version | help\n\
 \n\
@@ -692,13 +692,34 @@ fn main() -> ExitCode {
         };
     }
     if cmd == "simulate" || cmd == "sim-probe" {
-        let result = match (cmd, &argv[2..]) {
-            ("simulate", [socket]) => dsp_bridge::sim::run(socket.as_ref(), false),
-            ("simulate", [socket, flag]) if flag == "--drop-doorbells" => {
-                dsp_bridge::sim::run(socket.as_ref(), true)
+        let result = if cmd == "sim-probe" {
+            match &argv[2..] {
+                [socket] => dsp_bridge::sim::probe(socket.as_ref()),
+                _ => Err(Error::invalid("sim-probe requires a Unix socket path")),
             }
-            ("sim-probe", [socket]) => dsp_bridge::sim::probe(socket.as_ref()),
-            _ => Err(Error::invalid("simulation requires a Unix socket path")),
+        } else {
+            let Some(socket) = argv.get(2) else {
+                eprintln!("dsp_bridge: simulation requires a Unix socket path");
+                return ExitCode::from(1);
+            };
+            let mut drop_doorbells = false;
+            let mut patch_r528 = false;
+            let mut bad_flag = None;
+            for flag in &argv[3..] {
+                match flag.as_str() {
+                    "--drop-doorbells" => drop_doorbells = true,
+                    "--patch-r528-dict" => patch_r528 = true,
+                    other => {
+                        bad_flag = Some(other.to_string());
+                        break;
+                    }
+                }
+            }
+            if let Some(flag) = bad_flag {
+                Err(Error::invalid(format!("unknown simulate flag: {flag}")))
+            } else {
+                dsp_bridge::sim::run(socket.as_ref(), drop_doorbells, patch_r528)
+            }
         };
         return match result {
             Ok(()) => ExitCode::SUCCESS,

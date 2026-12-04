@@ -40,9 +40,12 @@ pkgs.runCommand "klipper-armv7-${builtins.substring 0 8 revision}" {
       raise SystemExit("Klipper C helper source list is missing")
   PY
     mapfile -t sources < "$TMPDIR/chelper-sources"
-    # Resolve libc against the bundle's Python process at load time.
+    # Link explicitly against the bundle's glibc 2.28 shared libraries so
+    # cffi dlsym(c_helper.so, "free") and math/pthread symbols resolve cleanly.
     ${cc}/bin/${cc.targetPrefix}cc -Wall -O2 -shared -fPIC -nostdlib \
-      -Wl,--build-id=none -o c_helper.so "''${sources[@]}" -lgcc
+      -Wl,--build-id=none -L"$out/runtime/lib/arm-linux-gnueabihf" \
+      -Wl,--no-as-needed -o c_helper.so "''${sources[@]}" \
+      -l:libc.so.6 -l:libm.so.6 -l:libpthread.so.0 -lgcc
   )
   cat > "$out/python-armhf" <<'SH'
   #!/bin/sh

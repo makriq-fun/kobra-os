@@ -8,12 +8,12 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::bridge::{install_signal_handlers, pump, STOP};
+use crate::bridge::{install_signal_handlers, pump_with_rewriter, STOP};
 use crate::dsp::Doorbell;
 use crate::error::{Error, Result};
 use crate::ffi::RawFd;
 use crate::host::HostIo;
-use crate::klipper::{KlipperClient, Link, LinkStats};
+use crate::klipper::{patch_r528_dictionary, IdentifyRewriter, KlipperClient, Link, LinkStats};
 use crate::ring::{advance_consumer, distance, SharedRing, DATA_LEN, DATA_START, PAGE_SIZE};
 
 #[repr(align(4096))]
@@ -192,21 +192,52 @@ impl Link for SimLink {
     }
 }
 
-pub fn run(socket: &Path, drop_doorbells: bool) -> Result<()> {
+pub fn run(socket: &Path, drop_doorbells: bool, patch_r528_dict: bool) -> Result<()> {
     install_signal_handlers();
     let mut host = HostIo::open_pty()?;
     let mut link = SimLink::open(socket, drop_doorbells)?;
+    let rewriter = if patch_r528_dict {
+        let mut client = KlipperClient::new(&mut link);
+        client.identify_bounded(250, 12_000)?;
+        while client.next_frame(20)?.is_some() {}
+        let patched = patch_r528_dictionary(client.dictionary())?;
+        Some(IdentifyRewriter::new(patched))
+    } else {
+        None
+    };
     println!("PTY_READY {}", host.slave_path().unwrap());
     io::stdout().flush()?;
-    pump(
+    pump_with_rewriter(
         &mut host,
         &mut link,
         65536,
         Duration::ZERO,
         &STOP,
+        rewriter,
         || Ok(()),
     )?;
     Ok(())
+}
+
+impl Link for &mut SimLink {
+    fn send(&mut self, data: &[u8]) -> Result<usize> {
+        (**self).send(data)
+    }
+    fn recv(&mut self, data: &mut [u8]) -> Result<usize> {
+        (**self).recv(data)
+    }
+    fn wait_event(&mut self, timeout_ms: i32) -> Result<bool> {
+        (**self).wait_event(timeout_ms)
+    }
+    fn fd(&self) -> Option<RawFd> {
+        (**self).fd()
+    }
+    fn stats(&self) -> LinkStats {
+        (**self).stats()
+    }
+    fn check_health(&mut self) -> Result<()> {
+        (**self).check_health()
+    }
 }
 
 pub fn probe(socket: &Path) -> Result<()> {

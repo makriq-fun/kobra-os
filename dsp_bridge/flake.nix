@@ -136,7 +136,7 @@
           cd "$bundle/klippy"
           ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$runtime/lib/arm-linux-gnueabihf/ld-2.28.so" \
             --library-path "$runtime/lib/arm-linux-gnueabihf:$runtime/usr/lib/arm-linux-gnueabihf" \
-            "$runtime/usr/bin/python2.7" -c 'import serial, jinja2, greenlet, chelper, zlib; chelper.get_ffi()'
+            "$runtime/usr/bin/python2.7" -c 'import serial, jinja2, greenlet, chelper, zlib; m, l = chelper.get_ffi(); assert l.free is not None; p = l.trdispatch_alloc(); l.free(p)'
           touch "$out"
         '';
         protocol = pkgs.runCommand "dsp-simulator-protocol" { nativeBuildInputs = [ pkgs.python3 ]; } ''

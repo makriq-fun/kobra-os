@@ -7,12 +7,12 @@ use std::{
 };
 
 use crate::{
-    bridge::{install_signal_handlers, pump, STOP},
+    bridge::{install_signal_handlers, pump_with_rewriter, STOP},
     dsp::{validate_layout, AddrSource, DspConfig, DspTransport},
     error::{Error, Result},
     host::HostIo,
     kbuf::Kbuf,
-    klipper::{KlipperClient, Link},
+    klipper::{patch_r528_dictionary, IdentifyRewriter, KlipperClient, Link},
     lock::InstanceLock,
     pty::PtyLink,
     rpmsg::RpmsgEndpoint,
@@ -38,12 +38,14 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         [stage, secs] if stage == "wdt-test-reset" => (None, Some(secs.as_str())),
         [stage, pa] if matches!(stage.as_str(), "handshake" | "identify") => (Some(pa), None),
-        [stage, pa, reference] if matches!(stage.as_str(), "queries" | "bridge") => {
+        [stage, pa, reference]
+            if matches!(stage.as_str(), "queries" | "bridge" | "bridge-r528") =>
+        {
             (Some(pa), Some(reference.as_str()))
         }
         _ => {
             return Err(Error::invalid(
-                "qualify descriptor|mmap|kbuf|rpmsg; qualify wdt-test-reset SECONDS; qualify handshake|identify REVIEWED_HEX_DMA; qualify queries REVIEWED_HEX_DMA REVIEWED_JSON; qualify bridge REVIEWED_HEX_DMA PTY_LINK",
+                "qualify descriptor|mmap|kbuf|rpmsg; qualify wdt-test-reset SECONDS; qualify handshake|identify REVIEWED_HEX_DMA; qualify queries REVIEWED_HEX_DMA REVIEWED_JSON; qualify bridge|bridge-r528 REVIEWED_HEX_DMA PTY_LINK",
             ))
         }
     };
@@ -81,7 +83,12 @@ pub fn run(args: &[String]) -> Result<()> {
     if crate::proc::app_running()? {
         return Err(Error::busy("factory app still owns the DSP"));
     }
-    if now > 150 {
+    let max_uptime = fs::read_to_string(format!("{STATE}/max-uptime"))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&v| (60..=7200).contains(&v))
+        .unwrap_or(150);
+    if now > max_uptime {
         return Err(Error::invalid(
             "too late in the boot for a bounded qualification stage",
         ));
@@ -192,9 +199,19 @@ pub fn run(args: &[String]) -> Result<()> {
         verified.ok_or_else(|| Error::invalid("reviewed DMA address required"))?,
     )?;
 
-    if stage == "bridge" {
+    if stage == "bridge" || stage == "bridge-r528" {
         let pty_link_path = extra.unwrap();
         transport.wait_handshake()?;
+        let rewriter = if stage == "bridge-r528" {
+            let mut client = KlipperClient::new(&mut transport);
+            client.identify_bounded(250, 12_000)?;
+            // Drain any trailing 5-byte ACK frame emitted by DSP after the final identify chunk.
+            while client.next_frame(20)?.is_some() {}
+            let patched = patch_r528_dictionary(client.dictionary())?;
+            Some(IdentifyRewriter::new(patched))
+        } else {
+            None
+        };
         install_signal_handlers();
         let mut host = HostIo::open_pty()?;
         let slave = host
@@ -204,12 +221,13 @@ pub fn run(args: &[String]) -> Result<()> {
         let _link = PtyLink::create(pty_link_path, &slave)?;
         println!("PTY_READY {slave}");
         let _ = std::io::stdout().flush();
-        let pump_res = pump(
+        let pump_res = pump_with_rewriter(
             &mut host,
             &mut transport,
             65536,
             Duration::from_secs(2),
             &STOP,
+            rewriter,
             || Ok(()),
         );
         let stats = transport.stats();

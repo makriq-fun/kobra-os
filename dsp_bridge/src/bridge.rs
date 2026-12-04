@@ -13,7 +13,7 @@ use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
 use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{Link, LinkStats, MESSAGE_SYNC};
+use crate::klipper::{IdentifyRewriter, Link, LinkStats, MESSAGE_SYNC};
 use crate::lock::InstanceLock;
 use crate::proc;
 use crate::pty::PtyLink;
@@ -157,6 +157,18 @@ pub(crate) fn pump<L: Link>(
     limit: usize,
     reconnect_grace: Duration,
     stop: &AtomicBool,
+    on_tick: impl FnMut() -> Result<()>,
+) -> Result<LinkStats> {
+    pump_with_rewriter(host, dsp, limit, reconnect_grace, stop, None, on_tick)
+}
+
+pub(crate) fn pump_with_rewriter<L: Link>(
+    host: &mut HostIo,
+    dsp: &mut L,
+    limit: usize,
+    reconnect_grace: Duration,
+    stop: &AtomicBool,
+    mut rewriter: Option<IdentifyRewriter>,
     mut on_tick: impl FnMut() -> Result<()>,
 ) -> Result<LinkStats> {
     if limit == 0 {
@@ -212,6 +224,9 @@ pub(crate) fn pump<L: Link>(
                 Ok(n) => {
                     seen_host = true;
                     disconnect = None;
+                    if let Some(rw) = rewriter.as_mut() {
+                        rw.observe_host(&buffer[..n]);
+                    }
                     to_dsp.extend(&buffer[..n]);
                 }
                 Err(e) if e.is_eio() => disconnected = true,
@@ -253,7 +268,13 @@ pub(crate) fn pump<L: Link>(
         if to_host.len() < limit {
             let room = buffer.len().min(limit - to_host.len());
             let n = dsp.recv(&mut buffer[..room])?;
-            to_host.extend(&buffer[..n]);
+            if n != 0 {
+                if let Some(rw) = rewriter.as_mut() {
+                    rw.process_dsp(&buffer[..n], &mut to_host);
+                } else {
+                    to_host.extend(&buffer[..n]);
+                }
+            }
         }
         let sent = drain_framed(&mut to_dsp, &mut partial_since, PARTIAL_FLUSH, |bytes| {
             dsp.send(bytes)
