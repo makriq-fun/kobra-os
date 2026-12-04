@@ -1,0 +1,816 @@
+import {
+    AtelierTheme, FileItemData, HistoryItemData, ProfileItemData,
+    WifiItemData, MacroItemData, LogItemData
+} from "theme.slint";
+import {
+    AtelierCard, TactileButton, ConfirmDialog, PasswordKeyboardDialog, SimDrawerOverlay
+} from "components.slint";
+import { AtelierHomeScreen } from "screen_home.slint";
+import { AtelierFilesScreen } from "screen_files.slint";
+import { AtelierControlScreen } from "screen_control.slint";
+import { AtelierCalibrateScreen } from "screen_calibrate.slint";
+import { AtelierSystemScreen } from "screen_system.slint";
+
+component DockItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active;
+    callback clicked();
+
+    height: 46px;
+    background: root.active ? AtelierTheme.surface : (ta.pressed ? AtelierTheme.well : transparent);
+    border-radius: 7px;
+    border-width: root.active ? 1px : 0px;
+    border-color: AtelierTheme.border;
+    animate background { duration: 100ms; }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    // Top vermilion active indicator bar
+    if root.active : Rectangle {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: AtelierTheme.accent;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 17px;
+                height: 17px;
+                colorize: root.active ? AtelierTheme.accent : AtelierTheme.ink-muted;
+            }
+        }
+        Text {
+            text: root.label;
+            font-family: AtelierTheme.font-sans;
+            font-size: 8.5px;
+            font-weight: root.active ? 700 : 600;
+            color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component AtelierWindow inherits Window {
+    title: "Kobra 2 Pro — Atelier (272×480)";
+    width: 272px;
+    height: 480px;
+    background: AtelierTheme.bg;
+
+    // Navigation: 0=Home, 1=Files, 2=Control, 3=Calib, 4=System
+    in-out property <int> active-nav: 0;
+    in-out property <int> files-subtab: 0;
+    in-out property <int> control-subtab: 0;
+    in-out property <int> calib-subtab: 0;
+    in-out property <int> system-subtab: 0;
+
+    // Modals & Overlays
+    in-out property <bool> sim-drawer-open: false;
+    in-out property <int> confirm-kind: 0;
+    in-out property <string> pending-delete-id: "";
+    in-out property <string> pending-delete-name: "";
+    in-out property <bool> wifi-pwd-open: false;
+    in-out property <string> wifi-pwd-ssid: "";
+
+    // State
+    in property <int> state-code: 1;
+    in property <string> state-label: "Готов";
+    in property <int> init-progress: 100;
+    in property <string> init-stage: "";
+    in property <string> error-code: "";
+    in property <string> error-message: "";
+    in property <int> reconnect-sec: 0;
+    in property <bool> screen-asleep: false;
+    in property <int> brightness-pct: 85;
+
+    // Banner
+    in property <bool> has-banner: false;
+    in property <int> banner-level: 0;
+    in property <string> banner-title: "";
+    in property <string> banner-detail: "";
+
+    // Thermal & Motion
+    in property <string> ext-cur: "26";
+    in property <string> ext-tgt: "0";
+    in property <float> ext-power: 0.0;
+    in property <string> bed-cur: "25";
+    in property <string> bed-tgt: "0";
+    in property <float> bed-power: 0.0;
+    in property <image> thermal-chart;
+    in property <int> part-fan-pct: 0;
+    in property <bool> hotend-fan-on: false;
+    in property <bool> board-fan-on: false;
+    in property <bool> can-extrude: false;
+    in property <string> pos-x: "86.0";
+    in property <string> pos-y: "97.0";
+    in property <string> pos-z: "10.0";
+    in property <bool> homed-xyz: true;
+    in property <bool> motors-on: true;
+    in property <string> xyz-summary: "XYZ Homed";
+    in property <string> mesh-summary: "Mesh Δ0.14mm";
+
+    // Print
+    in property <string> job-name: "";
+    in property <image> job-thumb;
+    in property <float> job-progress: 0.0;
+    in property <string> job-pct-str: "0%";
+    in property <string> job-layer-str: "0/0";
+    in property <string> job-elapsed-str: "00:00:00";
+    in property <string> job-remaining-str: "00:00:00";
+    in property <int> job-speed-pct: 100;
+    in property <int> job-flow-pct: 100;
+    in property <string> featured-id: "";
+    in property <string> featured-name: "";
+    in property <string> featured-meta: "";
+    in property <image> featured-thumb;
+
+    // Files & History
+    in property <bool> usb-mounted: true;
+    in property <[FileItemData]> internal-files;
+    in property <[FileItemData]> usb-files;
+    in property <[HistoryItemData]> history-items;
+
+    // Filament & Profiles
+    in property <int> filament-state-code: 0;
+    in property <int> filament-progress: 0;
+    in property <string> filament-status-text: "";
+    in property <int> active-profile-idx: 0;
+    in property <[ProfileItemData]> profiles;
+
+    // Calibration
+    in property <image> mesh-image;
+    in property <bool> mesh-loaded: true;
+    in property <string> mesh-min: "-0.072";
+    in property <string> mesh-max: "+0.068";
+    in property <string> mesh-range: "0.140 mm";
+    in property <bool> mesh-probing: false;
+    in property <string> mesh-probe-status: "";
+    in property <string> z-offset-str: "+0.400";
+    in property <string> pa-str: "0.020";
+    in property <string> pid-ext-str: "";
+    in property <string> pid-bed-str: "";
+    in property <bool> pid-running: false;
+    in property <int> pid-progress: 0;
+    in property <string> pid-status-text: "";
+    in property <string> shaper-x-type: "mzv";
+    in property <string> shaper-x-freq: "68.6";
+    in property <string> shaper-y-type: "mzv";
+    in property <string> shaper-y-freq: "62.0";
+    in property <bool> accel-supported: false;
+    in property <bool> shaper-running: false;
+    in property <int> shaper-progress: 0;
+    in property <string> shaper-status-text: "";
+    in property <bool> unsaved-changes: false;
+
+    // Network, Settings, System
+    in property <bool> wifi-enabled: true;
+    in property <bool> wifi-connected: true;
+    in property <bool> wifi-scanning: false;
+    in property <string> wifi-ssid: "";
+    in property <string> ip-address: "192.168.3.45";
+    in property <string> mainsail-url: "http://192.168.3.45/";
+    in property <image> qr-image;
+    in property <[WifiItemData]> wifi-networks;
+    in property <int> screen-off-min: 15;
+    in property <bool> sound-enabled: true;
+    in property <bool> buzzer-supported: true;
+    in property <bool> is-ru: true;
+    in property <[MacroItemData]> macros;
+    in property <string> ram-str: "";
+    in property <float> ram-ratio: 0.7;
+    in property <string> cpu-str: "";
+    in property <string> disk-str: "";
+    in property <string> versions-str: "";
+    in property <[LogItemData]> logs;
+
+    // Localized Strings
+    in property <string> l-nav-home;
+    in property <string> l-nav-files;
+    in property <string> l-nav-control;
+    in property <string> l-nav-calib;
+    in property <string> l-nav-system;
+    in property <string> l-estop-short;
+    in property <string> l-nozzle;
+    in property <string> l-bed;
+    in property <string> l-fan;
+    in property <string> l-speed;
+    in property <string> l-flow;
+    in property <string> l-zoff;
+    in property <string> l-pause;
+    in property <string> l-resume;
+    in property <string> l-cancel;
+    in property <string> l-print;
+    in property <string> l-delete;
+    in property <string> l-reprint;
+    in property <string> l-cooldown;
+    in property <string> l-preheat;
+    in property <string> l-elapsed;
+    in property <string> l-remaining;
+    in property <string> l-layer;
+    in property <string> l-internal;
+    in property <string> l-usb;
+    in property <string> l-history;
+    in property <string> l-no-usb;
+    in property <string> l-eject-usb;
+    in property <string> l-axes;
+    in property <string> l-filament;
+    in property <string> l-profiles;
+    in property <string> l-home-all;
+    in property <string> l-home-xy;
+    in property <string> l-home-z;
+    in property <string> l-motors-off;
+    in property <string> l-load;
+    in property <string> l-unload;
+    in property <string> l-extrude;
+    in property <string> l-retract;
+    in property <string> l-cold-warn;
+    in property <string> l-save;
+    in property <string> l-mesh;
+    in property <string> l-pid;
+    in property <string> l-shaper;
+    in property <string> l-probe-mesh;
+    in property <string> l-clear;
+    in property <string> l-range;
+    in property <string> l-save-config;
+    in property <string> l-unsaved;
+    in property <string> l-pid-hotend;
+    in property <string> l-pid-bed;
+    in property <string> l-shaper-auto;
+    in property <string> l-shaper-missing;
+    in property <string> l-wifi;
+    in property <string> l-settings;
+    in property <string> l-macros;
+    in property <string> l-diag;
+    in property <string> l-scan;
+    in property <string> l-disconnect;
+    in property <string> l-scan-qr;
+    in property <string> l-enter-pwd;
+    in property <string> l-connect;
+    in property <string> l-brightness;
+    in property <string> l-timeout;
+    in property <string> l-sleep-now;
+    in property <string> l-tap-wake;
+    in property <string> l-sound;
+    in property <string> l-hw-unsupported;
+    in property <string> l-lang;
+    in property <string> l-never;
+    in property <string> l-min;
+    in property <string> l-restart-klipper;
+    in property <string> l-restart-moonraker;
+    in property <string> l-reboot;
+    in property <string> l-retry;
+    in property <string> l-all;
+    in property <string> l-errors;
+    in property <string> l-confirm-cancel-t;
+    in property <string> l-confirm-cancel-b;
+    in property <string> l-confirm-delete-t;
+    in property <string> l-yes;
+    in property <string> l-no;
+    in property <string> l-estop-title;
+    in property <string> l-estop-desc;
+    in property <string> l-offline-title;
+    in property <string> l-offline-desc;
+    in property <string> l-init-title;
+    in property <string> l-sim-title;
+    in property <string> l-sim-recovery;
+
+    callback user-touch();
+    callback emergency-stop();
+    callback delta-extruder(int);
+    callback delta-bed(int);
+    callback delta-speed(int);
+    callback delta-flow(int);
+    callback delta-fan(int);
+    callback delta-z-offset(float);
+    callback preheat-pla();
+    callback preheat-petg();
+    callback cooldown();
+    callback pause-resume();
+    callback cancel-print();
+    callback start-print(string);
+    callback delete-file(string);
+    callback reprint(string);
+    callback eject-usb();
+    callback jog(string, float);
+    callback home-all();
+    callback home-xy();
+    callback home-z();
+    callback motors-off();
+    callback select-profile(int);
+    callback apply-profile(int);
+    callback edit-profile-delta(int, string, int);
+    callback filament-load();
+    callback filament-unload();
+    callback filament-cancel();
+    callback manual-extrude(float);
+    callback start-bed-mesh();
+    callback clear-bed-mesh();
+    callback adjust-pa(float);
+    callback start-pid-hotend(int);
+    callback start-pid-bed(int);
+    callback cycle-shaper-x-type();
+    callback adjust-shaper-x-freq(float);
+    callback cycle-shaper-y-type();
+    callback adjust-shaper-y-freq(float);
+    callback start-shaper-auto();
+    callback save-config();
+    callback toggle-wifi();
+    callback scan-wifi();
+    callback connect-wifi(string, string);
+    callback disconnect-wifi();
+    callback delta-brightness(int);
+    callback set-screen-off(int);
+    callback sleep-now();
+    callback wake-screen();
+    callback toggle-sound();
+    callback set-language(string);
+    callback run-macro(string);
+    callback restart-klipper();
+    callback restart-moonraker();
+    callback reboot-soc();
+    callback retry-connection();
+    callback clear-banner();
+    callback clear-logs();
+    callback pick-scenario(string);
+    callback toggle-usb();
+    callback cycle-hw();
+
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if ev.text == Key.F1 { root.pick-scenario("init"); return accept; }
+            if ev.text == Key.F2 { root.pick-scenario("ready"); return accept; }
+            if ev.text == Key.F3 { root.pick-scenario("heating"); return accept; }
+            if ev.text == Key.F4 { root.pick-scenario("printing"); return accept; }
+            if ev.text == Key.F5 { root.pick-scenario("paused"); return accept; }
+            if ev.text == Key.F6 { root.pick-scenario("complete"); return accept; }
+            if ev.text == Key.F7 { root.pick-scenario("error"); return accept; }
+            if ev.text == Key.F8 { root.pick-scenario("estop"); return accept; }
+            if ev.text == Key.F9 { root.pick-scenario("disconnected"); return accept; }
+            if ev.text == Key.F10 { root.toggle-usb(); return accept; }
+            if ev.text == Key.F11 { root.cycle-hw(); return accept; }
+            if ev.text == Key.F12 { root.sim-drawer-open = !root.sim-drawer-open; return accept; }
+            reject
+        }
+
+        // =====================================================================
+        // PORTRAIT ATELIER SHELL (272 x 480):
+        //   Top Status Ribbon (34px) + Editorial Workspace (392px) + Bottom 5-Station Dock (54px)
+        // =====================================================================
+        VerticalLayout {
+            // Top Tactile Status Ribbon (34px)
+            Rectangle {
+                height: 34px;
+                background: AtelierTheme.surface;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: 100%;
+                    height: 1px;
+                    background: AtelierTheme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 6px;
+                    spacing: 5px;
+
+                    // State pill
+                    Rectangle {
+                        height: 22px;
+                        y: 6px;
+                        width: 72px;
+                        border-radius: 11px;
+                        background: root.state-code == 3 ? AtelierTheme.accent-soft
+                            : root.state-code == 4 ? AtelierTheme.amber-soft
+                            : root.state-code == 2 ? AtelierTheme.amber-soft
+                            : (root.state-code == 7 || root.state-code == 8) ? AtelierTheme.crimson-soft
+                            : AtelierTheme.emerald-soft;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 5px;
+                            spacing: 4px;
+                            Rectangle {
+                                width: 6px; height: 6px; y: 8px; border-radius: 3px;
+                                background: root.state-code == 3 ? AtelierTheme.accent
+                                    : root.state-code == 4 ? AtelierTheme.amber
+                                    : root.state-code == 2 ? AtelierTheme.amber
+                                    : (root.state-code == 7 || root.state-code == 8) ? AtelierTheme.crimson
+                                    : AtelierTheme.emerald;
+                            }
+                            Text {
+                                text: root.state-label;
+                                font-family: AtelierTheme.font-sans;
+                                font-size: 9.5px;
+                                font-weight: 700;
+                                color: AtelierTheme.ink;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    // Wi-Fi + IP pill (tap to jump to Wi-Fi/QR)
+                    Rectangle {
+                        height: 22px;
+                        y: 6px;
+                        horizontal-stretch: 1;
+                        border-radius: 5px;
+                        background: AtelierTheme.surface-alt;
+                        border-width: 1px;
+                        border-color: AtelierTheme.border;
+                        TouchArea { clicked => { root.user-touch(); root.active-nav = 4; root.system-subtab = 0; } }
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 5px;
+                            spacing: 4px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    source: @image-url("../../../assets/icons/wifi.svg");
+                                    width: 11px; height: 11px;
+                                    colorize: root.wifi-connected ? AtelierTheme.emerald : AtelierTheme.ink-subtle;
+                                }
+                            }
+                            Text {
+                                text: root.wifi-connected ? root.ip-address : "Offline";
+                                font-family: AtelierTheme.font-mono;
+                                font-size: 8.5px;
+                                color: AtelierTheme.ink-muted;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    // Always-accessible E-STOP corner button
+                    TactileButton {
+                        label: root.l-estop-short;
+                        danger: true;
+                        width: 56px;
+                        height: 24px;
+                        y: 5px;
+                        font-size: 9.5px;
+                        radius: 6px;
+                        clicked => { root.emergency-stop(); }
+                    }
+                }
+            }
+
+            // Active Portrait Editorial Workspace (272 x 392)
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if root.active-nav == 0 : AtelierHomeScreen {
+                    width: 100%; height: 100%;
+                    is-printing: root.state-code == 3;
+                    is-paused: root.state-code == 4;
+                    is-complete: root.state-code == 5;
+                    is-cancelled: root.state-code == 6;
+                    state-label: root.state-label;
+                    ext-cur: root.ext-cur; ext-tgt: root.ext-tgt; ext-power: root.ext-power;
+                    bed-cur: root.bed-cur; bed-tgt: root.bed-tgt; bed-power: root.bed-power;
+                    thermal-chart: root.thermal-chart; part-fan-pct: root.part-fan-pct;
+                    xyz-summary: root.xyz-summary; mesh-summary: root.mesh-summary; homed: root.homed-xyz;
+                    job-name: root.job-name; job-thumb: root.job-thumb;
+                    job-progress: root.job-progress; job-pct-str: root.job-pct-str;
+                    job-layer-str: root.job-layer-str; job-elapsed-str: root.job-elapsed-str;
+                    job-remaining-str: root.job-remaining-str;
+                    job-speed-pct: root.job-speed-pct; job-flow-pct: root.job-flow-pct;
+                    z-offset-str: root.z-offset-str;
+                    featured-id: root.featured-id; featured-name: root.featured-name;
+                    featured-meta: root.featured-meta; featured-thumb: root.featured-thumb;
+                    lbl-nozzle: root.l-nozzle; lbl-bed: root.l-bed; lbl-fan: root.l-fan;
+                    lbl-speed: root.l-speed; lbl-flow: root.l-flow; lbl-zoff: root.l-zoff;
+                    lbl-pause: root.l-pause; lbl-resume: root.l-resume; lbl-cancel: root.l-cancel;
+                    lbl-print: root.l-print; lbl-cooldown: root.l-cooldown;
+                    lbl-elapsed: root.l-elapsed; lbl-remaining: root.l-remaining;
+                    lbl-layer: root.l-layer; lbl-reprint: root.l-reprint;
+                    delta-extruder(d) => { root.user-touch(); root.delta-extruder(d); }
+                    delta-bed(d) => { root.user-touch(); root.delta-bed(d); }
+                    delta-speed(d) => { root.user-touch(); root.delta-speed(d); }
+                    delta-flow(d) => { root.user-touch(); root.delta-flow(d); }
+                    delta-fan(d) => { root.user-touch(); root.delta-fan(d); }
+                    delta-z-offset(d) => { root.user-touch(); root.delta-z-offset(d); }
+                    preheat-pla => { root.user-touch(); root.preheat-pla(); }
+                    preheat-petg => { root.user-touch(); root.preheat-petg(); }
+                    cooldown => { root.user-touch(); root.cooldown(); }
+                    pause-resume => { root.user-touch(); root.pause-resume(); }
+                    request-cancel => { root.user-touch(); root.confirm-kind = 1; }
+                    quick-print(id) => { root.user-touch(); root.start-print(id); }
+                    open-files => { root.user-touch(); root.active-nav = 1; }
+                    open-control => { root.user-touch(); root.active-nav = 2; }
+                }
+
+                if root.active-nav == 1 : AtelierFilesScreen {
+                    width: 100%; height: 100%;
+                    source-tab <=> root.files-subtab;
+                    usb-mounted: root.usb-mounted;
+                    internal-files: root.internal-files;
+                    usb-files: root.usb-files;
+                    history-items: root.history-items;
+                    lbl-internal: root.l-internal; lbl-usb: root.l-usb; lbl-history: root.l-history;
+                    lbl-no-usb: root.l-no-usb; lbl-eject-usb: root.l-eject-usb;
+                    lbl-print: root.l-print; lbl-delete: root.l-delete; lbl-reprint: root.l-reprint;
+                    start-print(id) => { root.user-touch(); root.start-print(id); root.active-nav = 0; }
+                    request-delete(id, name) => {
+                        root.user-touch();
+                        root.pending-delete-id = id;
+                        root.pending-delete-name = name;
+                        root.confirm-kind = 2;
+                    }
+                    reprint(name) => { root.user-touch(); root.reprint(name); root.active-nav = 0; }
+                    eject-usb => { root.user-touch(); root.eject-usb(); }
+                }
+
+                if root.active-nav == 2 : AtelierControlScreen {
+                    width: 100%; height: 100%;
+                    sub-tab <=> root.control-subtab;
+                    pos-x: root.pos-x; pos-y: root.pos-y; pos-z: root.pos-z;
+                    homed-xyz: root.homed-xyz; motors-on: root.motors-on;
+                    motion-locked: root.state-code == 3 || root.state-code == 4;
+                    ext-cur: root.ext-cur; ext-tgt: root.ext-tgt;
+                    bed-cur: root.bed-cur; bed-tgt: root.bed-tgt;
+                    part-fan-pct: root.part-fan-pct; hotend-fan-on: root.hotend-fan-on;
+                    board-fan-on: root.board-fan-on; can-extrude: root.can-extrude;
+                    filament-state-code: root.filament-state-code;
+                    filament-progress: root.filament-progress;
+                    filament-status-text: root.filament-status-text;
+                    active-profile-idx: root.active-profile-idx;
+                    profiles: root.profiles;
+                    lbl-axes: root.l-axes; lbl-filament: root.l-filament; lbl-profiles: root.l-profiles;
+                    lbl-home-all: root.l-home-all; lbl-home-xy: root.l-home-xy; lbl-home-z: root.l-home-z;
+                    lbl-motors-off: root.l-motors-off; lbl-nozzle: root.l-nozzle; lbl-bed: root.l-bed;
+                    lbl-fan: root.l-fan; lbl-cooldown: root.l-cooldown;
+                    lbl-load: root.l-load; lbl-unload: root.l-unload;
+                    lbl-extrude: root.l-extrude; lbl-retract: root.l-retract;
+                    lbl-cold-warn: root.l-cold-warn; lbl-cancel: root.l-cancel;
+                    lbl-preheat: root.l-preheat; lbl-save: root.l-save;
+                    jog(a, d) => { root.user-touch(); root.jog(a, d); }
+                    home-all => { root.user-touch(); root.home-all(); }
+                    home-xy => { root.user-touch(); root.home-xy(); }
+                    home-z => { root.user-touch(); root.home-z(); }
+                    motors-off => { root.user-touch(); root.motors-off(); }
+                    delta-extruder(d) => { root.user-touch(); root.delta-extruder(d); }
+                    delta-bed(d) => { root.user-touch(); root.delta-bed(d); }
+                    delta-fan(d) => { root.user-touch(); root.delta-fan(d); }
+                    cooldown => { root.user-touch(); root.cooldown(); }
+                    select-profile(i) => { root.user-touch(); root.select-profile(i); }
+                    apply-profile(i) => { root.user-touch(); root.apply-profile(i); }
+                    edit-profile-delta(i, f, d) => { root.user-touch(); root.edit-profile-delta(i, f, d); }
+                    filament-load => { root.user-touch(); root.filament-load(); }
+                    filament-unload => { root.user-touch(); root.filament-unload(); }
+                    filament-cancel => { root.user-touch(); root.filament-cancel(); }
+                    manual-extrude(l) => { root.user-touch(); root.manual-extrude(l); }
+                }
+
+                if root.active-nav == 3 : AtelierCalibrateScreen {
+                    width: 100%; height: 100%;
+                    sub-tab <=> root.calib-subtab;
+                    mesh-image: root.mesh-image; mesh-loaded: root.mesh-loaded;
+                    mesh-min: root.mesh-min; mesh-max: root.mesh-max; mesh-range: root.mesh-range;
+                    mesh-probing: root.mesh-probing; mesh-probe-status: root.mesh-probe-status;
+                    z-offset-str: root.z-offset-str; pa-str: root.pa-str;
+                    pid-ext-str: root.pid-ext-str; pid-bed-str: root.pid-bed-str;
+                    pid-running: root.pid-running; pid-progress: root.pid-progress; pid-status-text: root.pid-status-text;
+                    shaper-x-type: root.shaper-x-type; shaper-x-freq: root.shaper-x-freq;
+                    shaper-y-type: root.shaper-y-type; shaper-y-freq: root.shaper-y-freq;
+                    accel-supported: root.accel-supported;
+                    shaper-running: root.shaper-running; shaper-progress: root.shaper-progress; shaper-status-text: root.shaper-status-text;
+                    unsaved-changes: root.unsaved-changes;
+                    busy: root.state-code == 3 || root.state-code == 4;
+                    lbl-mesh: root.l-mesh; lbl-zoff: root.l-zoff; lbl-pid: root.l-pid; lbl-shaper: root.l-shaper;
+                    lbl-probe-mesh: root.l-probe-mesh; lbl-clear: root.l-clear; lbl-range: root.l-range;
+                    lbl-save-config: root.l-save-config; lbl-unsaved: root.l-unsaved;
+                    lbl-pid-hotend: root.l-pid-hotend; lbl-pid-bed: root.l-pid-bed;
+                    lbl-shaper-auto: root.l-shaper-auto; lbl-shaper-missing: root.l-shaper-missing;
+                    start-bed-mesh => { root.user-touch(); root.start-bed-mesh(); }
+                    clear-bed-mesh => { root.user-touch(); root.clear-bed-mesh(); }
+                    adjust-z(d) => { root.user-touch(); root.delta-z-offset(d); }
+                    adjust-pa(d) => { root.user-touch(); root.adjust-pa(d); }
+                    start-pid-hotend(t) => { root.user-touch(); root.start-pid-hotend(t); }
+                    start-pid-bed(t) => { root.user-touch(); root.start-pid-bed(t); }
+                    cycle-shaper-x-type => { root.user-touch(); root.cycle-shaper-x-type(); }
+                    adjust-shaper-x-freq(d) => { root.user-touch(); root.adjust-shaper-x-freq(d); }
+                    cycle-shaper-y-type => { root.user-touch(); root.cycle-shaper-y-type(); }
+                    adjust-shaper-y-freq(d) => { root.user-touch(); root.adjust-shaper-y-freq(d); }
+                    start-shaper-auto => { root.user-touch(); root.start-shaper-auto(); }
+                    save-config => { root.user-touch(); root.save-config(); }
+                }
+
+                if root.active-nav == 4 : AtelierSystemScreen {
+                    width: 100%; height: 100%;
+                    sub-tab <=> root.system-subtab;
+                    wifi-enabled: root.wifi-enabled; wifi-connected: root.wifi-connected; wifi-scanning: root.wifi-scanning;
+                    wifi-ssid: root.wifi-ssid; ip-address: root.ip-address;
+                    mainsail-url: root.mainsail-url; qr-image: root.qr-image;
+                    wifi-networks: root.wifi-networks;
+                    brightness-pct: root.brightness-pct; screen-off-min: root.screen-off-min;
+                    sound-enabled: root.sound-enabled; buzzer-supported: root.buzzer-supported; is-ru: root.is-ru;
+                    macros: root.macros; ram-str: root.ram-str; ram-ratio: root.ram-ratio;
+                    cpu-str: root.cpu-str; disk-str: root.disk-str; versions-str: root.versions-str; logs: root.logs;
+                    lbl-wifi: root.l-wifi; lbl-settings: root.l-settings; lbl-macros: root.l-macros; lbl-diag: root.l-diag;
+                    lbl-scan: root.l-scan; lbl-disconnect: root.l-disconnect; lbl-scan-qr: root.l-scan-qr;
+                    lbl-brightness: root.l-brightness; lbl-timeout: root.l-timeout; lbl-sleep-now: root.l-sleep-now;
+                    lbl-sound: root.l-sound; lbl-hw-unsupported: root.l-hw-unsupported;
+                    lbl-lang: root.l-lang; lbl-never: root.l-never; lbl-min: root.l-min;
+                    lbl-restart-klipper: root.l-restart-klipper; lbl-restart-moonraker: root.l-restart-moonraker;
+                    lbl-reboot: root.l-reboot; lbl-all: root.l-all; lbl-errors: root.l-errors; lbl-clear: root.l-clear;
+                    toggle-wifi => { root.user-touch(); root.toggle-wifi(); }
+                    scan-wifi => { root.user-touch(); root.scan-wifi(); }
+                    request-wifi-connect(ssid) => { root.user-touch(); root.wifi-pwd-ssid = ssid; root.wifi-pwd-open = true; }
+                    disconnect-wifi => { root.user-touch(); root.disconnect-wifi(); }
+                    delta-brightness(d) => { root.user-touch(); root.delta-brightness(d); }
+                    set-screen-off(m) => { root.user-touch(); root.set-screen-off(m); }
+                    sleep-now => { root.sleep-now(); }
+                    toggle-sound => { root.user-touch(); root.toggle-sound(); }
+                    set-language(lang) => { root.user-touch(); root.set-language(lang); }
+                    run-macro(m) => { root.user-touch(); root.run-macro(m); }
+                    restart-klipper => { root.user-touch(); root.restart-klipper(); }
+                    restart-moonraker => { root.user-touch(); root.restart-moonraker(); }
+                    request-reboot => { root.user-touch(); root.confirm-kind = 3; }
+                    clear-logs => { root.user-touch(); root.clear-logs(); }
+                }
+
+                // Toast Notification Banner
+                if root.has-banner && root.state-code != 7 && root.state-code != 8 && root.state-code != 9 : Rectangle {
+                    x: 8px;
+                    y: parent.height - 44px;
+                    width: parent.width - 16px;
+                    height: 38px;
+                    border-radius: 8px;
+                    background: AtelierTheme.ink;
+                    border-width: 1px;
+                    border-color: root.banner-level == 2 ? AtelierTheme.crimson : root.banner-level == 1 ? AtelierTheme.amber : AtelierTheme.emerald;
+                    TouchArea { clicked => { root.clear-banner(); } }
+                    HorizontalLayout {
+                        padding-left: 9px; padding-right: 9px; spacing: 6px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center;
+                            Text { text: root.banner-title; font-family: AtelierTheme.font-sans; font-size: 10px; font-weight: 700; color: #FFFFFF; overflow: elide; }
+                            Text { text: root.banner-detail; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: #D8D1C6; overflow: elide; }
+                        }
+                        Text { text: "✕"; font-size: 11px; color: #A8A094; vertical-alignment: center; }
+                    }
+                }
+            }
+
+            // Bottom 5-Station Tactile Studio Dock (54px)
+            Rectangle {
+                height: 54px;
+                background: AtelierTheme.rail;
+
+                Rectangle {
+                    y: 0px;
+                    width: 100%;
+                    height: 1px;
+                    background: AtelierTheme.border;
+                }
+
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 3px;
+                    DockItem { label: root.l-nav-home; icon: @image-url("../../../assets/icons/home.svg"); active: root.active-nav == 0; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 0; } }
+                    DockItem { label: root.l-nav-files; icon: @image-url("../../../assets/icons/files.svg"); active: root.active-nav == 1; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 1; } }
+                    DockItem { label: root.l-nav-control; icon: @image-url("../../../assets/icons/move.svg"); active: root.active-nav == 2; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 2; } }
+                    DockItem { label: root.l-nav-calib; icon: @image-url("../../../assets/icons/calibrate.svg"); active: root.active-nav == 3; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 3; } }
+                    DockItem { label: root.l-nav-system; icon: @image-url("../../../assets/icons/system.svg"); active: root.active-nav == 4; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 4; } }
+                }
+            }
+        }
+
+        // =====================================================================
+        // PORTRAIT CRITICAL OVERLAYS (272 x 480)
+        // =====================================================================
+        if root.state-code == 0 : Rectangle {
+            width: 100%; height: 100%;
+            background: AtelierTheme.bg;
+            VerticalLayout {
+                alignment: center; padding: 24px; spacing: 14px;
+                Text { text: "KOBRA 2 PRO • ATELIER"; font-family: AtelierTheme.font-mono; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: AtelierTheme.accent; horizontal-alignment: center; }
+                Text { text: root.l-init-title; font-family: AtelierTheme.font-sans; font-size: 16px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Rectangle {
+                    height: 8px; border-radius: 4px; background: AtelierTheme.well; clip: true;
+                    Rectangle { x: 0px; width: parent.width * (root.init-progress / 100.0); height: 100%; border-radius: 4px; background: AtelierTheme.accent; animate width { duration: 150ms; } }
+                }
+                Text { text: root.init-stage + " (" + root.init-progress + "%)"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-muted; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+
+        if root.state-code == 7 : Rectangle {
+            width: 100%; height: 100%;
+            background: #1A1917CC;
+            TouchArea {}
+            AtelierCard {
+                width: 248px; height: 224px;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                border-width: 2px; border-color: AtelierTheme.crimson;
+                VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        VerticalLayout { alignment: center; Image { source: @image-url("../../../assets/icons/alert.svg"); width: 20px; height: 20px; colorize: AtelierTheme.crimson; } }
+                        Text { text: root.error-code; font-family: AtelierTheme.font-mono; font-size: 12px; font-weight: 700; color: AtelierTheme.crimson; vertical-alignment: center; overflow: elide; }
+                    }
+                    Text { text: root.error-message; font-family: AtelierTheme.font-sans; font-size: 11px; color: AtelierTheme.ink; wrap: word-wrap; vertical-stretch: 1; }
+                    TactileButton { label: root.l-restart-klipper; primary: true; height: 36px; clicked => { root.restart-klipper(); } }
+                    TactileButton { label: root.l-reboot; danger: true; height: 36px; clicked => { root.reboot-soc(); } }
+                }
+            }
+        }
+
+        if root.state-code == 8 : Rectangle {
+            width: 100%; height: 100%;
+            background: #9E141F;
+            TouchArea {}
+            VerticalLayout {
+                padding: 20px; spacing: 12px; alignment: center;
+                HorizontalLayout { alignment: center; Image { source: @image-url("../../../assets/icons/stop.svg"); width: 42px; height: 42px; colorize: #FFFFFF; } }
+                Text { text: root.l-estop-title; font-family: AtelierTheme.font-sans; font-size: 16px; font-weight: 700; color: #FFFFFF; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: root.l-estop-desc; font-family: AtelierTheme.font-sans; font-size: 11px; color: #FDE2E4; wrap: word-wrap; horizontal-alignment: center; }
+                TactileButton { label: root.l-reboot; height: 40px; clicked => { root.reboot-soc(); } }
+                TactileButton { label: root.l-sim-recovery; height: 40px; clicked => { root.pick-scenario("ready"); } }
+            }
+        }
+
+        if root.state-code == 9 : Rectangle {
+            width: 100%; height: 100%;
+            background: #1A1917D8;
+            TouchArea {}
+            AtelierCard {
+                width: 248px; height: 214px;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                VerticalLayout {
+                    padding: 16px; spacing: 10px; alignment: center;
+                    Text { text: root.l-offline-title; font-family: AtelierTheme.font-sans; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                    Text { text: root.l-offline-desc + " (" + root.reconnect-sec + "s)"; font-family: AtelierTheme.font-mono; font-size: 10px; color: AtelierTheme.ink-muted; horizontal-alignment: center; wrap: word-wrap; }
+                    TactileButton { label: root.l-retry; primary: true; height: 38px; clicked => { root.retry-connection(); } }
+                    TactileButton { label: root.l-restart-moonraker; height: 38px; clicked => { root.restart-moonraker(); } }
+                }
+            }
+        }
+
+        if root.confirm-kind != 0 : ConfirmDialog {
+            width: 100%; height: 100%;
+            title: root.confirm-kind == 1 ? root.l-confirm-cancel-t : root.confirm-kind == 2 ? root.l-confirm-delete-t : root.l-reboot + "?";
+            body: root.confirm-kind == 1 ? root.l-confirm-cancel-b : root.confirm-kind == 2 ? root.pending-delete-name : "Allwinner R528 SoC reboot";
+            yes-label: root.l-yes; no-label: root.l-no;
+            confirmed => {
+                if root.confirm-kind == 1 { root.cancel-print(); }
+                else if root.confirm-kind == 2 { root.delete-file(root.pending-delete-id); }
+                else if root.confirm-kind == 3 { root.reboot-soc(); }
+                root.confirm-kind = 0;
+            }
+            dismissed => { root.confirm-kind = 0; }
+        }
+
+        if root.wifi-pwd-open : PasswordKeyboardDialog {
+            width: 100%; height: 100%;
+            title: root.l-enter-pwd; ssid: root.wifi-pwd-ssid;
+            connect-label: root.l-connect; cancel-label: root.l-cancel;
+            submit(pwd) => { root.wifi-pwd-open = false; root.connect-wifi(root.wifi-pwd-ssid, pwd); }
+            dismissed => { root.wifi-pwd-open = false; }
+        }
+
+        if root.brightness-pct < 85 && !root.screen-asleep : Rectangle {
+            width: 100%; height: 100%;
+            background: rgba(0, 0, 0, (100 - root.brightness-pct) * 0.0055);
+        }
+
+        if root.screen-asleep : Rectangle {
+            width: 100%; height: 100%;
+            background: #0C0B0A;
+            TouchArea { clicked => { root.wake-screen(); } }
+            VerticalLayout {
+                alignment: center; spacing: 8px; padding: 20px;
+                Text { text: root.ext-cur + "°  /  " + root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 20px; color: #4A4640; horizontal-alignment: center; }
+                Text { text: root.l-tap-wake; font-family: AtelierTheme.font-sans; font-size: 11px; color: #6B655B; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+
+        if root.sim-drawer-open : SimDrawerOverlay {
+            width: 100%; height: 100%;
+            title: root.l-sim-title;
+            usb-mounted: root.usb-mounted;
+            accel-supported: root.accel-supported;
+            buzzer-supported: root.buzzer-supported;
+            pick-scenario(s) => { root.sim-drawer-open = false; root.pick-scenario(s); }
+            toggle-usb => { root.toggle-usb(); }
+            cycle-hw => { root.cycle-hw(); }
+            close-drawer => { root.sim-drawer-open = false; }
+        }
+    }
+}

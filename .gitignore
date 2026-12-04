@@ -29,6 +29,7 @@ __pycache__/
 /dsp_bridge/target/
 /dsp_bridge/result
 /dsp_bridge/scripts/__pycache__/
+/ui/target/
 /result
 /result-*
 *.core

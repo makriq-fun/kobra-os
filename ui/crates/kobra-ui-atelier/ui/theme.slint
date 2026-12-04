@@ -1,0 +1,86 @@
+import "../../../assets/fonts/IBMPlexSans-Regular.ttf";
+import "../../../assets/fonts/IBMPlexSans-Medium.ttf";
+import "../../../assets/fonts/IBMPlexSans-SemiBold.ttf";
+import "../../../assets/fonts/IBMPlexSans-Bold.ttf";
+import "../../../assets/fonts/JetBrainsMono-Medium.ttf";
+import "../../../assets/fonts/JetBrainsMono-Bold.ttf";
+
+export global AtelierTheme {
+    out property <string> font-sans: "IBM Plex Sans";
+    out property <string> font-mono: "JetBrains Mono";
+
+    // Warm Swiss Daylight Paper-Ceramic Palette
+    out property <color> bg: #F4EFE6;
+    out property <color> rail: #ECE5D8;
+    out property <color> surface: #FFFFFF;
+    out property <color> surface-alt: #F9F6F0;
+    out property <color> well: #E7DFD1;
+    out property <color> border: #DDD3C2;
+    out property <color> border-strong: #C9BDA8;
+
+    out property <color> ink: #1A1917;
+    out property <color> ink-muted: #6C655B;
+    out property <color> ink-subtle: #948B7E;
+
+    out property <color> accent: #E8541E;         // Safety Vermilion (Nozzle / Primary)
+    out property <color> accent-soft: #FDECE5;
+    out property <color> cobalt: #2457D6;         // Swiss Cobalt (Bed / Motion / Active)
+    out property <color> cobalt-soft: #E8EFFD;
+    out property <color> emerald: #157A4C;        // Botanical Emerald (Ready / Nominal)
+    out property <color> emerald-soft: #E3F5EC;
+    out property <color> amber: #C2740A;          // Ochre Warning
+    out property <color> amber-soft: #FDF2DF;
+    out property <color> crimson: #C61F2C;        // E-STOP / Fault
+    out property <color> crimson-soft: #FDE8EA;
+}
+
+export struct FileItemData {
+    id: string,
+    name: string,
+    material: string,
+    est-time: string,
+    size-str: string,
+    filament-str: string,
+    layers-str: string,
+    temps-str: string,
+    modified: string,
+    thumbnail: image,
+}
+
+export struct HistoryItemData {
+    filename: string,
+    outcome: string,
+    outcome-code: int, // 0=ok, 1=cancelled, 2=err
+    duration: string,
+    filament: string,
+    material: string,
+    date-str: string,
+    thumbnail: image,
+}
+
+export struct ProfileItemData {
+    name: string,
+    nozzle-temp: int,
+    bed-temp: int,
+    fan-pct: int,
+    pa-str: string,
+}
+
+export struct WifiItemData {
+    ssid: string,
+    rssi-pct: int,
+    secured: bool,
+    connected: bool,
+}
+
+export struct MacroItemData {
+    name: string,
+    description: string,
+}
+
+export struct LogItemData {
+    timestamp: string,
+    level: int, // 0=info, 1=warn, 2=error
+    source: string,
+    message: string,
+}

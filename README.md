@@ -10,6 +10,12 @@ Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) an
 
 [DSP bridge and autonomous Klipper/Moonraker/Mainsail firmware stack](dsp_bridge/README.md)
 
+[Native Touch UI — Atelier (Rust + Slint, 272×480 portrait)](ui/README.md)
+
+```bash
+nix run .#ui-atelier
+```
+
 ## Autonomous Open Klipper Stack (v0.2.0)
 
 Reproducible single-flake Nix build (`flake.nix` at repository root) for **Anycubic Kobra 2 Pro** (`Trigorilla Spe A V1.0.0`, Allwinner R528, 109 MiB RAM, stock unmodified HiFi4 DSP `dsp0A.bin`):

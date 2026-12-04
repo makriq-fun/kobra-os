@@ -1,0 +1,982 @@
+use kobra_ui_core::*;
+use slint::{ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+slint::include_modules!();
+
+fn state_to_code(s: PrinterState) -> i32 {
+    match s {
+        PrinterState::Initializing => 0,
+        PrinterState::Ready => 1,
+        PrinterState::Heating => 2,
+        PrinterState::Printing => 3,
+        PrinterState::Paused => 4,
+        PrinterState::Complete => 5,
+        PrinterState::Cancelled => 6,
+        PrinterState::Error => 7,
+        PrinterState::EmergencyStop => 8,
+        PrinterState::Disconnected => 9,
+    }
+}
+
+fn sync_strings(ui: &AtelierWindow, lang: Language) {
+    let s = Strings::for_lang(lang);
+    ui.set_is_ru(lang == Language::Ru);
+    ui.set_l_nav_home(s.nav_home.into());
+    ui.set_l_nav_files(s.nav_files.into());
+    ui.set_l_nav_control(s.nav_control.into());
+    ui.set_l_nav_calib(s.nav_calibrate.into());
+    ui.set_l_nav_system(s.nav_system.into());
+    ui.set_l_estop_short(s.estop_short.into());
+    ui.set_l_nozzle(s.nozzle.into());
+    ui.set_l_bed(s.bed.into());
+    ui.set_l_fan(s.fan_part.into());
+    ui.set_l_speed(s.speed.into());
+    ui.set_l_flow(s.flow.into());
+    ui.set_l_zoff(s.z_offset.into());
+    ui.set_l_pause(s.pause.into());
+    ui.set_l_resume(s.resume.into());
+    ui.set_l_cancel(s.cancel.into());
+    ui.set_l_print(s.start_print.into());
+    ui.set_l_delete(s.delete.into());
+    ui.set_l_reprint(s.reprint.into());
+    ui.set_l_cooldown(s.cooldown.into());
+    ui.set_l_preheat(s.preheat.into());
+    ui.set_l_elapsed(s.elapsed.into());
+    ui.set_l_remaining(s.remaining.into());
+    ui.set_l_layer(s.layer.into());
+    ui.set_l_internal(s.internal_storage.into());
+    ui.set_l_usb(s.usb_storage.into());
+    ui.set_l_history(s.history.into());
+    ui.set_l_no_usb(s.no_usb.into());
+    ui.set_l_eject_usb(s.eject_usb.into());
+    ui.set_l_axes(s.axes.into());
+    ui.set_l_filament(s.nav_filament.into());
+    ui.set_l_profiles(s.profiles.into());
+    ui.set_l_home_all(s.home_all.into());
+    ui.set_l_home_xy(s.home_xy.into());
+    ui.set_l_home_z(s.home_z.into());
+    ui.set_l_motors_off(s.motors_off.into());
+    ui.set_l_load(s.load_filament.into());
+    ui.set_l_unload(s.unload_filament.into());
+    ui.set_l_extrude(s.extrude.into());
+    ui.set_l_retract(s.retract.into());
+    ui.set_l_cold_warn(s.cold_extrude_warn.into());
+    ui.set_l_save(s.save.into());
+    ui.set_l_mesh(s.bed_mesh.into());
+    ui.set_l_pid(s.pid_tune.into());
+    ui.set_l_shaper(s.input_shaper.into());
+    ui.set_l_probe_mesh(s.calibrate_mesh.into());
+    ui.set_l_clear(s.clear.into());
+    ui.set_l_range(s.mesh_range.into());
+    ui.set_l_save_config(s.save_config.into());
+    ui.set_l_unsaved(s.unsaved.into());
+    ui.set_l_pid_hotend(s.pid_hotend.into());
+    ui.set_l_pid_bed(s.pid_bed.into());
+    ui.set_l_shaper_auto(s.shaper_auto.into());
+    ui.set_l_shaper_missing(s.shaper_accel_missing.into());
+    ui.set_l_wifi(s.wifi.into());
+    ui.set_l_settings(s.settings.into());
+    ui.set_l_macros(s.macros.into());
+    ui.set_l_diag(s.diagnostics.into());
+    ui.set_l_scan(s.wifi_scan.into());
+    ui.set_l_disconnect(s.wifi_disconnect.into());
+    ui.set_l_scan_qr(s.scan_for_mainsail.into());
+    ui.set_l_enter_pwd(s.enter_password.into());
+    ui.set_l_connect(s.wifi_connect.into());
+    ui.set_l_brightness(s.brightness.into());
+    ui.set_l_timeout(s.screen_timeout.into());
+    ui.set_l_sleep_now(s.sleep_now.into());
+    ui.set_l_tap_wake(s.tap_to_wake.into());
+    ui.set_l_sound(s.sound_alerts.into());
+    ui.set_l_hw_unsupported(s.hw_unsupported.into());
+    ui.set_l_lang(s.language_label.into());
+    ui.set_l_never(s.never.into());
+    ui.set_l_min(s.min_unit.into());
+    ui.set_l_restart_klipper(s.restart_klipper.into());
+    ui.set_l_restart_moonraker(s.restart_moonraker.into());
+    ui.set_l_reboot(s.reboot_soc.into());
+    ui.set_l_retry(s.retry.into());
+    ui.set_l_all(s.all.into());
+    ui.set_l_errors(s.errors_only.into());
+    ui.set_l_confirm_cancel_t(s.confirm_cancel_title.into());
+    ui.set_l_confirm_cancel_b(s.confirm_cancel_body.into());
+    ui.set_l_confirm_delete_t(s.confirm_delete_title.into());
+    ui.set_l_yes(s.confirm_yes.into());
+    ui.set_l_no(s.confirm_no.into());
+    ui.set_l_estop_title(s.estop_title.into());
+    ui.set_l_estop_desc(s.estop_desc.into());
+    ui.set_l_offline_title(s.disconnected_title.into());
+    ui.set_l_offline_desc(s.disconnected_desc.into());
+    ui.set_l_init_title(s.init_title.into());
+    ui.set_l_sim_title(s.sim_drawer_title.into());
+    ui.set_l_sim_recovery(s.sim_recovery.into());
+}
+
+fn to_file_items(files: &[GcodeFile]) -> ModelRc<FileItemData> {
+    let items: Vec<FileItemData> = files
+        .iter()
+        .map(|f| FileItemData {
+            id: f.id.clone().into(),
+            name: f.name.clone().into(),
+            material: f.material.clone().into(),
+            est_time: format_duration(f.est_time_sec).into(),
+            size_str: format!("{:.1} MB", f.size_mb).into(),
+            filament_str: format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m).into(),
+            layers_str: format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm).into(),
+            temps_str: format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into(),
+            modified: f.modified.clone().into(),
+            thumbnail: render_thumbnail(f.thumbnail, VisualTheme::AtelierLight, 96),
+        })
+        .collect();
+    ModelRc::new(VecModel::from(items))
+}
+
+fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, prev_url: &mut String, force_lists: bool) {
+    let strings = Strings::for_lang(snap.settings.language);
+    sync_strings(ui, snap.settings.language);
+
+    ui.set_state_code(state_to_code(snap.state));
+    ui.set_state_label(strings.state_label(snap.state).into());
+    ui.set_init_progress(snap.init_progress_pct as i32);
+    ui.set_init_stage(snap.init_stage.clone().into());
+    ui.set_error_code(snap.error_code.clone().into());
+    ui.set_error_message(snap.error_message.clone().into());
+    ui.set_reconnect_sec(snap.reconnect_countdown_sec as i32);
+    ui.set_screen_asleep(snap.settings.screen_asleep);
+    ui.set_brightness_pct(snap.settings.brightness_pct as i32);
+
+    if let Some(ref b) = snap.banner {
+        ui.set_has_banner(true);
+        ui.set_banner_level(match b.level {
+            LogLevel::Info => 0,
+            LogLevel::Warn => 1,
+            LogLevel::Error => 2,
+        });
+        ui.set_banner_title(b.title.clone().into());
+        ui.set_banner_detail(b.detail.clone().into());
+    } else {
+        ui.set_has_banner(false);
+    }
+
+    // Thermal & Fans
+    ui.set_ext_cur(format!("{:.0}", snap.thermal.extruder_current).into());
+    ui.set_ext_tgt(format!("{:.0}", snap.thermal.extruder_target).into());
+    ui.set_ext_power(snap.thermal.extruder_power);
+    ui.set_bed_cur(format!("{:.0}", snap.thermal.bed_current).into());
+    ui.set_bed_tgt(format!("{:.0}", snap.thermal.bed_target).into());
+    ui.set_bed_power(snap.thermal.bed_power);
+    ui.set_thermal_chart(render_thermal_chart(
+        &snap.thermal.extruder_history,
+        &snap.thermal.bed_history,
+        snap.thermal.extruder_target,
+        snap.thermal.bed_target,
+        240,
+        62,
+        VisualTheme::AtelierLight,
+    ));
+    ui.set_part_fan_pct(snap.fans.part_fan_percent as i32);
+    ui.set_hotend_fan_on(snap.fans.hotend_fan_on);
+    ui.set_board_fan_on(snap.fans.board_fan_on);
+    ui.set_can_extrude(snap.thermal.extruder_current >= 170.0);
+
+    // Motion
+    ui.set_pos_x(format!("{:.1}", snap.motion.x).into());
+    ui.set_pos_y(format!("{:.1}", snap.motion.y).into());
+    ui.set_pos_z(format!("{:.2}", snap.motion.z).into());
+    let homed = snap.motion.homed_x && snap.motion.homed_y && snap.motion.homed_z;
+    ui.set_homed_xyz(homed);
+    ui.set_motors_on(snap.motion.motors_enabled);
+    ui.set_xyz_summary(
+        format!(
+            "{} X{:.0} Y{:.0} Z{:.0}",
+            if homed { "XYZ" } else { "??" },
+            snap.motion.x,
+            snap.motion.y,
+            snap.motion.z
+        )
+        .into(),
+    );
+
+    let (mmin, mmax, mrange) = snap.calibration.mesh_stats();
+    ui.set_mesh_summary(
+        if snap.calibration.mesh_loaded {
+            format!("Mesh Δ{mrange:.3}mm • Z{:+.2}", snap.calibration.z_offset_mm)
+        } else {
+            "Mesh: None".into()
+        }
+        .into(),
+    );
+
+    // Active Print
+    if let Some(ref job) = snap.active_print {
+        ui.set_job_name(job.filename.clone().into());
+        ui.set_job_thumb(render_thumbnail(job.thumbnail, VisualTheme::AtelierLight, 112));
+        ui.set_job_progress(job.progress);
+        ui.set_job_pct_str(format!("{:.0}%", job.progress * 100.0).into());
+        ui.set_job_layer_str(format!("{}/{}", job.current_layer, job.total_layers).into());
+        ui.set_job_elapsed_str(format_duration_hms(job.elapsed_sec).into());
+        ui.set_job_remaining_str(format_duration_hms(job.remaining_sec).into());
+        ui.set_job_speed_pct(job.speed_factor as i32);
+        ui.set_job_flow_pct(job.flow_factor as i32);
+    }
+
+    if let Some(first) = snap.internal_files.first() {
+        ui.set_featured_id(first.id.clone().into());
+        ui.set_featured_name(first.name.clone().into());
+        ui.set_featured_meta(
+            format!(
+                "{} • {} • {:.0}g",
+                first.material,
+                format_duration(first.est_time_sec),
+                first.filament_g
+            )
+            .into(),
+        );
+        if force_lists {
+            ui.set_featured_thumb(render_thumbnail(first.thumbnail, VisualTheme::AtelierLight, 96));
+        }
+    }
+
+    // Files & History (refresh on structural changes or initial sync)
+    ui.set_usb_mounted(snap.usb_mounted);
+    if force_lists {
+        ui.set_internal_files(to_file_items(&snap.internal_files));
+        ui.set_usb_files(to_file_items(&snap.usb_files));
+    }
+    let hist: Vec<HistoryItemData> = snap
+        .history
+        .iter()
+        .map(|h| HistoryItemData {
+            filename: h.filename.clone().into(),
+            outcome: strings.outcome_label(h.outcome).into(),
+            outcome_code: match h.outcome {
+                JobOutcome::Completed => 0,
+                JobOutcome::Cancelled => 1,
+                JobOutcome::Error => 2,
+            },
+            duration: format_duration(h.duration_sec).into(),
+            filament: format!("{:.1}g", h.filament_g).into(),
+            material: h.material.clone().into(),
+            date_str: h.date_str.clone().into(),
+            thumbnail: render_thumbnail(h.thumbnail, VisualTheme::AtelierLight, 48),
+        })
+        .collect();
+    ui.set_history_items(ModelRc::new(VecModel::from(hist)));
+
+    // Filament & Profiles
+    let (fcode, fprog, ftxt) = match snap.filament_action {
+        FilamentAction::Idle => (0, 0, String::new()),
+        FilamentAction::HeatingForLoad { target } => (
+            1,
+            ((snap.thermal.extruder_current / target.max(1) as f32) * 100.0).clamp(5.0, 99.0) as i32,
+            format!("{} ({:.0}°/{target}°C)", strings.heating_for_load, snap.thermal.extruder_current),
+        ),
+        FilamentAction::Loading { progress_pct } => (
+            2,
+            progress_pct as i32,
+            format!("{} ({progress_pct}%)", strings.loading_filament),
+        ),
+        FilamentAction::HeatingForUnload { target } => (
+            3,
+            ((snap.thermal.extruder_current / target.max(1) as f32) * 100.0).clamp(5.0, 99.0) as i32,
+            format!("{} ({:.0}°/{target}°C)", strings.heating_for_unload, snap.thermal.extruder_current),
+        ),
+        FilamentAction::Unloading { progress_pct } => (
+            4,
+            progress_pct as i32,
+            format!("{} ({progress_pct}%)", strings.unloading_filament),
+        ),
+    };
+    ui.set_filament_state_code(fcode);
+    ui.set_filament_progress(fprog);
+    ui.set_filament_status_text(ftxt.into());
+    ui.set_active_profile_idx(snap.active_profile_index as i32);
+    let profs: Vec<ProfileItemData> = snap
+        .profiles
+        .iter()
+        .map(|p| ProfileItemData {
+            name: p.name.clone().into(),
+            nozzle_temp: p.nozzle_temp as i32,
+            bed_temp: p.bed_temp as i32,
+            fan_pct: p.fan_percent as i32,
+            pa_str: format!("{:.3} s", p.pressure_advance).into(),
+        })
+        .collect();
+    ui.set_profiles(ModelRc::new(VecModel::from(profs)));
+
+    // Calibration
+    let probing_pt = match snap.calibration.active_task {
+        CalibrationTask::BedMesh {
+            probed_points,
+            total_points,
+        } => {
+            ui.set_mesh_probing(true);
+            ui.set_mesh_probe_status(
+                format!("{} {}/{total_points}", strings.probing_point, probed_points + 1).into(),
+            );
+            Some(probed_points)
+        }
+        _ => {
+            ui.set_mesh_probing(false);
+            None
+        }
+    };
+    ui.set_mesh_loaded(snap.calibration.mesh_loaded);
+    ui.set_mesh_min(format!("{mmin:+.3}").into());
+    ui.set_mesh_max(format!("{mmax:+.3}").into());
+    ui.set_mesh_range(format!("{mrange:.3} mm").into());
+    ui.set_mesh_image(render_bed_mesh_heatmap(
+        &snap.calibration.mesh_grid,
+        snap.calibration.mesh_loaded,
+        probing_pt,
+        180,
+        180,
+        VisualTheme::AtelierLight,
+    ));
+
+    ui.set_z_offset_str(format!("{:+.3}", snap.calibration.z_offset_mm).into());
+    ui.set_pa_str(format!("{:.3}", snap.calibration.pressure_advance).into());
+    ui.set_pid_ext_str(
+        format!(
+            "Kp:{:.2}  Ki:{:.2}  Kd:{:.2}",
+            snap.calibration.pid_hotend.0, snap.calibration.pid_hotend.1, snap.calibration.pid_hotend.2
+        )
+        .into(),
+    );
+    ui.set_pid_bed_str(
+        format!(
+            "Kp:{:.2}  Ki:{:.2}  Kd:{:.1}",
+            snap.calibration.pid_bed.0, snap.calibration.pid_bed.1, snap.calibration.pid_bed.2
+        )
+        .into(),
+    );
+
+    match snap.calibration.active_task {
+        CalibrationTask::PidHotend {
+            target,
+            progress_pct,
+        } => {
+            ui.set_pid_running(true);
+            ui.set_pid_progress(progress_pct as i32);
+            ui.set_pid_status_text(format!("PID Extruder @ {target}°C").into());
+        }
+        CalibrationTask::PidBed {
+            target,
+            progress_pct,
+        } => {
+            ui.set_pid_running(true);
+            ui.set_pid_progress(progress_pct as i32);
+            ui.set_pid_status_text(format!("PID Bed @ {target}°C").into());
+        }
+        _ => ui.set_pid_running(false),
+    }
+
+    ui.set_shaper_x_type(snap.calibration.shaper_x_type.label().into());
+    ui.set_shaper_x_freq(format!("{:.1}", snap.calibration.shaper_x_freq).into());
+    ui.set_shaper_y_type(snap.calibration.shaper_y_type.label().into());
+    ui.set_shaper_y_freq(format!("{:.1}", snap.calibration.shaper_y_freq).into());
+    ui.set_accel_supported(snap.capabilities.accelerometer_auto_shaper);
+    match snap.calibration.active_task {
+        CalibrationTask::InputShaperSweep {
+            axis_x,
+            progress_pct,
+        } => {
+            ui.set_shaper_running(true);
+            ui.set_shaper_progress(progress_pct as i32);
+            ui.set_shaper_status_text(
+                format!(
+                    "SHAPER_CALIBRATE Axis {} ({progress_pct}%)",
+                    if axis_x { "X" } else { "Y" }
+                )
+                .into(),
+            );
+        }
+        _ => ui.set_shaper_running(false),
+    }
+    ui.set_unsaved_changes(snap.calibration.unsaved_changes);
+
+    // Network & QR
+    ui.set_wifi_enabled(snap.network.wifi_enabled);
+    ui.set_wifi_connected(snap.network.connected);
+    ui.set_wifi_scanning(snap.network.scanning);
+    ui.set_wifi_ssid(snap.network.ssid.clone().into());
+    ui.set_ip_address(snap.network.ip_address.clone().into());
+    let url = snap.network.mainsail_url();
+    ui.set_mainsail_url(url.clone().into());
+    if *prev_url != url {
+        *prev_url = url.clone();
+        ui.set_qr_image(render_qr_code(&url, 120, [26, 25, 23], [255, 255, 255]));
+    }
+    let nets: Vec<WifiItemData> = snap
+        .network
+        .networks
+        .iter()
+        .map(|n| WifiItemData {
+            ssid: n.ssid.clone().into(),
+            rssi_pct: n.rssi_pct as i32,
+            secured: n.secured,
+            connected: n.connected,
+        })
+        .collect();
+    ui.set_wifi_networks(ModelRc::new(VecModel::from(nets)));
+
+    // Settings
+    ui.set_screen_off_min(snap.settings.screen_off_min as i32);
+    ui.set_sound_enabled(snap.settings.sound_enabled);
+    ui.set_buzzer_supported(snap.capabilities.buzzer_pwm);
+
+    // Macros
+    let macs: Vec<MacroItemData> = snap
+        .macros
+        .iter()
+        .map(|m| MacroItemData {
+            name: m.name.clone().into(),
+            description: match snap.settings.language {
+                Language::Ru => m.description_ru.clone().into(),
+                Language::En => m.description_en.clone().into(),
+            },
+        })
+        .collect();
+    ui.set_macros(ModelRc::new(VecModel::from(macs)));
+
+    // Diagnostics & Logs
+    let d = &snap.diagnostics;
+    let free_ram = (d.ram_total_mib - d.ram_used_mib).max(0.0);
+    ui.set_ram_str(format!("RAM {:.1}/{:.0}M (free {:.1}M)", d.ram_used_mib, d.ram_total_mib, free_ram).into());
+    ui.set_ram_ratio(d.ram_used_mib / d.ram_total_mib.max(1.0));
+    ui.set_cpu_str(format!("CPU {}% ({:.0}°C)", d.cpu_load_pct, d.soc_temp_c).into());
+    ui.set_disk_str(format!("UDISK {:.2}/{:.1}G", d.storage_used_gib, d.storage_total_gib).into());
+    ui.set_versions_str(
+        format!(
+            "Klipper {} • Moon {} • Mainsail {} • dsp {}",
+            d.klipper_version, d.moonraker_version, d.mainsail_version, d.dsp_bridge_version
+        )
+        .into(),
+    );
+
+    let log_items: Vec<LogItemData> = snap
+        .logs
+        .iter()
+        .take(30)
+        .map(|l| LogItemData {
+            timestamp: l.timestamp.clone().into(),
+            level: match l.level {
+                LogLevel::Info => 0,
+                LogLevel::Warn => 1,
+                LogLevel::Error => 2,
+            },
+            source: match l.source {
+                LogSource::Klipper => "Klipper".into(),
+                LogSource::Moonraker => "Moonrkr".into(),
+                LogSource::System => "System".into(),
+            },
+            message: l.message.clone().into(),
+        })
+        .collect();
+    ui.set_logs(ModelRc::new(VecModel::from(log_items)));
+}
+
+fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, prev_url: Rc<RefCell<String>>) {
+    let refresh = {
+        let ui_weak = ui.as_weak();
+        let ctrl = ctrl.clone();
+        let prev_url = prev_url.clone();
+        move |force_lists: bool| {
+            if let Some(u) = ui_weak.upgrade() {
+                let snap = ctrl.borrow().snapshot();
+                sync_snapshot(&u, &snap, &mut prev_url.borrow_mut(), force_lists);
+            }
+        }
+    };
+
+    {
+        let c = ctrl.clone();
+        ui.on_user_touch(move || c.borrow_mut().notify_touch());
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_emergency_stop(move || {
+            c.borrow_mut().printer().emergency_stop();
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_extruder(move |d| {
+            let cur = c.borrow().snapshot().thermal.extruder_target;
+            let next = if cur < 1.0 && d > 0 { 200.0 } else { (cur + d as f32).max(0.0) };
+            c.borrow_mut().printer().set_extruder_temp(next);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_bed(move |d| {
+            let cur = c.borrow().snapshot().thermal.bed_target;
+            let next = if cur < 1.0 && d > 0 { 60.0 } else { (cur + d as f32).max(0.0) };
+            c.borrow_mut().printer().set_bed_temp(next);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_speed(move |d| {
+            let cur = c.borrow().snapshot().active_print.map(|p| p.speed_factor).unwrap_or(100);
+            c.borrow_mut().printer().set_speed_factor((cur as i32 + d).clamp(50, 200) as u16);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_flow(move |d| {
+            let cur = c.borrow().snapshot().active_print.map(|p| p.flow_factor).unwrap_or(100);
+            c.borrow_mut().printer().set_flow_factor((cur as i32 + d).clamp(75, 125) as u16);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_fan(move |d| {
+            let cur = c.borrow().snapshot().fans.part_fan_percent as i32;
+            c.borrow_mut().printer().set_part_fan((cur + d).clamp(0, 100) as u8);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_z_offset(move |d| {
+            c.borrow_mut().printer().adjust_z_offset(d);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_preheat_pla(move || {
+            c.borrow_mut().printer().apply_profile_preheat(0);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_preheat_petg(move || {
+            c.borrow_mut().printer().apply_profile_preheat(1);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_cooldown(move || {
+            c.borrow_mut().printer().cooldown_all();
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_pause_resume(move || {
+            let st = c.borrow().snapshot().state;
+            if st == PrinterState::Paused {
+                c.borrow_mut().printer().resume_print();
+            } else {
+                c.borrow_mut().printer().pause_print();
+            }
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_cancel_print(move || {
+            c.borrow_mut().printer().cancel_print();
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_start_print(move |id: SharedString| {
+            c.borrow_mut().printer().start_print(id.as_str());
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delete_file(move |id: SharedString| {
+            c.borrow_mut().printer().delete_file(id.as_str());
+            r(true);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_reprint(move |name: SharedString| {
+            c.borrow_mut().printer().reprint_by_name(name.as_str());
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_eject_usb(move || {
+            c.borrow_mut().system().eject_usb();
+            r(true);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_jog(move |axis: SharedString, d| {
+            if let Some(ch) = axis.chars().next() {
+                c.borrow_mut().printer().jog_axis(ch, d);
+                r(false);
+            }
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_home_all(move || { c.borrow_mut().printer().home_all(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_home_xy(move || { c.borrow_mut().printer().home_xy(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_home_z(move || { c.borrow_mut().printer().home_z(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_motors_off(move || { c.borrow_mut().printer().motors_off(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_select_profile(move |idx| { c.borrow_mut().printer().select_profile(idx as usize); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_apply_profile(move |idx| { c.borrow_mut().printer().apply_profile_preheat(idx as usize); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_edit_profile_delta(move |idx, field: SharedString, d| {
+            let mut prof = match c.borrow().snapshot().profiles.get(idx as usize) {
+                Some(p) => p.clone(),
+                None => return,
+            };
+            match field.as_str() {
+                "nozzle" => prof.nozzle_temp = (prof.nozzle_temp as i32 + d).clamp(170, 265) as u16,
+                "bed" => prof.bed_temp = (prof.bed_temp as i32 + d).clamp(0, 115) as u16,
+                "fan" => prof.fan_percent = (prof.fan_percent as i32 + d).clamp(0, 100) as u8,
+                "pa" => prof.pressure_advance = ((prof.pressure_advance + d as f32 * 0.001).clamp(0.0, 0.20) * 1000.0).round() / 1000.0,
+                _ => {}
+            }
+            c.borrow_mut().printer().update_profile(idx as usize, prof);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_filament_load(move || { c.borrow_mut().printer().start_filament_load(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_filament_unload(move || { c.borrow_mut().printer().start_filament_unload(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_filament_cancel(move || { c.borrow_mut().printer().cancel_filament_action(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_manual_extrude(move |l| { c.borrow_mut().printer().manual_extrude(l); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_start_bed_mesh(move || { c.borrow_mut().printer().start_bed_mesh(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_clear_bed_mesh(move || { c.borrow_mut().printer().clear_bed_mesh(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_adjust_pa(move |d| {
+            let cur = c.borrow().snapshot().calibration.pressure_advance;
+            c.borrow_mut().printer().set_pressure_advance(cur + d);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_start_pid_hotend(move |t| { c.borrow_mut().printer().start_pid_hotend(t as u16); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_start_pid_bed(move |t| { c.borrow_mut().printer().start_pid_bed(t as u16); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_cycle_shaper_x_type(move || {
+            let cal = c.borrow().snapshot().calibration;
+            let next = ShaperType::from_index((cal.shaper_x_type.index() + 1) % ShaperType::ALL.len());
+            c.borrow_mut().printer().set_input_shaper(next, cal.shaper_x_freq, cal.shaper_y_type, cal.shaper_y_freq);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_adjust_shaper_x_freq(move |d| {
+            let cal = c.borrow().snapshot().calibration;
+            c.borrow_mut().printer().set_input_shaper(cal.shaper_x_type, cal.shaper_x_freq + d, cal.shaper_y_type, cal.shaper_y_freq);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_cycle_shaper_y_type(move || {
+            let cal = c.borrow().snapshot().calibration;
+            let next = ShaperType::from_index((cal.shaper_y_type.index() + 1) % ShaperType::ALL.len());
+            c.borrow_mut().printer().set_input_shaper(cal.shaper_x_type, cal.shaper_x_freq, next, cal.shaper_y_freq);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_adjust_shaper_y_freq(move |d| {
+            let cal = c.borrow().snapshot().calibration;
+            c.borrow_mut().printer().set_input_shaper(cal.shaper_x_type, cal.shaper_x_freq, cal.shaper_y_type, cal.shaper_y_freq + d);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_start_shaper_auto(move || { c.borrow_mut().printer().start_input_shaper_calibrate(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_save_config(move || { c.borrow_mut().printer().save_config(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_toggle_wifi(move || {
+            let en = c.borrow().snapshot().network.wifi_enabled;
+            c.borrow_mut().system().toggle_wifi(!en);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_scan_wifi(move || { c.borrow_mut().system().scan_wifi(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_connect_wifi(move |ssid: SharedString, pwd: SharedString| {
+            c.borrow_mut().system().connect_wifi(ssid.as_str(), pwd.as_str());
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_disconnect_wifi(move || { c.borrow_mut().system().disconnect_wifi(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_delta_brightness(move |d| {
+            let b = c.borrow().snapshot().settings.brightness_pct as i32;
+            c.borrow_mut().system().set_brightness((b + d).clamp(10, 100) as u8);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_set_screen_off(move |m| { c.borrow_mut().system().set_screen_off_minutes(m as u8); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_sleep_now(move || { c.borrow_mut().system().set_screen_asleep(true); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_wake_screen(move || { c.borrow_mut().notify_touch(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_toggle_sound(move || {
+            let en = c.borrow().snapshot().settings.sound_enabled;
+            c.borrow_mut().system().set_sound_enabled(!en);
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_set_language(move |lang: SharedString| {
+            c.borrow_mut().system().set_language(Language::from_str_lossy(lang.as_str()));
+            r(false);
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_run_macro(move |m: SharedString| { c.borrow_mut().printer().run_macro(m.as_str()); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_restart_klipper(move || { c.borrow_mut().printer().restart_klipper(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_restart_moonraker(move || { c.borrow_mut().printer().restart_moonraker(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_reboot_soc(move || { c.borrow_mut().system().reboot_soc(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_retry_connection(move || { c.borrow_mut().printer().retry_connection(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_clear_banner(move || { c.borrow_mut().printer().clear_banner(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_clear_logs(move || { c.borrow_mut().printer().clear_logs(); r(false); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_pick_scenario(move |s: SharedString| {
+            if let Some(sc) = Scenario::from_str_lossy(s.as_str()) {
+                c.borrow_mut().printer().set_scenario(sc);
+                r(false);
+            }
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_toggle_usb(move || { c.borrow_mut().system().toggle_usb_mounted(); r(true); });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
+        ui.on_cycle_hw(move || { c.borrow_mut().cycle_hw_capabilities(); r(false); });
+    }
+}
+
+fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
+    if let Some(ref scr) = opts.screen {
+        match scr.as_str() {
+            "home" | "studio" => ui.set_active_nav(0),
+            "files" => ui.set_active_nav(1),
+            "control" | "motion" | "filament" => ui.set_active_nav(2),
+            "calibrate" | "calib" | "mesh" => ui.set_active_nav(3),
+            "system" | "wifi" | "settings" | "diag" | "macros" => ui.set_active_nav(4),
+            _ => {}
+        }
+    }
+    if let Some(ref sub) = opts.subtab {
+        if let Ok(idx) = sub.parse::<i32>() {
+            match ui.get_active_nav() {
+                1 => ui.set_files_subtab(idx),
+                2 => ui.set_control_subtab(idx),
+                3 => ui.set_calib_subtab(idx),
+                4 => ui.set_system_subtab(idx),
+                _ => {}
+            }
+        }
+    }
+}
+
+pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
+    let ctrl: SharedController = Rc::new(RefCell::new(AppController::new_simulated(&opts)));
+    let prev_url = Rc::new(RefCell::new(String::new()));
+
+    if let Some(ref out_png) = opts.screenshot_out {
+        let win = HeadlessPlatform::install();
+        let ui = AtelierWindow::new()?;
+        apply_initial_screen(&ui, &opts);
+        let snap = ctrl.borrow().snapshot();
+        sync_snapshot(&ui, &snap, &mut prev_url.borrow_mut(), true);
+        ui.show()?;
+        save_headless_png(&win, out_png)?;
+        println!("Saved Atelier screenshot -> {}", out_png.display());
+        return Ok(());
+    }
+
+    print_launch_banner("ATELIER (Warm Swiss Craft)", &opts);
+    let ui = AtelierWindow::new()?;
+    apply_initial_screen(&ui, &opts);
+    wire_callbacks(&ui, ctrl.clone(), prev_url.clone());
+
+    let snap = ctrl.borrow().snapshot();
+    sync_snapshot(&ui, &snap, &mut prev_url.borrow_mut(), true);
+
+    let timer = slint::Timer::default();
+    let ui_weak = ui.as_weak();
+    let ctrl_t = ctrl.clone();
+    let prev_t = prev_url.clone();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        ctrl_t.borrow_mut().tick(0.1);
+        if let Some(u) = ui_weak.upgrade() {
+            let snap = ctrl_t.borrow().snapshot();
+            sync_snapshot(&u, &snap, &mut prev_t.borrow_mut(), false);
+        }
+    });
+
+    ui.run()?;
+    Ok(())
+}

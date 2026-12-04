@@ -1,0 +1,330 @@
+import { AtelierTheme } from "theme.slint";
+import { AtelierCard, TactileButton, SegmentedPill, StepperRow } from "components.slint";
+
+export component AtelierCalibrateScreen inherits Rectangle {
+    in-out property <int> sub-tab: 0; // 0=BedMesh, 1=Z&PA, 2=PID, 3=Shaper
+    in-out property <int> z-step-idx: 1;
+    in-out property <int> pid-ext-target: 210;
+    in-out property <int> pid-bed-target: 60;
+
+    in property <image> mesh-image;
+    in property <bool> mesh-loaded;
+    in property <string> mesh-min;
+    in property <string> mesh-max;
+    in property <string> mesh-range;
+    in property <bool> mesh-probing;
+    in property <string> mesh-probe-status;
+
+    in property <string> z-offset-str;
+    in property <string> pa-str;
+    in property <string> pid-ext-str;
+    in property <string> pid-bed-str;
+    in property <bool> pid-running;
+    in property <int> pid-progress;
+    in property <string> pid-status-text;
+
+    in property <string> shaper-x-type;
+    in property <string> shaper-x-freq;
+    in property <string> shaper-y-type;
+    in property <string> shaper-y-freq;
+    in property <bool> accel-supported;
+    in property <bool> shaper-running;
+    in property <int> shaper-progress;
+    in property <string> shaper-status-text;
+
+    in property <bool> unsaved-changes;
+    in property <bool> busy;
+
+    in property <string> lbl-mesh;
+    in property <string> lbl-zoff;
+    in property <string> lbl-pid;
+    in property <string> lbl-shaper;
+    in property <string> lbl-probe-mesh;
+    in property <string> lbl-clear;
+    in property <string> lbl-range;
+    in property <string> lbl-save-config;
+    in property <string> lbl-unsaved;
+    in property <string> lbl-pid-hotend;
+    in property <string> lbl-pid-bed;
+    in property <string> lbl-shaper-auto;
+    in property <string> lbl-shaper-missing;
+
+    callback start-bed-mesh();
+    callback clear-bed-mesh();
+    callback adjust-z(float);
+    callback adjust-pa(float);
+    callback start-pid-hotend(int);
+    callback start-pid-bed(int);
+    callback cycle-shaper-x-type();
+    callback adjust-shaper-x-freq(float);
+    callback cycle-shaper-y-type();
+    callback adjust-shaper-y-freq(float);
+    callback start-shaper-auto();
+    callback save-config();
+
+    property <float> z-step: root.z-step-idx == 0 ? 0.01 : root.z-step-idx == 1 ? 0.05 : 0.10;
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 7px;
+
+        // Top 4-pill switcher
+        HorizontalLayout {
+            spacing: 4px;
+            height: 28px;
+            SegmentedPill { label: "Mesh"; active: root.sub-tab == 0; horizontal-stretch: 1; clicked => { root.sub-tab = 0; } }
+            SegmentedPill { label: "Z / PA"; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
+            SegmentedPill { label: root.lbl-pid; active: root.sub-tab == 2; horizontal-stretch: 1; clicked => { root.sub-tab = 2; } }
+            SegmentedPill { label: root.lbl-shaper; active: root.sub-tab == 3; horizontal-stretch: 1; clicked => { root.sub-tab = 3; } }
+        }
+
+        // =====================================================================
+        // TAB 0: BED MESH (Huge Portrait Square Heatmap!)
+        // =====================================================================
+        if root.sub-tab == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            AtelierCard {
+                height: 222px;
+                VerticalLayout {
+                    padding: 7px;
+                    spacing: 4px;
+
+                    HorizontalLayout {
+                        height: 14px;
+                        Text { text: "LeviQ 2.0 • 5×5"; font-family: AtelierTheme.font-sans; font-size: 10px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; }
+                        Text { text: root.lbl-range + ": " + root.mesh-range; font-family: AtelierTheme.font-mono; font-size: 10px; font-weight: 700; color: AtelierTheme.emerald; }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        vertical-stretch: 1;
+                        Rectangle {
+                            width: 180px;
+                            height: 180px;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: AtelierTheme.border;
+                            clip: true;
+
+                            Image { source: root.mesh-image; width: 100%; height: 100%; image-fit: fill; }
+
+                            if root.mesh-probing : Rectangle {
+                                x: 8px; y: parent.height - 24px; width: parent.width - 16px; height: 18px;
+                                border-radius: 4px; background: #1A1917D4;
+                                Text { text: root.mesh-probe-status; font-family: AtelierTheme.font-mono; font-size: 9.5px; font-weight: 700; color: #FFFFFF; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 12px;
+                        Text { text: "Min " + root.mesh-min; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.cobalt; horizontal-stretch: 1; }
+                        Text { text: "0.00"; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.emerald; horizontal-alignment: center; }
+                        Text { text: "Max " + root.mesh-max; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.accent; horizontal-stretch: 1; horizontal-alignment: right; }
+                    }
+                }
+            }
+
+            TactileButton {
+                label: root.lbl-probe-mesh;
+                icon: @image-url("../../../assets/icons/calibrate.svg");
+                has-icon: true;
+                primary: true;
+                height: 38px;
+                font-size: 12px;
+                enabled: !root.busy && !root.mesh-probing;
+                clicked => { root.start-bed-mesh(); }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                height: 34px;
+                TactileButton { label: root.lbl-clear; horizontal-stretch: 1; enabled: root.mesh-loaded && !root.mesh-probing; clicked => { root.clear-bed-mesh(); } }
+                TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; clicked => { root.save-config(); } }
+            }
+        }
+
+        // =====================================================================
+        // TAB 1: Z-OFFSET & PRESSURE ADVANCE
+        // =====================================================================
+        if root.sub-tab == 1 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            AtelierCard {
+                height: 152px;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 7px;
+                    HorizontalLayout {
+                        Text { text: root.lbl-zoff; font-family: AtelierTheme.font-sans; font-size: 12px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; }
+                        Text { text: root.z-offset-str + " mm"; font-family: AtelierTheme.font-mono; font-size: 18px; font-weight: 700; color: AtelierTheme.cobalt; }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px; height: 26px;
+                        SegmentedPill { label: "0.01 mm"; height: 26px; font-size: 9.5px; active: root.z-step-idx == 0; horizontal-stretch: 1; clicked => { root.z-step-idx = 0; } }
+                        SegmentedPill { label: "0.05 mm"; height: 26px; font-size: 9.5px; active: root.z-step-idx == 1; horizontal-stretch: 1; clicked => { root.z-step-idx = 1; } }
+                        SegmentedPill { label: "0.10 mm"; height: 26px; font-size: 9.5px; active: root.z-step-idx == 2; horizontal-stretch: 1; clicked => { root.z-step-idx = 2; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 7px; vertical-stretch: 1;
+                        TactileButton { label: "−" + root.z-step; font-size: 12px; horizontal-stretch: 1; clicked => { root.adjust-z(-root.z-step); } }
+                        TactileButton { label: "+" + root.z-step; primary: true; font-size: 12px; horizontal-stretch: 1; clicked => { root.adjust-z(root.z-step); } }
+                    }
+                }
+            }
+
+            AtelierCard {
+                height: 124px;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 7px;
+                    HorizontalLayout {
+                        Text { text: "Pressure Advance"; font-family: AtelierTheme.font-sans; font-size: 12px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; }
+                        Text { text: root.pa-str + " s"; font-family: AtelierTheme.font-mono; font-size: 18px; font-weight: 700; color: AtelierTheme.accent; }
+                    }
+                    Text { text: "smooth_time = 0.040 s"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-muted; }
+                    HorizontalLayout {
+                        spacing: 7px; vertical-stretch: 1;
+                        TactileButton { label: "−0.005"; font-size: 12px; horizontal-stretch: 1; clicked => { root.adjust-pa(-0.005); } }
+                        TactileButton { label: "+0.005"; primary: true; font-size: 12px; horizontal-stretch: 1; clicked => { root.adjust-pa(0.005); } }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            TactileButton {
+                label: root.lbl-save-config;
+                secondary-accent: root.unsaved-changes;
+                height: 36px;
+                clicked => { root.save-config(); }
+            }
+        }
+
+        // =====================================================================
+        // TAB 2: PID AUTOTUNE
+        // =====================================================================
+        if root.sub-tab == 2 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            if root.pid-running : AtelierCard {
+                height: 46px;
+                VerticalLayout {
+                    padding: 8px; spacing: 4px;
+                    HorizontalLayout {
+                        Text { text: root.pid-status-text; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 700; color: AtelierTheme.accent; horizontal-stretch: 1; }
+                        Text { text: root.pid-progress + "%"; font-family: AtelierTheme.font-mono; font-size: 10.5px; font-weight: 700; color: AtelierTheme.ink; }
+                    }
+                    Rectangle {
+                        height: 6px; border-radius: 3px; background: AtelierTheme.well;
+                        Rectangle { x: 0px; width: parent.width * (root.pid-progress / 100.0); height: 100%; border-radius: 3px; background: AtelierTheme.accent; }
+                    }
+                }
+            }
+
+            AtelierCard {
+                height: 126px;
+                VerticalLayout {
+                    padding: 9px; spacing: 6px;
+                    Text { text: root.lbl-pid-hotend; font-family: AtelierTheme.font-sans; font-size: 11.5px; font-weight: 700; color: AtelierTheme.accent; }
+                    Text { text: root.pid-ext-str; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-muted; }
+                    StepperRow {
+                        label: "Target";
+                        value-text: root.pid-ext-target + "°C";
+                        decrement => { root.pid-ext-target = max(180, root.pid-ext-target - 10); }
+                        increment => { root.pid-ext-target = min(260, root.pid-ext-target + 10); }
+                    }
+                    TactileButton { label: root.lbl-pid-hotend; primary: true; height: 34px; enabled: !root.busy && !root.pid-running; clicked => { root.start-pid-hotend(root.pid-ext-target); } }
+                }
+            }
+
+            AtelierCard {
+                height: 126px;
+                VerticalLayout {
+                    padding: 9px; spacing: 6px;
+                    Text { text: root.lbl-pid-bed; font-family: AtelierTheme.font-sans; font-size: 11.5px; font-weight: 700; color: AtelierTheme.cobalt; }
+                    Text { text: root.pid-bed-str; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-muted; }
+                    StepperRow {
+                        label: "Target";
+                        value-text: root.pid-bed-target + "°C";
+                        decrement => { root.pid-bed-target = max(40, root.pid-bed-target - 10); }
+                        increment => { root.pid-bed-target = min(110, root.pid-bed-target + 10); }
+                    }
+                    TactileButton { label: root.lbl-pid-bed; secondary-accent: true; height: 34px; enabled: !root.busy && !root.pid-running; clicked => { root.start-pid-bed(root.pid-bed-target); } }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+            TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; height: 34px; clicked => { root.save-config(); } }
+        }
+
+        // =====================================================================
+        // TAB 3: INPUT SHAPING
+        // =====================================================================
+        if root.sub-tab == 3 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            AtelierCard {
+                height: 92px;
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    HorizontalLayout {
+                        Text { text: "Axis X  [input_shaper]"; font-family: AtelierTheme.font-sans; font-size: 11px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        TactileButton { label: root.shaper-x-type; width: 82px; height: 26px; font-size: 10px; clicked => { root.cycle-shaper-x-type(); } }
+                    }
+                    StepperRow { label: "Freq X"; value-text: root.shaper-x-freq + " Hz"; accent-color: AtelierTheme.accent; decrement => { root.adjust-shaper-x-freq(-1.0); } increment => { root.adjust-shaper-x-freq(1.0); } }
+                }
+            }
+
+            AtelierCard {
+                height: 92px;
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    HorizontalLayout {
+                        Text { text: "Axis Y  [input_shaper]"; font-family: AtelierTheme.font-sans; font-size: 11px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        TactileButton { label: root.shaper-y-type; width: 82px; height: 26px; font-size: 10px; clicked => { root.cycle-shaper-y-type(); } }
+                    }
+                    StepperRow { label: "Freq Y"; value-text: root.shaper-y-freq + " Hz"; accent-color: AtelierTheme.cobalt; decrement => { root.adjust-shaper-y-freq(-1.0); } increment => { root.adjust-shaper-y-freq(1.0); } }
+                }
+            }
+
+            AtelierCard {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 9px; spacing: 6px;
+                    Text {
+                        text: root.shaper-running ? root.shaper-status-text : root.lbl-shaper-auto;
+                        font-family: AtelierTheme.font-sans;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: root.accel-supported ? AtelierTheme.ink : AtelierTheme.amber;
+                    }
+                    if !root.accel-supported : Text {
+                        text: root.lbl-shaper-missing;
+                        font-family: AtelierTheme.font-sans;
+                        font-size: 9.5px;
+                        color: AtelierTheme.ink-muted;
+                        wrap: word-wrap;
+                    }
+                    if root.shaper-running : Rectangle {
+                        height: 7px; border-radius: 3.5px; background: AtelierTheme.well;
+                        Rectangle { x: 0px; width: parent.width * (root.shaper-progress / 100.0); height: 100%; border-radius: 3.5px; background: AtelierTheme.cobalt; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 6px; height: 34px;
+                        TactileButton { label: "Sweep"; primary: root.accel-supported; enabled: root.accel-supported && !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.start-shaper-auto(); } }
+                        TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; clicked => { root.save-config(); } }
+                    }
+                }
+            }
+        }
+    }
+}

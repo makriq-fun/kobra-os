@@ -1,0 +1,355 @@
+import { AtelierTheme, WifiItemData, MacroItemData, LogItemData } from "theme.slint";
+import { AtelierCard, TactileButton, SegmentedPill, StepperRow, TactileSwitch } from "components.slint";
+
+export component AtelierSystemScreen inherits Rectangle {
+    in-out property <int> sub-tab: 0; // 0=WiFi&QR, 1=Settings, 2=Macros, 3=Diag&Logs
+    in-out property <bool> logs-errors-only: false;
+
+    in property <bool> wifi-enabled;
+    in property <bool> wifi-connected;
+    in property <bool> wifi-scanning;
+    in property <string> wifi-ssid;
+    in property <string> ip-address;
+    in property <string> mainsail-url;
+    in property <image> qr-image;
+    in property <[WifiItemData]> wifi-networks;
+
+    in property <int> brightness-pct;
+    in property <int> screen-off-min;
+    in property <bool> sound-enabled;
+    in property <bool> buzzer-supported;
+    in property <bool> is-ru;
+
+    in property <[MacroItemData]> macros;
+    in property <string> ram-str;
+    in property <float> ram-ratio;
+    in property <string> cpu-str;
+    in property <string> disk-str;
+    in property <string> versions-str;
+    in property <[LogItemData]> logs;
+
+    in property <string> lbl-wifi;
+    in property <string> lbl-settings;
+    in property <string> lbl-macros;
+    in property <string> lbl-diag;
+    in property <string> lbl-scan;
+    in property <string> lbl-disconnect;
+    in property <string> lbl-scan-qr;
+    in property <string> lbl-brightness;
+    in property <string> lbl-timeout;
+    in property <string> lbl-sleep-now;
+    in property <string> lbl-sound;
+    in property <string> lbl-hw-unsupported;
+    in property <string> lbl-lang;
+    in property <string> lbl-never;
+    in property <string> lbl-min;
+    in property <string> lbl-restart-klipper;
+    in property <string> lbl-restart-moonraker;
+    in property <string> lbl-reboot;
+    in property <string> lbl-all;
+    in property <string> lbl-errors;
+    in property <string> lbl-clear;
+
+    callback toggle-wifi();
+    callback scan-wifi();
+    callback request-wifi-connect(string);
+    callback disconnect-wifi();
+    callback delta-brightness(int);
+    callback set-screen-off(int);
+    callback sleep-now();
+    callback toggle-sound();
+    callback set-language(string);
+    callback run-macro(string);
+    callback restart-klipper();
+    callback restart-moonraker();
+    callback request-reboot();
+    callback clear-logs();
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 7px;
+
+        HorizontalLayout {
+            spacing: 4px;
+            height: 28px;
+            SegmentedPill { label: "Wi-Fi"; active: root.sub-tab == 0; horizontal-stretch: 1; clicked => { root.sub-tab = 0; } }
+            SegmentedPill { label: root.lbl-settings; active: root.sub-tab == 1; horizontal-stretch: 1; font-size: 9px; clicked => { root.sub-tab = 1; } }
+            SegmentedPill { label: root.lbl-macros; active: root.sub-tab == 2; horizontal-stretch: 1; font-size: 9px; clicked => { root.sub-tab = 2; } }
+            SegmentedPill { label: root.lbl-diag; active: root.sub-tab == 3; horizontal-stretch: 1; font-size: 9px; clicked => { root.sub-tab = 3; } }
+        }
+
+        // =====================================================================
+        // TAB 0: WI-FI LIST + BIG SCANNABLE MAINSAIL QR
+        // =====================================================================
+        if root.sub-tab == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            AtelierCard {
+                height: 162px;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 5px;
+
+                    HorizontalLayout {
+                        height: 26px;
+                        spacing: 7px;
+                        Text { text: "Wi-Fi"; font-family: AtelierTheme.font-sans; font-size: 11.5px; font-weight: 700; color: AtelierTheme.ink; vertical-alignment: center; }
+                        TactileSwitch { checked: root.wifi-enabled; toggled => { root.toggle-wifi(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        TactileButton { label: root.wifi-scanning ? "..." : root.lbl-scan; width: 64px; height: 26px; font-size: 9.5px; enabled: root.wifi-enabled && !root.wifi-scanning; clicked => { root.scan-wifi(); } }
+                    }
+
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: root.wifi-networks.length * 34px + 4px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            for net in root.wifi-networks : Rectangle {
+                                height: 30px;
+                                border-radius: 6px;
+                                background: net.connected ? AtelierTheme.emerald-soft : AtelierTheme.surface-alt;
+                                border-width: 1px;
+                                border-color: net.connected ? AtelierTheme.emerald : AtelierTheme.border;
+                                TouchArea {
+                                    enabled: root.wifi-enabled;
+                                    clicked => {
+                                        if net.connected { root.disconnect-wifi(); }
+                                        else { root.request-wifi-connect(net.ssid); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px; spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Image { source: @image-url("../../../assets/icons/wifi.svg"); width: 12px; height: 12px; colorize: net.connected ? AtelierTheme.emerald : AtelierTheme.ink-muted; }
+                                    }
+                                    Text { text: net.ssid; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 600; color: AtelierTheme.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: net.rssi-pct + "%"; font-family: AtelierTheme.font-mono; font-size: 9px; color: AtelierTheme.ink-muted; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Mainsail QR Card (generous 124x124 scannable QR!)
+            AtelierCard {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 5px;
+                    alignment: center;
+
+                    Text { text: root.lbl-scan-qr; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 120px;
+                            height: 120px;
+                            border-radius: 6px;
+                            border-width: 1px;
+                            border-color: AtelierTheme.border;
+                            background: #FFFFFF;
+                            clip: true;
+                            Image { source: root.qr-image; width: 100%; height: 100%; }
+                        }
+                    }
+
+                    Text { text: root.mainsail-url; font-family: AtelierTheme.font-mono; font-size: 9.5px; font-weight: 700; color: AtelierTheme.cobalt; horizontal-alignment: center; overflow: elide; }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 1: SETTINGS (Brightness, Auto-Off, Buzzer, Language)
+        // =====================================================================
+        if root.sub-tab == 1 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 7px;
+
+            StepperRow {
+                label: root.lbl-brightness + " (PWM6)";
+                value-text: root.brightness-pct + "%";
+                accent-color: AtelierTheme.accent;
+                decrement => { root.delta-brightness(-10); }
+                increment => { root.delta-brightness(10); }
+            }
+
+            AtelierCard {
+                height: 82px;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        Text { text: root.lbl-timeout; font-family: AtelierTheme.font-sans; font-size: 11px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        TactileButton { label: root.lbl-sleep-now; width: 78px; height: 26px; font-size: 9.5px; clicked => { root.sleep-now(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px; height: 28px;
+                        SegmentedPill { label: root.lbl-never; active: root.screen-off-min == 0; horizontal-stretch: 1; font-size: 9px; clicked => { root.set-screen-off(0); } }
+                        SegmentedPill { label: "1" + root.lbl-min; active: root.screen-off-min == 1; horizontal-stretch: 1; font-size: 9px; clicked => { root.set-screen-off(1); } }
+                        SegmentedPill { label: "5" + root.lbl-min; active: root.screen-off-min == 5; horizontal-stretch: 1; font-size: 9px; clicked => { root.set-screen-off(5); } }
+                        SegmentedPill { label: "15" + root.lbl-min; active: root.screen-off-min == 15; horizontal-stretch: 1; font-size: 9px; clicked => { root.set-screen-off(15); } }
+                    }
+                }
+            }
+
+            AtelierCard {
+                height: 68px;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: root.lbl-sound; font-family: AtelierTheme.font-sans; font-size: 11.5px; font-weight: 700; color: AtelierTheme.ink; }
+                        Text {
+                            text: root.buzzer-supported ? "PWM4 • 2.5 kHz Piezo" : root.lbl-hw-unsupported;
+                            font-family: AtelierTheme.font-sans;
+                            font-size: 9.5px;
+                            color: root.buzzer-supported ? AtelierTheme.emerald : AtelierTheme.amber;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TactileSwitch { checked: root.sound-enabled && root.buzzer-supported; enabled: root.buzzer-supported; toggled => { root.toggle-sound(); } }
+                    }
+                }
+            }
+
+            AtelierCard {
+                height: 76px;
+                VerticalLayout {
+                    padding: 9px;
+                    spacing: 6px;
+                    Text { text: root.lbl-lang; font-family: AtelierTheme.font-sans; font-size: 11.5px; font-weight: 700; color: AtelierTheme.ink; }
+                    HorizontalLayout {
+                        spacing: 6px; height: 32px;
+                        SegmentedPill { label: "Русский"; height: 32px; active: root.is-ru; horizontal-stretch: 1; clicked => { root.set-language("ru"); } }
+                        SegmentedPill { label: "English"; height: 32px; active: !root.is-ru; horizontal-stretch: 1; clicked => { root.set-language("en"); } }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+        }
+
+        // =====================================================================
+        // TAB 2: CUSTOM G-CODE MACROS
+        // =====================================================================
+        if root.sub-tab == 2 : Flickable {
+            vertical-stretch: 1;
+            content-height: root.macros.length * 52px;
+            VerticalLayout {
+                spacing: 6px;
+                for m in root.macros : AtelierCard {
+                    height: 46px;
+                    HorizontalLayout {
+                        padding-left: 9px; padding-right: 6px; spacing: 7px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Text { text: m.name; font-family: AtelierTheme.font-mono; font-size: 10.5px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
+                            Text { text: m.description; font-family: AtelierTheme.font-sans; font-size: 9px; color: AtelierTheme.ink-muted; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            TactileButton { label: "RUN"; primary: true; width: 52px; height: 28px; font-size: 10px; clicked => { root.run-macro(m.name); } }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 3: DIAGNOSTICS, SERVICES & LOGS
+        // =====================================================================
+        if root.sub-tab == 3 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 6px;
+
+            // System Resource Card
+            AtelierCard {
+                height: 82px;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        Text { text: root.ram-str; font-family: AtelierTheme.font-mono; font-size: 9px; font-weight: 700; color: AtelierTheme.accent; horizontal-stretch: 1; }
+                    }
+                    Rectangle {
+                        height: 5px; border-radius: 2.5px; background: AtelierTheme.well;
+                        Rectangle { x: 0px; width: parent.width * root.ram-ratio; height: 100%; border-radius: 2.5px; background: AtelierTheme.accent; }
+                    }
+                    HorizontalLayout {
+                        Text { text: root.cpu-str; font-family: AtelierTheme.font-mono; font-size: 9px; font-weight: 700; color: AtelierTheme.cobalt; horizontal-stretch: 1; }
+                        Text { text: root.disk-str; font-family: AtelierTheme.font-mono; font-size: 9px; color: AtelierTheme.ink; }
+                    }
+                    Text { text: root.versions-str; font-family: AtelierTheme.font-mono; font-size: 8px; color: AtelierTheme.ink-muted; overflow: elide; }
+                }
+            }
+
+            // Service Controls
+            HorizontalLayout {
+                spacing: 4px;
+                height: 30px;
+                TactileButton { label: "Klipper ↻"; font-size: 9.5px; horizontal-stretch: 1; clicked => { root.restart-klipper(); } }
+                TactileButton { label: "Moonraker ↻"; font-size: 9.5px; horizontal-stretch: 1; clicked => { root.restart-moonraker(); } }
+                TactileButton { label: "Reboot"; danger: true; font-size: 9.5px; width: 66px; clicked => { root.request-reboot(); } }
+            }
+
+            // Tall Scrollable Logs Card
+            AtelierCard {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 5px;
+                    HorizontalLayout {
+                        spacing: 4px; height: 24px;
+                        SegmentedPill { label: root.lbl-all; height: 24px; font-size: 9px; width: 52px; active: !root.logs-errors-only; clicked => { root.logs-errors-only = false; } }
+                        SegmentedPill { label: root.lbl-errors; height: 24px; font-size: 9px; width: 66px; active: root.logs-errors-only; clicked => { root.logs-errors-only = true; } }
+                        Rectangle { horizontal-stretch: 1; }
+                        TactileButton { label: root.lbl-clear; width: 62px; height: 24px; font-size: 9px; clicked => { root.clear-logs(); } }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: root.logs.length * 30px + 6px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            for entry in root.logs : Rectangle {
+                                visible: !root.logs-errors-only || entry.level >= 1;
+                                height: (!root.logs-errors-only || entry.level >= 1) ? 26px : 0px;
+                                VerticalLayout {
+                                    spacing: 1px;
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        Text { text: entry.timestamp; font-family: AtelierTheme.font-mono; font-size: 8px; color: AtelierTheme.ink-subtle; }
+                                        Text {
+                                            text: "[" + entry.source + "]";
+                                            font-family: AtelierTheme.font-mono;
+                                            font-size: 8px;
+                                            font-weight: 700;
+                                            color: entry.level == 2 ? AtelierTheme.crimson : entry.level == 1 ? AtelierTheme.amber : AtelierTheme.cobalt;
+                                        }
+                                    }
+                                    Text {
+                                        text: entry.message;
+                                        font-family: AtelierTheme.font-mono;
+                                        font-size: 8px;
+                                        color: entry.level == 2 ? AtelierTheme.crimson : AtelierTheme.ink;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

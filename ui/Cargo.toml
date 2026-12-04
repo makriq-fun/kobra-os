@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/kobra-ui-core",
+    "crates/kobra-ui-atelier",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["Kobra 2 Pro Open Firmware Project"]
+
+[workspace.dependencies]
+slint = { version = "1.14", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software"] }
+slint-build = "1.14"
+qrcode = { version = "0.14", default-features = false }
+png = "0.17"
+kobra-ui-core = { path = "crates/kobra-ui-core" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

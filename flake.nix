@@ -105,11 +105,14 @@
         dspBridgeArmv7 = dspBridgeArmv7 pkgs;
         runtimeArmv7 = runtimeArmv7 pkgs;
       };
+
+      ui = pkgs: import ./nix/ui-prototypes.nix { inherit pkgs; };
     in
     {
       packages = forAll (pkgs:
         let
           f = fw pkgs;
+          u = ui pkgs;
         in
         {
           default = f.bundle;
@@ -120,41 +123,64 @@
           klipper-armv7 = f.klipperArmv7;
           moonraker-armv7 = f.moonrakerArmv7;
           mainsail = f.mainsail;
+
+          ui-atelier = u.uiAtelier;
         });
 
-      devShells = forAll (pkgs: {
-        default = pkgs.mkShell {
-          buildInputs = [
-            pkgs.rustc
-            pkgs.cargo
-            pkgs.lld
-            pkgs.pkg-config
-            pkgs.rustfmt
-            pkgs.qemu
-            pkgs.nginx
-            (pkgs.python3.withPackages (ps: with ps; [
-              cffi
-              pyserial
-              greenlet
-              jinja2
-              python-can
-              tornado
-              pillow
-              distro
-              inotify-simple
-              streaming-form-data
-              libnacl
-              importlib-metadata
-              dbus-fast
-            ]))
-          ];
-          shellHook = ''
-            echo "Kobra 2 Pro firmware dev shell"
-            echo "  nix build .#firmware-bundle"
-            echo "  nix flake check"
-          '';
-        };
-      });
+      apps = forAll (pkgs:
+        let
+          u = ui pkgs;
+        in
+        {
+          ui-atelier = {
+            type = "app";
+            program = "${u.uiAtelier}/bin/kobra-ui-atelier";
+          };
+          ui = {
+            type = "app";
+            program = "${u.uiAtelier}/bin/kobra-ui-atelier";
+          };
+        });
+
+      devShells = forAll (pkgs:
+        let
+          u = ui pkgs;
+        in
+        {
+          default = pkgs.mkShell {
+            buildInputs = [
+              pkgs.rustc
+              pkgs.cargo
+              pkgs.lld
+              pkgs.pkg-config
+              pkgs.rustfmt
+              pkgs.qemu
+              pkgs.nginx
+              (pkgs.python3.withPackages (ps: with ps; [
+                cffi
+                pyserial
+                greenlet
+                jinja2
+                python-can
+                tornado
+                pillow
+                distro
+                inotify-simple
+                streaming-form-data
+                libnacl
+                importlib-metadata
+                dbus-fast
+              ]))
+            ] ++ u.uiRuntimeLibs;
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath u.uiRuntimeLibs;
+            shellHook = ''
+              echo "Kobra 2 Pro firmware & UI dev shell"
+              echo "  nix run .#ui-atelier   (272x480 portrait Atelier UI)"
+              echo "  nix build .#firmware-bundle"
+              echo "  nix flake check"
+            '';
+          };
+        });
 
       checks = forAll (pkgs:
         let
@@ -241,6 +267,17 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./safe-firmware} -p 'test_*.py'
             touch "$out"
           '';
+
+          ui-atelier-smoke =
+            let
+              u = ui pkgs;
+            in
+            pkgs.runCommand "ui-atelier-headless-smoke" { } ''
+              mkdir -p "$TMPDIR/shots"
+              ${u.uiAtelier}/bin/kobra-ui-atelier --scenario printing --screenshot "$TMPDIR/shots/atelier.png"
+              test -s "$TMPDIR/shots/atelier.png"
+              touch "$out"
+            '';
         });
     };
 }

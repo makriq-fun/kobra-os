@@ -1,0 +1,10 @@
+[package]
+name = "kobra-ui-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+slint = { workspace = true }
+qrcode = { workspace = true }
+png = { workspace = true }
