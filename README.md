@@ -8,7 +8,24 @@ Current firmware work: [safe experimentation report](safe-firmware/REPORT.md) an
 [eMMC backup and recovery](safe-firmware/RESTORE.md). See the
 [one-shot network trial](safe-firmware/PILOT.md) for the on-device procedure.
 
-[DSP bridge and local Klipper simulator](dsp_bridge/README.md)
+[DSP bridge and autonomous Klipper/Moonraker/Mainsail firmware stack](dsp_bridge/README.md)
+
+## Autonomous Open Klipper Stack (v0.2.0)
+
+Reproducible single-flake Nix build (`flake.nix` at repository root) for **Anycubic Kobra 2 Pro** (`Trigorilla Spe A V1.0.0`, Allwinner R528, 109 MiB RAM, stock unmodified HiFi4 DSP `dsp0A.bin`):
+
+- `dsp_bridge v0.2.0` — static ARMv7 musl Rust transport bridge & schema-driven Klipper `v0.14.0` protocol adapter (`CLOCK_FREQ=200MHz`, `PA0..PG31`, `config` field-order & `config_stepper` translation, persistent PTY reconnect)
+- Unmodified upstream **Klipper `v0.14.0`** (`c9559fa0`) + **Moonraker `v0.11.0`** (`985c1d0b`) + **Mainsail `v2.19.0`** + **Nginx `1.22.1`** running autonomously on the printer (`http://192.168.3.45/`, no cloud/external host)
+- Hardware-watchdog-protected one-shot deployment and control (`safe-firmware/kobra-ctl.py`, `safe-firmware/kobra-stack.sh`)
+
+Quick build, check, and deploy:
+
+```bash
+nix flake check -L
+nix build .#firmware-bundle -o result-bundle
+python3 safe-firmware/kobra-ctl.py deploy --bundle result-bundle
+python3 safe-firmware/run-passive-qual.py --hold 60 --limit 420
+```
 
 ## Repository scope
 
