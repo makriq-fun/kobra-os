@@ -588,6 +588,55 @@ fn dbm_to_rssi_pct(dbm: i32) -> u8 {
     }
 }
 
+fn connect_wifi(paths: &R528Paths, ssid: &str, password: &str) -> bool {
+    let cli = |args: &[&str]| wpa_cli(&paths.wifi_ctrl_dir, args);
+    let ok = |args: &[&str]| cli(args).is_some_and(|reply| reply.trim() == "OK");
+    let current_id = cli(&["status"]).and_then(|status| {
+        status.lines().find_map(|line| line.strip_prefix("id=").map(str::to_owned))
+    });
+    let Some(id) = cli(&["add_network"])
+        .and_then(|reply| reply.trim().parse::<u32>().ok())
+        .map(|id| id.to_string())
+    else {
+        return false;
+    };
+    let hex_ssid: String = ssid.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    let configured = ok(&["set_network", &id, "ssid", &hex_ssid])
+        && if password.is_empty() {
+            ok(&["set_network", &id, "key_mgmt", "NONE"])
+        } else {
+            let quoted = format!("\"{}\"", password.replace('"', "\\\""));
+            ok(&["set_network", &id, "psk", &quoted])
+        };
+    if configured && ok(&["select_network", &id]) {
+        let expected_id = format!("id={id}");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            let connected = cli(&["status"]).is_some_and(|status| {
+                status.lines().any(|line| line == "wpa_state=COMPLETED")
+                    && status.lines().any(|line| line == expected_id)
+            });
+            if connected {
+                let config_dir = paths.data_dir.join("config");
+                return ok(&["save_config"])
+                    && File::open(config_dir.join("wpa_supplicant.conf"))
+                        .and_then(|file| file.sync_all())
+                        .is_ok()
+                    && File::open(config_dir).and_then(|dir| dir.sync_all()).is_ok();
+            }
+            thread::sleep(Duration::from_millis(400));
+        }
+    }
+
+    cli(&["remove_network", &id]);
+    if let Some(previous_id) = current_id {
+        cli(&["select_network", &previous_id]);
+    } else {
+        cli(&["enable_network", "all"]);
+    }
+    false
+}
+
 fn wifi_worker(rx: Receiver<WifiTask>, state: Arc<Mutex<SharedSystemState>>, paths: R528Paths) {
     while let Ok(task) = rx.recv() {
         match task {
@@ -637,29 +686,13 @@ fn wifi_worker(rx: Receiver<WifiTask>, state: Arc<Mutex<SharedSystemState>>, pat
                 }
             }
             WifiTask::Connect { ssid, password } => {
-                let mut ok = false;
-                if let Some(id_str) = wpa_cli(&paths.wifi_ctrl_dir, &["add_network"]) {
-                    let id = id_str.trim();
-                    let q_ssid = format!("\"{}\"", ssid.replace('"', "\\\""));
-                    let _ = wpa_cli(&paths.wifi_ctrl_dir, &["set_network", id, "ssid", &q_ssid]);
-                    if password.is_empty() {
-                        let _ = wpa_cli(&paths.wifi_ctrl_dir, &["set_network", id, "key_mgmt", "NONE"]);
-                    } else {
-                        let q_psk = format!("\"{}\"", password.replace('"', "\\\""));
-                        let _ = wpa_cli(&paths.wifi_ctrl_dir, &["set_network", id, "psk", &q_psk]);
-                    }
-                    let _ = wpa_cli(&paths.wifi_ctrl_dir, &["enable_network", id]);
-                    let _ = wpa_cli(&paths.wifi_ctrl_dir, &["select_network", id]);
-                    let _ = wpa_cli(&paths.wifi_ctrl_dir, &["save_config"]);
-                    let _ = Command::new("/bin/sync").status();
-                    ok = true;
-                }
+                let ok = connect_wifi(&paths, &ssid, &password);
                 if let Ok(mut st) = state.lock() {
                     let ru = st.settings.language == Language::Ru;
                     st.banner = Some(NotificationBanner {
                         level: if ok { LogLevel::Info } else { LogLevel::Error },
                         title: if ok {
-                            if ru { "Подключение к Wi-Fi...".into() } else { "Connecting to Wi-Fi...".into() }
+                            if ru { "Сеть Wi-Fi сохранена".into() } else { "Wi-Fi network saved".into() }
                         } else if ru {
                             "Ошибка wpa_cli".into()
                         } else {

@@ -173,8 +173,10 @@ class BootManagerTests(unittest.TestCase):
 
     def test_atomic_ab_update_and_sha256_rejection(self):
         make_slot(self.udisk / "kobra-os/slots/a", "0.3.0")
+        make_slot(self.udisk / "kobra-os/slots/b", "0.2.9")
         (self.state_dir / "mode").write_text("kobra\n")
         (self.state_dir / "active_slot").write_text("a\n")
+        (self.state_dir / "fallback_slot").write_text("b\n")
         (self.state_dir / "boot_attempts").write_text("0\n")
 
         pkg = self.root / "kobra-fw-update.tar.gz"
@@ -193,6 +195,7 @@ class BootManagerTests(unittest.TestCase):
         subprocess.run(["/bin/sh", str(UPDATE_SH), "auto", str(pkg)], env=env, check=True)
         self.assertEqual((self.state_dir / "active_slot").read_text().strip(), "a")
         self.assertEqual((self.state_dir / "pending_slot").read_text().strip(), "b")
+        self.assertFalse((self.state_dir / "fallback_slot").exists())
         self.assertEqual(
             (self.udisk / "kobra-os/data/config/printer.cfg").read_text(),
             "# user config\n",

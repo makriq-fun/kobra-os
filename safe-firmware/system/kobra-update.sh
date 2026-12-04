@@ -59,6 +59,9 @@ check_hardware_compat() {
 
     [ -e /dev/dsp_debug ] && [ -e /dev/fb0 ] ||
         die "Required R528 hardware devices (/dev/dsp_debug, /dev/fb0) not present"
+    stock_app=$(sha256sum /rom/app/app) || die "Cannot identify the factory Kobra 2 Pro image"
+    [ "${stock_app%% *}" = d36e4ecf0117a523fcfe62daafe05252487f3d053bf6789dc068525b62119601 ] ||
+        die "Factory image differs from the qualified Kobra 2 Pro 3.1.5 image"
 }
 
 verify_archive_sha256() {
@@ -143,6 +146,12 @@ apply_package() {
 
     # Persist all extracted files to eMMC before swapping pointers.
     sync
+
+    # Replacing the inactive slot retires any known-good release it held.
+    if [ "$(read_state fallback_slot)" = "$target_slot" ]; then
+        rm -f "$STATE_DIR/fallback_slot"
+        sync
+    fi
 
     # Atomic directory swap of inactive slot.
     if [ -d "$dest" ]; then

@@ -121,6 +121,7 @@ check_usb_recovery() {
         mounted_usb=1
     else
         mounted_usb=0
+        update_dev=""
         [ "$DRY_RUN" = "1" ] && return 0
         # A cold start can reach rc.local before the hub or flash drive enumerates.
         w=0
@@ -132,14 +133,21 @@ check_usb_recovery() {
             [ -b "$dev" ] || continue
             try_mount_usb_ro "$dev" || continue
             if find_trigger_file "$USB_MNT" KOBRA_UNINSTALL >/dev/null ||
-               find_trigger_file "$USB_MNT" KOBRA_RECOVERY_STOCK >/dev/null ||
-               find_trigger_file "$USB_MNT" KOBRA_AUTO_UPDATE >/dev/null; then
+               find_trigger_file "$USB_MNT" KOBRA_RECOVERY_STOCK >/dev/null; then
                 log "mounted USB device $dev read-only for early boot check"
                 mounted_usb=1
                 break
             fi
+            if [ -z "$update_dev" ] && [ -r "$USB_MNT/kobra-fw-update.tar.gz" ] &&
+               find_trigger_file "$USB_MNT" KOBRA_AUTO_UPDATE >/dev/null; then
+                update_dev=$dev
+            fi
             umount "$USB_MNT" >/dev/null 2>&1 || return 1
         done
+        if [ "$mounted_usb" = "0" ] && [ -n "$update_dev" ] && try_mount_usb_ro "$update_dev"; then
+            log "mounted USB device $update_dev read-only for early boot update"
+            mounted_usb=1
+        fi
     fi
 
     [ "$mounted_usb" = "1" ] || return 0

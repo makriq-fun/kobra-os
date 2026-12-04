@@ -661,7 +661,7 @@ impl Supervisor {
                 let pty = run_dir.join("host_mcu.pty");
                 let _ = fs::remove_file(&pty);
                 Command::new(bundle.join("bin/klipper-mcu-armhf"))
-                    .args(["-I", &pty.to_string_lossy()])
+                    .args(["-r", "-I", &pty.to_string_lossy()])
                     .stdin(Stdio::null())
                     .stdout(open_log(&run_dir.join("klipper_mcu.log")))
                     .stderr(open_log(&run_dir.join("klipper_mcu.log")))

@@ -12,6 +12,11 @@ boot=/etc/kobra-boot
     echo "Expected root on a supported Trigorilla Spe A printer" >&2
     exit 1
 }
+stock_app=$(sha256sum /rom/app/app)
+[ "${stock_app%% *}" = d36e4ecf0117a523fcfe62daafe05252487f3d053bf6789dc068525b62119601 ] || {
+    echo "Expected the qualified factory Kobra 2 Pro 3.1.5 image" >&2
+    exit 1
+}
 [ ! -S /tmp/kobra-klipper/supervisor.sock ] || {
     echo "Run the provisioner in stock mode" >&2
     exit 1
