@@ -54,6 +54,15 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     qualify-rpmsg) exec /etc/kobra-rescue/dsp_bridge qualify rpmsg ;;
     qualify-queries) exec /etc/kobra-rescue/dsp_bridge qualify queries 0x4784c000 /etc/kobra-rescue/dsp_dictionary.json ;;
     qualify-klipper) exec /etc/kobra-rescue/run-klipper-trial.sh ;;
+    klipper-start) exec /etc/kobra-rescue/klipper-session.sh start ;;
+    klipper-start-override) exec /etc/kobra-rescue/klipper-session.sh start-override ;;
+    klipper-rpc) exec /etc/kobra-rescue/klipper-session.sh rpc ;;
+    klipper-status) exec /etc/kobra-rescue/klipper-session.sh status ;;
+    klipper-estop) exec /etc/kobra-rescue/klipper-session.sh estop ;;
+    klipper-stop) exec /etc/kobra-rescue/klipper-session.sh stop ;;
+    klipper-put-cfg) exec /etc/kobra-rescue/klipper-session.sh put-cfg ;;
+    klipper-put-gcode) exec /etc/kobra-rescue/klipper-session.sh put-gcode ;;
+    klipper-logs) exec /etc/kobra-rescue/klipper-session.sh logs ;;
     kmsg-capture) exec /etc/kobra-rescue/dsp_bridge kmsg-capture 25 ;;
     dmesg-tail) dmesg | tail -n 80 ;;
     *) exit 2 ;;
