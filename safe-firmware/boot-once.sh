@@ -74,11 +74,16 @@ write_result() {
 }
 write_result started || :
 
+# Arm the SoC hardware watchdog when dsp_bridge is installed so even a hard
+# Linux kernel hang or stalled reboot forces a hardware reset back to stock.
+if [ -x "$base/dsp_bridge" ]; then
+    "$base/dsp_bridge" wdt-guard "$state" 150 60 20 16 </dev/null >/dev/null 2>&1 &
+fi
+
 # A second process can initiate the stock reboot even if the polling loop stalls.
-# It has the same kernel dependencies as a normal reboot; the USB console is
-# the independent recovery path for a still-responsive kernel.
 (
-    sleep 120
+    sleep 150
+    touch "$state/stop-guard" 2>/dev/null || :
     /sbin/reboot
 ) </dev/null &
 timer=$!
@@ -87,7 +92,7 @@ export KOBRA_RESCUE_SSH_COMMAND="$base/rescue-command.sh"
 "$base/rescue-net.sh" "$base/wpa.conf" /opt/etc/dropbear/dropbear_ed25519_host_key \
     "$cidr" "$netmask" /opt/sbin/dropbear > "$state/network.log" 2>&1 &
 network=$!
-sleep 180 &
+sleep 200 &
 worker=$!
 printf '%s\n' "$worker" > "$state/worker-pid"
 
@@ -115,6 +120,7 @@ if [ "$reason" = network-exited ] && [ -f "$state/network.log" ]; then
     tail -n 25 "$state/network.log" > "$base/last-network.log" || :
 fi
 kill "$worker" "$network" 2>/dev/null || :
+touch "$state/stop-guard" 2>/dev/null || :
 # Keep the timer alive until shutdown starts. It covers stalls during teardown.
 if /sbin/reboot; then
     wait "$timer"

@@ -37,6 +37,9 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
                 fi
             done
         fi
+        if [ -f "$state/wdt-armed" ]; then
+            printf 'wdt-armed=%s\n' "$(cat "$state/wdt-armed")"
+        fi
         ;;
     exit-worker)
         IFS= read -r worker < "$state/worker-pid"
@@ -46,5 +49,12 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
         ;;
     drop-link) ip link set wlan0 down ;;
     reboot-early) /sbin/reboot ;;
+    qualify-wdt-test) exec /etc/kobra-rescue/dsp_bridge qualify wdt-test-reset 10 ;;
+    qualify-mmap) exec /etc/kobra-rescue/dsp_bridge qualify mmap ;;
+    qualify-rpmsg) exec /etc/kobra-rescue/dsp_bridge qualify rpmsg ;;
+    qualify-queries) exec /etc/kobra-rescue/dsp_bridge qualify queries 0x4784c000 /etc/kobra-rescue/dsp_dictionary.json ;;
+    qualify-klipper) exec /etc/kobra-rescue/run-klipper-trial.sh ;;
+    kmsg-capture) exec /etc/kobra-rescue/dsp_bridge kmsg-capture 25 ;;
+    dmesg-tail) dmesg | tail -n 80 ;;
     *) exit 2 ;;
 esac
