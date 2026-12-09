@@ -11,7 +11,7 @@ public class Callers extends GhidraScript {
     static final long[] TARGETS = {0x1faf14L,0x1f3408L,0x25edc0L,0x243a4L,0x24050L,0x24624L,
         0x1e87acL,0x1e8814L,0x1e7848L,0x25857cL,0x24696cL,0x1ef8a4L,0x1fb2bcL};
     public void run() throws Exception {
-        String outdir = "/home/max/.t3/scratch/2026-11-27-linux-root-3d-anycubic-kobra-cfc70f3e/research/artifacts/decomp2";
+        String outdir = getScriptArgs().length > 0 ? getScriptArgs()[0] : "ghidra_out/decomp2";
         new File(outdir).mkdirs();
         FunctionManager fm = currentProgram.getFunctionManager();
         ReferenceManager rm = currentProgram.getReferenceManager();

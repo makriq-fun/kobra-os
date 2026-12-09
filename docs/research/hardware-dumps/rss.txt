@@ -1,0 +1,10 @@
+VmSize:	   70656 kB
+VmRSS:	    2536 kB
+Threads:	9
+VmSize:	  237456 kB
+VmRSS:	   17088 kB
+Threads:	24
+===
+ 1392 root      231m S    /app/app
+ 1469 root     70656 S    tt
+ 1732 root     46080 S    tt

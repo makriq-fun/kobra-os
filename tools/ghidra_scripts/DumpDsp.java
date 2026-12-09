@@ -16,7 +16,7 @@ public class DumpDsp extends GhidraScript {
             "DSP_SPI","DSP_I2C","DSP_counter","DSP_event","DSP_limit","DSP_single_uart",
             "printer.cfg","config_spi","config_i2c","config_adxl345","queue_step","stepper",
             "pthread_create","/dev/mem","ION","mem_align","gnerate_config_id","config_id"};
-        String outdir = "/home/max/Projects/Kobra-root/artifacts/fw_analysis/app";
+        String outdir = getScriptArgs().length > 0 ? getScriptArgs()[0] : "ghidra_out/app";
         new File(outdir).mkdirs();
         Listing listing = currentProgram.getListing();
         FunctionManager fm = currentProgram.getFunctionManager();

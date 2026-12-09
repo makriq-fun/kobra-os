@@ -723,7 +723,7 @@ fn read_wlan_mac() -> String {
 }
 
 fn read_wlan_ip() -> String {
-    // Parse busybox `ifconfig wlan0` output ("inet addr:192.168.3.45").
+    // Parse busybox `ifconfig wlan0` output ("inet addr:192.168.1.50").
     if let Ok(out) = Command::new("/sbin/ifconfig").arg("wlan0").output() {
         let s = String::from_utf8_lossy(&out.stdout);
         for tok in s.split_whitespace() {

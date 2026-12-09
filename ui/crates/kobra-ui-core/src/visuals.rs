@@ -298,7 +298,7 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
 
 /// Generate a real scannable QR code pixel buffer for the Mainsail URL.
 pub fn render_qr_code(url: &str, size: u32, fg: [u8; 3], bg: [u8; 3]) -> Image {
-    let code = QrCode::new(url.as_bytes()).unwrap_or_else(|_| QrCode::new(b"http://192.168.3.45/").unwrap());
+    let code = QrCode::new(url.as_bytes()).unwrap_or_else(|_| QrCode::new(b"http://kobra.local/").unwrap());
     let modules = code.width();
     let quiet = 2usize;
     let total = modules + quiet * 2;

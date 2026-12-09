@@ -13,7 +13,7 @@ public class DumpDspFw extends GhidraScript {
             "need_more_data","MESSAGE_SYNC","msgseq","crc","nak","queue empty","write space",
             "IrMC","cmd","uart","adc","limit","gpio","i2c","pwm","adxl","temperature","motor",
             "event","led","buttons","lcd","usb","gpadc","watchdog"};
-        String outdir = "/home/max/Projects/Kobra-root/artifacts/fw_analysis/dsp";
+        String outdir = getScriptArgs().length > 0 ? getScriptArgs()[0] : "ghidra_out/dsp";
         new File(outdir).mkdirs();
         Listing listing = currentProgram.getListing();
         FunctionManager fm = currentProgram.getFunctionManager();

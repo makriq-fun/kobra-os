@@ -1,29 +1,22 @@
 # Large local research inputs: not part of the repository
-/firmware/
+/factory-firmware/
 /repos/
 /backups/
 
-# Private keys: never commit
+# Private keys, credentials, and generated exploit artifacts: never commit
 /private-kobra/
-/exploit/id_ed25519
-/exploit/id_rsa_test
 **/id_ed25519
-**/id_rsa_test
+**/id_rsa*
+**/authorized_keys
+**/dropbear_*_host_key
+/tools/root-access/*.bin
+/tools/root-access/payload/opt/bin/rootshell
 
-# Python / editor
+# Python / Java / editor
 __pycache__/
 *.pyc
+*.class
 .DS_Store
-
-# Large/proprietary live dumps (reproducible from the device/firmware)
-/notes/live/app
-/notes/live/dsp0A.bin
-/notes/live/dsp0B.bin
-/notes/live/boot0.bin
-/notes/live/bootA.bin
-/notes/live/env.bin
-/notes/live/dt.tar
-/notes/live/dsp_dictionary.bin
 
 # Rust / Nix build outputs
 /dsp_bridge/target/

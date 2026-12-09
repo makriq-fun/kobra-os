@@ -14,7 +14,7 @@ public class DumpRefs extends GhidraScript {
             "listen","ServerSocket","mg_http","websocket","Upgrade:","/mnt/UDISK/update",
             "/mnt/exUDISK/update","update_firmware.zip","/mnt/UDISK/update.zip","udisk start update","firmware file","miniunz","update_Pro.swu","telnet","dropbear","adbd","8888","8080","firmware_url",
             "firmware_md5","Firmware decompression","authMode","access_token","mg_http_upload"};
-        String outdir = "/home/max/.t3/scratch/2026-11-27-linux-root-3d-anycubic-kobra-cfc70f3e/research/artifacts/decomp";
+        String outdir = getScriptArgs().length > 0 ? getScriptArgs()[0] : "ghidra_out/decomp";
         new File(outdir).mkdirs();
         Listing listing = currentProgram.getListing();
         FunctionManager fm = currentProgram.getFunctionManager();

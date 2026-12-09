@@ -351,10 +351,10 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             touch "$out"
           '';
 
-          safe-firmware-tests = pkgs.runCommand "safe-firmware-unit-tests" {
+          firmware-tests = pkgs.runCommand "firmware-unit-tests" {
             nativeBuildInputs = [ pkgs.python3 pkgs.e2fsprogs pkgs.squashfsTools pkgs.git pkgs.openssh pkgs.util-linux pkgs.gnutar ];
           } ''
-            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./safe-firmware} -p 'test_*.py'
+            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./firmware} -p 'test_*.py'
             touch "$out"
           '';
 

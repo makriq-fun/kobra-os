@@ -329,7 +329,7 @@ impl NetworkState {
         if self.connected && !self.ip_address.is_empty() {
             format!("http://{}/", self.ip_address)
         } else {
-            "http://192.168.3.45/".to_string()
+            "http://kobra.local/".to_string()
         }
     }
 }

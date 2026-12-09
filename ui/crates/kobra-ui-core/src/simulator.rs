@@ -307,7 +307,7 @@ impl SimulatedBackend {
                 timestamp: "15:24:06".into(),
                 level: LogLevel::Info,
                 source: LogSource::System,
-                message: "Mainsail v2.19.0 served via Nginx at http://192.168.3.45/".into(),
+                message: "Mainsail v2.19.0 served via Nginx at http://192.168.1.50/".into(),
             },
             LogEntry {
                 timestamp: "15:25:12".into(),
@@ -376,7 +376,7 @@ impl SimulatedBackend {
                 wifi_enabled: true,
                 connected: true,
                 ssid: "Workshop_5G".into(),
-                ip_address: "192.168.3.45".into(),
+                ip_address: "192.168.1.50".into(),
                 rssi_pct: 88,
                 mac_address: "7C:B5:66:2A:4F:19".into(),
                 scanning: false,
@@ -1580,7 +1580,7 @@ impl SystemBackend for SimulatedBackend {
         } else {
             self.snap.network.connected = true;
             self.snap.network.ssid = "Workshop_5G".into();
-            self.snap.network.ip_address = "192.168.3.45".into();
+            self.snap.network.ip_address = "192.168.1.50".into();
             if let Some(first) = self.snap.network.networks.first_mut() {
                 first.connected = true;
             }

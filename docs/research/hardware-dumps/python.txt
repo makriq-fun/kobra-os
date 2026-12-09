@@ -1,0 +1,15 @@
+ls: /usr/bin/python*: No such file or directory
+ls: /usr/bin/opkg: No such file or directory
+ls: /usr/bin/gcc: No such file or directory
+ls: /usr/bin/cc: No such file or directory
+===
+===
+===
+Filesystem                Size      Used Available Use% Mounted on
+overlayfs:/overlay      119.9M      9.0M    108.3M   8% /
+/dev/by-name/rootfs_data
+                        119.9M      9.0M    108.3M   8% /overlay
+/dev/by-name/user       119.9M      1.5M    115.9M   1% /user
+/dev/by-name/UDISK        6.5G    639.9M      5.9G  10% /mnt/UDISK
+===
+3.17 3.14 2.99 4/109 2321

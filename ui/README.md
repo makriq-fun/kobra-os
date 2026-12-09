@@ -8,7 +8,7 @@
 
 ## 1. Аппаратные характеристики дисплея и ограничения
 
-Определены по device tree (`notes/live/k2pro.dts`), конфигурации ядра (`notes/live/kconfig.gz`), дампу `/dev/fb0` и `tslib` (`notes/live/tty_fb.txt`), заводским ресурсам (`loading_*.png` — `272×480`), конфигурации Klipper (`safe-firmware/configs/kobra2pro.cfg`) и отчётам проекта (`ARCHITECTURE_REPORT.md`, `dsp_bridge/docs/KLIPPER_COMPAT.md`):
+Определены по device tree (`docs/research/hardware-dumps/k2pro.dts`), конфигурации ядра (`docs/research/hardware-dumps/kconfig.gz`), дампу `/dev/fb0` и `tslib` (`docs/research/hardware-dumps/tty_fb.txt`), заводским ресурсам (`loading_*.png` — `272×480`), конфигурации Klipper (`firmware/configs/kobra2pro.cfg`) и отчётам проекта (`docs/research/ARCHITECTURE_REPORT.md`, `dsp_bridge/docs/KLIPPER_COMPAT.md`):
 
 | Параметр | Подтверждённое значение | Влияние на UI и архитектуру |
 |---|---|---|

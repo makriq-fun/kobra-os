@@ -1,0 +1,120 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+USE_PROCD=1
+CMD="tt"
+DEPEND=sysntpd
+
+start_service() {
+	procd_open_instance
+	procd_set_param command ${CMD}
+	procd_set_param respawn
+	procd_close_instance
+}
+===PS
+ 1392 root      231m S    /app/app
+ 1469 root     70656 S    tt
+ 1732 root     46080 S    tt
+ 2266 root      2948 S    ash -c cat /etc/init.d/tinatest; echo ===PS; ps w | grep -E "tt|tinatest|app"; echo ===FD1469; ls -l /pro
+ 2269 root      2948 S    grep -E tt|tinatest|app
+===FD1469
+lr-x------    1 root     root            64 Nov 28 02:27 0 -> /dev/null
+l-wx------    1 root     root            64 Nov 28 02:27 1 -> /dev/null
+lrwx------    1 root     root            64 Nov 28 02:27 10 -> socket:[1592]
+lrwx------    1 root     root            64 Nov 28 02:27 11 -> socket:[1593]
+lrwx------    1 root     root            64 Nov 28 02:27 12 -> socket:[1594]
+lr-x------    1 root     root            64 Nov 28 02:27 13 -> pipe:[5345]
+l-wx------    1 root     root            64 Nov 28 02:27 14 -> pipe:[5345]
+l-wx------    1 root     root            64 Nov 28 02:27 2 -> /dev/null
+lr-x------    1 root     root            64 Nov 28 02:27 3 -> pipe:[4003]
+l-wx------    1 root     root            64 Nov 28 02:27 4 -> pipe:[4003]
+lr-x------    1 root     root            64 Nov 28 02:27 5 -> pipe:[4004]
+l-wx------    1 root     root            64 Nov 28 02:27 6 -> pipe:[4004]
+l-wx------    1 root     root            64 Nov 28 02:27 7 -> /dev/ttyS0
+lr-x------    1 root     root            64 Nov 28 02:27 8 -> /dev/ttyS0
+lrwx------    1 root     root            64 Nov 28 02:27 9 -> socket:[1590]
+===MAPS1469
+00400000-00408000 r-xp 00000000 b3:05 975        /usr/bin/tinatest
+00417000-00418000 r--p 00007000 b3:05 975        /usr/bin/tinatest
+00418000-00419000 rw-p 00008000 b3:05 975        /usr/bin/tinatest
+01ecf000-01ef0000 rw-p 00000000 00:00 0          [heap]
+b2a00000-b2a01000 ---p 00000000 00:00 0 
+b2a01000-b3200000 rw-p 00000000 00:00 0 
+b3200000-b3201000 ---p 00000000 00:00 0 
+b3201000-b3a00000 rw-p 00000000 00:00 0 
+b3a00000-b3a01000 ---p 00000000 00:00 0 
+b3a01000-b4200000 rw-p 00000000 00:00 0 
+b4200000-b4201000 ---p 00000000 00:00 0 
+b4201000-b4a00000 rw-p 00000000 00:00 0 
+b4a00000-b4a01000 ---p 00000000 00:00 0 
+b4a01000-b5200000 rw-p 00000000 00:00 0 
+b5200000-b5201000 ---p 00000000 00:00 0 
+b5201000-b5a00000 rw-p 00000000 00:00 0 
+b5a00000-b5a21000 rw-p 00000000 00:00 0 
+b5a21000-b5b00000 ---p 00000000 00:00 0 
+b5be4000-b5be5000 ---p 00000000 00:00 0 
+b5be5000-b63e4000 rw-p 00000000 00:00 0 
+b63e4000-b63e5000 ---p 00000000 00:00 0 
+b63e5000-b6be4000 rw-p 00000000 00:00 0 
+b6be4000-b6bf4000 r-xp 00000000 b3:05 1231       /usr/lib/libz.so.1.2.8
+b6bf4000-b6c04000 ---p 00010000 b3:05 1231       /usr/lib/libz.so.1.2.8
+b6c04000-b6c05000 r--p 00010000 b3:05 1231       /usr/lib/libz.so.1.2.8
+b6c05000-b6c06000 rw-p 00011000 b3:05 1231       /usr/lib/libz.so.1.2.8
+b6c06000-b6cfc000 r-xp 00000000 b3:05 1226       /usr/lib/libxml2.so.2.9.3
+b6cfc000-b6d0c000 ---p 000f6000 b3:05 1226       /usr/lib/libxml2.so.2.9.3
+b6d0c000-b6d10000 r--p 000f6000 b3:05 1226       /usr/lib/libxml2.so.2.9.3
+b6d10000-b6d11000 rw-p 000fa000 b3:05 1226       /usr/lib/libxml2.so.2.9.3
+b6d11000-b6d12000 rw-p 00000000 00:00 0 
+b6d12000-b6d1b000 r-xp 00000000 b3:05 1199       /usr/lib/libsocket_db.so
+b6d1b000-b6d2a000 ---p 00009000 b3:05 1199       /usr/lib/libsocket_db.so
+b6d2a000-b6d2b000 r--p 00008000 b3:05 1199       /usr/lib/libsocket_db.so
+b6d2b000-b6d2c000 rw-p 00009000 b3:05 1199       /usr/lib/libsocket_db.so
+b6d2c000-b6d2f000 rw-p 00000000 00:00 0 
+b6d2f000-b6d33000 r-xp 00000000 b3:05 1537       /usr/lib/tt-module/outlog_dragonmat.so
+b6d33000-b6d42000 ---p 00004000 b3:05 1537       /usr/lib/tt-module/outlog_dragonmat.so
+b6d42000-b6d43000 r--p 00003000 b3:05 1537       /usr/lib/tt-module/outlog_dragonmat.so
+b6d43000-b6d44000 rw-p 00004000 b3:05 1537       /usr/lib/tt-module/outlog_dragonmat.so
+b6d44000-b6d46000 r-xp 00000000 b3:05 1538       /usr/lib/tt-module/outlog_serial.so
+b6d46000-b6d55000 ---p 00002000 b3:05 1538       /usr/lib/tt-module/outlog_serial.so
+b6d55000-b6d56000 r--p 00001000 b3:05 1538       /usr/lib/tt-module/outlog_serial.so
+b6d56000-b6d57000 rw-p 00002000 b3:05 1538       /usr/lib/tt-module/outlog_serial.so
+b6d57000-b6e5f000 r-xp 00000000 b3:05 646        /lib/libc-2.23.so
+b6e5f000-b6e6e000 ---p 00108000 b3:05 646        /lib/libc-2.23.so
+b6e6e000-b6e70000 r--p 00107000 b3:05 646        /lib/libc-2.23.so
+b6e70000-b6e71000 rw-p 00109000 b3:05 646        /lib/libc-2.23.so
+b6e71000-b6e74000 rw-p 00000000 00:00 0 
+b6e74000-b6e88000 r-xp 00000000 b3:05 672        /lib/libpthread-2.23.so
+b6e88000-b6e97000 ---p 00014000 b3:05 672        /lib/libpthread-2.23.so
+b6e97000-b6e98000 r--p 00013000 b3:05 672        /lib/libpthread-2.23.so
+b6e98000-b6e99000 rw-p 00014000 b3:05 672        /lib/libpthread-2.23.so
+b6e99000-b6e9b000 rw-p 00000000 00:00 0 
+b6e9b000-b6ea5000 r-xp 00000000 b3:05 660        /lib/libgcc_s.so.1
+b6ea5000-b6eb4000 ---p 0000a000 b3:05 660        /lib/libgcc_s.so.1
+b6eb4000-b6eb5000 rw-p 00009000 b3:05 660        /lib/libgcc_s.so.1
+b6eb5000-b6f1c000 r-xp 00000000 b3:05 662        /lib/libm-2.23.so
+b6f1c000-b6f2b000 ---p 00067000 b3:05 662        /lib/libm-2.23.so
+b6f2b000-b6f2c000 r--p 00066000 b3:05 662        /lib/libm-2.23.so
+===STRINGS
+libtinatest.so
+tinatest_pid
+tinatest_limit_pid
+/etc/tinatest.json
+[31m[ERROR]: (%s-%d): NO ACTIVE TESTCASE
+task_do_limit_tinatest
+task_do_limit_tinatest_all
+task_do_limit_tinatest_once
+task_do_testcase
+tinatest_run_time
+testcase_run_once_time
+testcase_run_time
+exit_tinatest_when_failed
+/mnt/UDISK/tinatest.reboot.log
+/mnt/UDISK/tinatest.reboot.status
+/mnt/UDISK/tinatest.reboot.status_tmp
+tinatest -r %s %s
+    tinatest -r %s %s
+[31m[ERROR]: (%s-%d): fork for tinatest limit failed - %s
+TESTCASE_PATH
+[31m[ERROR]: (%s-%d): %s: fork for testcase failed - %s
+[31m[ERROR]: (%s-%d): create tinatest time limit process failed
+[31m[ERROR]: (%s-%d): No any ACTIVE testcase in %s

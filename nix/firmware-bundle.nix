@@ -121,9 +121,9 @@ EOF
 #!/bin/sh
 exec "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/ip-armhf" "$@"
 SH
-    cp "${../safe-firmware/system/shims/supervisorctl}" "$out/bin/shims/supervisorctl"
-    cp "${../safe-firmware/system/shims/sudo}" "$out/bin/shims/sudo"
-    cp "${../safe-firmware/system/shims/reboot}" "$out/bin/shims/reboot"
+    cp "${../firmware/system/shims/supervisorctl}" "$out/bin/shims/supervisorctl"
+    cp "${../firmware/system/shims/sudo}" "$out/bin/shims/sudo"
+    cp "${../firmware/system/shims/reboot}" "$out/bin/shims/reboot"
     chmod +x "$out/bin/shims/ip" "$out/bin/shims/supervisorctl" "$out/bin/shims/sudo" "$out/bin/shims/reboot"
 
     cp "${dspBridgeArmv7}/bin/dsp_bridge" "$out/bin/dsp_bridge"
@@ -150,20 +150,20 @@ SH
     cp -r "${klipperArmv7}" "$out/klipper"
     cp -r "${moonrakerArmv7}" "$out/moonraker"
     cp -r "${mainsail}" "$out/mainsail"
-    cp "${../safe-firmware/configs/kobra2pro.cfg}" "$out/configs/kobra2pro.cfg"
-    cp "${../safe-firmware/configs/moonraker.conf}" "$out/configs/moonraker.conf"
-    cp "${../safe-firmware/configs/nginx.conf}" "$out/configs/nginx.conf"
-    cp "${../safe-firmware/kobra-stack.sh}" "$out/bin/kobra-stack"
-    cp "${../safe-firmware/system/wifi-dhcp-hook.sh}" "$out/bin/wifi-dhcp-hook"
-    cp "${../safe-firmware/system/kobra-update.sh}" "$out/bin/kobra-update"
-    cp "${../safe-firmware/system/kobra-boot-ctl.sh}" "$out/bin/kobra-boot"
-    cp "${../safe-firmware/fit_x_shaper.py}" "$out/bin/fit-x-shaper.py"
+    cp "${../firmware/configs/kobra2pro.cfg}" "$out/configs/kobra2pro.cfg"
+    cp "${../firmware/configs/moonraker.conf}" "$out/configs/moonraker.conf"
+    cp "${../firmware/configs/nginx.conf}" "$out/configs/nginx.conf"
+    cp "${../firmware/kobra-stack.sh}" "$out/bin/kobra-stack"
+    cp "${../firmware/system/wifi-dhcp-hook.sh}" "$out/bin/wifi-dhcp-hook"
+    cp "${../firmware/system/kobra-update.sh}" "$out/bin/kobra-update"
+    cp "${../firmware/system/kobra-boot-ctl.sh}" "$out/bin/kobra-boot"
+    cp "${../firmware/fit_x_shaper.py}" "$out/bin/fit-x-shaper.py"
 
-    cp "${../safe-firmware/system/rc.local.kobra}" "$out/system/rc.local.kobra"
-    cp "${../safe-firmware/system/kobra-boot.sh}" "$out/system/kobra-boot.sh"
-    cp "${../safe-firmware/system/kobra-update.sh}" "$out/system/kobra-update.sh"
-    cp "${../safe-firmware/system/kobra-boot-ctl.sh}" "$out/system/kobra-boot-ctl.sh"
-    cp "${../safe-firmware/system/kobra-provision.sh}" "$out/system/kobra-provision.sh"
+    cp "${../firmware/system/rc.local.kobra}" "$out/system/rc.local.kobra"
+    cp "${../firmware/system/kobra-boot.sh}" "$out/system/kobra-boot.sh"
+    cp "${../firmware/system/kobra-update.sh}" "$out/system/kobra-update.sh"
+    cp "${../firmware/system/kobra-boot-ctl.sh}" "$out/system/kobra-boot-ctl.sh"
+    cp "${../firmware/system/kobra-provision.sh}" "$out/system/kobra-provision.sh"
 
     chmod +x "$out/bin/dsp_bridge" "$out/bin/kobra-supervisor" "$out/bin/python-armhf" \
              "$out/bin/nginx-armhf" "$out/bin/ip-armhf" "$out/bin/kobra-stack" \

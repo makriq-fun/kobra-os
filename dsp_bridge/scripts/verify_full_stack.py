@@ -3,7 +3,7 @@
 Mainsail + Nginx web stack.
 
 Can run in two modes:
-  1. `--url http://192.168.3.45` — verify a live stack over HTTP & WebSocket.
+  1. `--url http://<printer-ip>` — verify a live stack over HTTP & WebSocket.
   2. `--local` — spawn fake_dsp + dsp_bridge + Klipper v0.14.0 + Moonraker v0.11.0
      + Nginx + Mainsail locally and run the full verification suite including
      RESTART, emergency_stop, FIRMWARE_RESTART, and Klipper crash/reconnect recovery.
@@ -300,7 +300,7 @@ def run_local(args):
                 sys.executable,
                 REPO / "dsp_bridge/scripts/fake_dsp.py",
                 sim_sock,
-                REPO / "artifacts/fw_analysis/dsp/dsp_dictionary.zlib",
+                REPO / "dsp_bridge/fixtures/dsp_dictionary.zlib",
                 "--full-hw",
             ],
             "fake_dsp.log",
@@ -328,7 +328,7 @@ def run_local(args):
 
         # Prepare printer.cfg, moonraker.conf, nginx.conf for local ports.
         cfg_lines = []
-        for line in (REPO / "safe-firmware/configs/kobra2pro.cfg").read_text().splitlines():
+        for line in (REPO / "firmware/configs/kobra2pro.cfg").read_text().splitlines():
             s = line.strip()
             if s.startswith("serial:"):
                 cfg_lines.append(f"serial: {pty_path}")
@@ -340,7 +340,7 @@ def run_local(args):
 
         mr_port = 17125
         http_port = 18088
-        mr_cfg = (REPO / "safe-firmware/configs/moonraker.conf").read_text()
+        mr_cfg = (REPO / "firmware/configs/moonraker.conf").read_text()
         mr_cfg = mr_cfg.replace("port: 7125", f"port: {mr_port}")
         mr_cfg = mr_cfg.replace("/tmp/kobra-klipper/klippy.sock", str(run / "klippy.sock"))
         (data / "config/moonraker.conf").write_text(mr_cfg)
@@ -370,7 +370,7 @@ def run_local(args):
         # Configure Nginx (use host nginx if available, else test directly against Moonraker).
         nginx_bin = shutil.which("nginx")
         if nginx_bin and args.mainsail:
-            nginx_cfg = (REPO / "safe-firmware/configs/nginx.conf").read_text()
+            nginx_cfg = (REPO / "firmware/configs/nginx.conf").read_text()
             nginx_cfg = (
                 nginx_cfg.replace("@BUNDLE@/runtime/etc/nginx/mime.types", "/etc/nginx/mime.types")
                 .replace("@BUNDLE@/mainsail", str(args.mainsail))
@@ -433,7 +433,7 @@ def run_local(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--url", help="Verify a live printer URL (e.g. http://192.168.3.45)")
+    g.add_argument("--url", help="Verify a live printer URL (e.g. http://192.168.1.50)")
     g.add_argument("--local", action="store_true", help="Run full stack locally against fake_dsp")
     p.add_argument("--no-lifecycle", action="store_true", help="Skip RESTART check")
     p.add_argument("--test-estop", action="store_true", help="Also trigger emergency_stop (leaves MCU shutdown)")
