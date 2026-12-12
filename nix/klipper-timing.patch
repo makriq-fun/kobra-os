@@ -1,0 +1,56 @@
+--- a/klippy/clocksync.py
++++ b/klippy/clocksync.py
+@@ -30,11 +30,22 @@
+         self.min_rtt_time = 0.
+         # System clock to mcu clock estimation (updated in bg thread)
+         self.clock_est = (0., 0., 0.)
++    def _startup_sample(self, serial, query, response):
++        # A delayed first packet biases all subsequent clock estimates.
++        # Local PTYs normally respond in <1ms. Bound startup under overload.
++        for attempt in range(8):
++            params = serial.send_with_response(query, response)
++            sent = params['#sent_time']
++            if sent and 0 <= params['#receive_time'] - sent <= .003:
++                return params
++            self.reactor.pause(self.reactor.monotonic() + .025)
++        import serialhdl
++        raise serialhdl.error("No low-latency MCU clock sample during startup")
+     def connect(self, serial):
+         self.serial = serial
+         self.mcu_freq = serial.msgparser.get_constant_float('CLOCK_FREQ')
+         # Load initial clock and frequency
+-        params = serial.send_with_response('get_uptime', 'uptime')
++        params = self._startup_sample(serial, 'get_uptime', 'uptime')
+         self.last_clock = (params['high'] << 32) | params['clock']
+         self.clock_avg = self.last_clock
+         self.time_avg = params['#sent_time']
+@@ -44,8 +55,12 @@
+         for i in range(8):
+             self.reactor.pause(self.reactor.monotonic() + 0.050)
+             self.last_prediction_time = -9999.
+-            params = serial.send_with_response('get_clock', 'clock')
++            params = self._startup_sample(serial, 'get_clock', 'clock')
+             self._handle_clock(params)
++        # Fail before enabling outputs if the oscillator estimate is implausible.
++        if abs(self.clock_est[2] - self.mcu_freq) > .01 * self.mcu_freq:
++            import serialhdl
++            raise serialhdl.error("Unstable MCU frequency during startup")
+         self.get_clock_cmd = serial.get_msgparser().create_command('get_clock')
+         self.cmd_queue = serial.alloc_command_queue()
+         serial.register_response(self._handle_clock, 'clock')
+--- a/klippy/extras/tmc_uart.py
++++ b/klippy/extras/tmc_uart.py
+@@ -234,7 +234,12 @@
+                 'data': 0,
+                 '#receive_time': 0.
+             }
+-        for retry in range(5):
++        # Spread reads across DSP step bursts. The shared UART mutex stays
++        # held, but Klippy can service heater and motion timers while waiting.
++        reactor = self.printer.get_reactor()
++        for delay in (0., .004, .006, .008, .010, .012, .014, .016, .004, .006, .008, .010):
++            if delay:
++                reactor.pause(reactor.monotonic() + delay)
+             val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
+             if val['data'] is not None:
+                 return val

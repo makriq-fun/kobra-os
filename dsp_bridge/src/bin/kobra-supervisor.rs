@@ -103,7 +103,7 @@ impl Default for Config {
             use_wifi: true,
             use_ui: true,
             boot_timeout_secs: 70,
-            tmcuart_baud: 14_400,
+            tmcuart_baud: dsp_bridge::protocol::DEFAULT_TMCUART_BAUD,
         }
     }
 }
@@ -611,6 +611,21 @@ fn query_klipper(sock_path: &Path, request: &[u8]) -> Option<serde_json::Value> 
     Some(response.get_mut("result")?.take())
 }
 
+// kobra-boot starts the supervisor at -5. Restore normal priority for
+// HTTP and display workloads before they spawn threads or workers.
+// Stay under the normal scheduler. Unprivileged launches still work.
+fn service_command(path: PathBuf, nice: i32) -> Command {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(path);
+    unsafe {
+        command.pre_exec(move || {
+            libc::setpriority(libc::PRIO_PROCESS, 0, nice);
+            Ok(())
+        });
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,7 +789,7 @@ impl Supervisor {
             "dsp_bridge" => {
                 let _ = fs::remove_file(run_dir.join("mcu.pty"));
                 let _ = fs::remove_file(run_dir.join("reset-requested"));
-                let mut c = Command::new(bundle.join("bin/dsp_bridge"));
+                let mut c = service_command(bundle.join("bin/dsp_bridge"), -5);
                 c.args([
                     "run",
                     "--pty-link",
@@ -794,7 +809,7 @@ impl Supervisor {
             "klipper_mcu" => {
                 let pty = run_dir.join("host_mcu.pty");
                 let _ = fs::remove_file(&pty);
-                let mut c = Command::new(bundle.join("bin/klipper-mcu-armhf"));
+                let mut c = service_command(bundle.join("bin/klipper-mcu-armhf"), -5);
                 c.args(["-I", &pty.to_string_lossy()])
                     .stdin(Stdio::null())
                     .stdout(open_log(&run_dir.join("klipper_mcu.log")))
@@ -804,7 +819,7 @@ impl Supervisor {
             "klipper" => {
                 let _ = fs::remove_file(run_dir.join("klippy.sock"));
                 let _ = fs::remove_file(run_dir.join("gcode.pty"));
-                let mut c = Command::new(bundle.join("bin/python-armhf"));
+                let mut c = service_command(bundle.join("bin/python-armhf"), -5);
                 c.args([
                     bundle.join("klipper/klippy/klippy.py").to_string_lossy().as_ref(),
                     data.join("config/printer.cfg").to_string_lossy().as_ref(),
@@ -826,7 +841,7 @@ impl Supervisor {
                     "{}:/sbin:/bin:/usr/sbin:/usr/bin",
                     shims.to_string_lossy()
                 );
-                let mut c = Command::new(bundle.join("bin/python-armhf"));
+                let mut c = service_command(bundle.join("bin/python-armhf"), 0);
                 c.env("PATH", path_env)
                     .env("KOBRA_SUPERVISOR_SOCK", run_dir.join("supervisor.sock"))
                     .args([
@@ -847,7 +862,7 @@ impl Supervisor {
                 c
             }
             "nginx" => {
-                let mut c = Command::new(bundle.join("bin/nginx-armhf"));
+                let mut c = service_command(bundle.join("bin/nginx-armhf"), 0);
                 c.args([
                     "-p",
                     run_dir.to_string_lossy().as_ref(),
@@ -863,7 +878,7 @@ impl Supervisor {
                 let Some(device) = &self.webcam_device else {
                     return false;
                 };
-                let mut c = Command::new(bundle.join("bin/ustreamer-armhf"));
+                let mut c = service_command(bundle.join("bin/ustreamer-armhf"), 0);
                 c.arg("--device")
                     .arg(device)
                     .arg("--unix")
@@ -890,7 +905,7 @@ impl Supervisor {
                     log_msg("atelier binary not present in bundle; skipping");
                     return false;
                 }
-                let mut c = Command::new(bin);
+                let mut c = service_command(bin, 0);
                 c.args([
                     "--device",
                     "--moonraker",

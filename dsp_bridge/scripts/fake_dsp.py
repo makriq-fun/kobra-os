@@ -260,6 +260,8 @@ class FakeDsp:
                 "trsync_set_timeout",
                 "config_analog_in",
                 "config_tmcuart",
+                # Idle runout switch, no transitions simulated.
+                "config_buttons", "buttons_add", "buttons_query", "buttons_ack",
                 "debug_nop",
             ):
                 pass

@@ -188,6 +188,20 @@ impl ProtocolAdapter {
         mode: CompatMode,
         opts: ProtocolOptions,
     ) -> Result<Self> {
+        Self::build(raw_json, mode, opts, false)
+    }
+
+    // Only the socket model can execute a DSP reset without rebooting Linux.
+    pub(crate) fn for_simulator(raw_json: &str, mode: CompatMode) -> Result<Self> {
+        Self::build(raw_json, mode, ProtocolOptions::default(), true)
+    }
+
+    fn build(
+        raw_json: &str,
+        mode: CompatMode,
+        opts: ProtocolOptions,
+        simulated: bool,
+    ) -> Result<Self> {
         let mut val: serde_json::Value = serde_json::from_str(raw_json)
             .map_err(|_| Error::protocol("invalid dictionary JSON"))?;
 
@@ -257,7 +271,7 @@ impl ProtocolAdapter {
             // nondeterministic DSP lockups on real R528 silicon.
             // Only advertise `reset` when `reset_via_host` is enabled, in which case
             // we intercept it and never forward it to the DSP.
-            if !opts.reset_via_host {
+            if !opts.reset_via_host && !simulated {
                 cmds.remove("reset");
             }
         }

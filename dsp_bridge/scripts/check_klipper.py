@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test unmodified Klipper against the local DSP model and production pump.
+"""Test Klipper against the local DSP model and production pump.
 
 Supports both minimal config verification and full Kobra 2 Pro hardware
 configuration testing (`--printer-cfg`), including thermistor telemetry,
@@ -125,8 +125,15 @@ def process_sample(process):
 
 def prepare_cfg(src_cfg, port, gcodes_dir, dst_cfg):
     lines = []
+    # This model has only the DSP. Keep the printer settings, excluding
+    # the Linux SPI accelerometer and its calibration module.
+    skip = False
     for line in src_cfg.read_text().splitlines():
         stripped = line.strip()
+        if stripped.startswith("["):
+            skip = stripped in ("[mcu host]", "[lis2dw hotend]", "[resonance_tester]")
+        if skip:
+            continue
         if stripped.startswith("serial:"):
             lines.append(f"serial: {port}")
         elif stripped.startswith("path:"):
@@ -242,11 +249,19 @@ def run(args, work):
         stable_since = time.monotonic()
 
         if full_hw:
-            status = rpc(
-                webhook,
-                "objects/query",
-                {"objects": {"mcu": None, "extruder": None, "heater_bed": None}},
-            )["status"]
+            # Ready can precede the first ADC report.
+            deadline = time.monotonic() + 3.
+            while True:
+                status = rpc(
+                    webhook,
+                    "objects/query",
+                    {"objects": {"mcu": None, "extruder": None, "heater_bed": None}},
+                )["status"]
+                if all(status[h]["temperature"] for h in ("extruder", "heater_bed")):
+                    break
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(.1)
             clock_freq = status["mcu"]["mcu_constants"]["CLOCK_FREQ"]
             assert int(clock_freq) == 200_000_000, f"unexpected CLOCK_FREQ={clock_freq}"
             ext_t = status["extruder"]["temperature"]

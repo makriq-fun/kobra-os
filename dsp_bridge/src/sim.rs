@@ -223,7 +223,7 @@ pub fn run(
         let mut client = KlipperClient::new(&mut link);
         client.identify_bounded(250, 12_000)?;
         while client.next_frame(20)?.is_some() {}
-        Some(ProtocolAdapter::from_dictionary(client.dictionary(), mode)?)
+        Some(ProtocolAdapter::for_simulator(client.dictionary(), mode)?)
     } else {
         None
     };

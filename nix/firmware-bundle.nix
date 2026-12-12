@@ -1,4 +1,4 @@
-{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.1.0" }:
+{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.1.1" }:
 let
   klipperRev = "c9559fa04ec6b11fb1a9a1610903546319fcf310";
   klipperTag = "v0.14.0";
@@ -26,6 +26,7 @@ let
     mkdir -p "$out/config" "$out/docs"
     tar -xf ${klipperSrc} --strip-components=1 -C "$out" \
       "klipper-${klipperRev}/klippy" "klipper-${klipperRev}/COPYING"
+    ${pkgs.patch}/bin/patch -d "$out" -p1 < ${./klipper-timing.patch}
     # On Allwinner R528 Linux MCU (klipper_mcu), polling LIS2DW12 every 2.5 ms
     # (4 samples) wastes half the SPI ioctls and narrows the preemption window
     # before `Timer too close` to 2.5 ms. Polling every 12 samples (7.5 ms) fits
@@ -45,20 +46,6 @@ p.write_text(txt.replace(old, new, 1))
 # spurious IFCNT shutdowns.
 tp = Path(sys.argv[2])
 t_txt = tp.read_text()
-old_get = """        for retry in range(5):
-            val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
-            if val['data'] is not None:
-                return val"""
-new_get = """        reactor = self.printer.get_reactor()
-        for retry in range(12):
-            if retry:
-                reactor.pause(reactor.monotonic() + 0.004)
-            val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
-            if val['data'] is not None:
-                return val"""
-assert old_get in t_txt, "Expected tmc_uart _do_get_register retry loop not found"
-t_txt = t_txt.replace(old_get, new_get, 1)
-
 old_set = """            for retry in range(5):
                 ifcnt = self.ifcnt"""
 new_set = """            reactor = self.printer.get_reactor()
@@ -138,8 +125,8 @@ new_write = """    def write_to_file(self, filename):
 assert old_write in a_txt, "Expected adxl345 write_to_file block not found"
 ap.write_text(a_txt.replace(old_write, new_write, 1))
 PY
-    cp "${../safe-firmware/leviq_z_offset.py}" "$out/klippy/extras/leviq_z_offset.py"
-    cp "${../safe-firmware/kobra_calibration.py}" "$out/klippy/extras/kobra_calibration.py"
+    cp "${../firmware/leviq_z_offset.py}" "$out/klippy/extras/leviq_z_offset.py"
+    cp "${../firmware/kobra_calibration.py}" "$out/klippy/extras/kobra_calibration.py"
     printf '%s-%s\n' '${klipperTag}' '${builtins.substring 0 8 klipperRev}' > "$out/klippy/.version"
     (
       cd "$out/klippy/chelper"

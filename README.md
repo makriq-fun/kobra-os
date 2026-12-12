@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md)
 
-**Kobra OS** is a reproducible, fully local, open-source firmware stack for the **Anycubic Kobra 2 Pro** (`Trigorilla Spe A V1.0.0`, Allwinner R528, 109 MiB RAM). It runs unmodified upstream **Klipper v0.14.0**, **Moonraker v0.11.0**, **Mainsail v2.19.0**, and a native 60 FPS portrait touchscreen UI (**Atelier Dark**) directly on top of the stock unmodified HiFi4 DSP (`dsp0A.bin`) — with no cloud dependency, no bootloader flashing, A/B USB updates, and instant USB rollback to stock Anycubic firmware.
+**Kobra OS** is a reproducible, fully local, open-source firmware stack for the **Anycubic Kobra 2 Pro** (`Trigorilla Spe A V1.0.0`, Allwinner R528, 109 MiB RAM). It runs **Klipper v0.14.0** with Kobra clock and UART patches, **Moonraker v0.11.0**, **Mainsail v2.19.0**, and a native 60 FPS portrait touchscreen UI (**Atelier Dark**) directly on top of the stock unmodified HiFi4 DSP (`dsp0A.bin`) — with no cloud dependency, no bootloader flashing, A/B USB updates, and instant USB rollback to stock Anycubic firmware.
 
 > [!WARNING]
 > **Hardware compatibility & disclaimer**

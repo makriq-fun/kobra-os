@@ -350,6 +350,11 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             touch "$out"
           '';
 
+          klipper-timing = pkgs.runCommand "klipper-timing" { } ''
+            PYTHONPATH=${bundle}/klipper/klippy ${pkgs.python3}/bin/python3 ${./nix/check-klipper-timing.py}
+            touch "$out"
+          '';
+
           protocol-tests = pkgs.runCommand "dsp-simulator-protocol" { nativeBuildInputs = [ pkgs.python3 ]; } ''
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./dsp_bridge/scripts} -p 'test_*.py'
             touch "$out"

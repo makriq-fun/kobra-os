@@ -261,6 +261,7 @@ fn pump_with_adapter_inner<L: Link>(
     const PARTIAL_FLUSH: Duration = Duration::from_millis(20);
     let mut stalled = [None, None];
     let mut partial_since: Option<Instant> = None;
+    let mut reply_deadline = Instant::now();
 
     while !stop.load(Ordering::Relaxed) {
         let mut fds = [
@@ -276,7 +277,16 @@ fn pump_with_adapter_inner<L: Link>(
                 revents: 0,
             },
         ];
-        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), fds.len() as _, 10) };
+        // A short KBUF write may leave a complete frame queued without
+        // another host event. Retry before Klipper's retransmit deadline.
+        // Also poll for a missing reply doorbell after sending. Back off
+        // when idle so we do not wake the CPU every millisecond forever.
+        let timeout = if to_dsp.is_empty() && Instant::now() >= reply_deadline {
+            10
+        } else {
+            1
+        };
+        let rc = unsafe { ffi::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
         if rc < 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
@@ -442,6 +452,7 @@ fn pump_with_adapter_inner<L: Link>(
             let room = buffer.len().min(limit - to_host.len());
             let n = dsp.recv(&mut buffer[..room])?;
             if n != 0 {
+                reply_deadline = Instant::now();
                 if let Some(ad) = adapter.as_mut() {
                     ad.process_dsp(&buffer[..n], &mut to_host);
                 } else {
@@ -452,6 +463,9 @@ fn pump_with_adapter_inner<L: Link>(
         let sent = drain_framed(&mut to_dsp, &mut partial_since, PARTIAL_FLUSH, |bytes| {
             dsp.send(bytes)
         })?;
+        if sent {
+            reply_deadline = Instant::now() + Duration::from_millis(25);
+        }
         let received = drain(&mut to_host, |bytes| host.write(bytes))?;
         for (index, (empty, progress)) in
             [(to_dsp.is_empty(), sent), (to_host.is_empty(), received)]
