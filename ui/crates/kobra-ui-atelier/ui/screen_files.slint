@@ -5,6 +5,7 @@ export component AtelierFilesScreen inherits Rectangle {
     in-out property <int> source-tab: 0; // 0=Internal, 1=USB, 2=History
     in-out property <int> selected-index: 0;
     in property <bool> usb-mounted;
+    in property <bool> can-start;
 
     in property <[FileItemData]> internal-files;
     in property <[FileItemData]> usb-files;
@@ -110,6 +111,7 @@ export component AtelierFilesScreen inherits Rectangle {
                         spacing: 6px;
                         height: 34px;
                         TactileButton {
+                            enabled: root.can-start;
                             label: root.lbl-print;
                             icon: @image-url("../../../assets/icons/play.svg");
                             has-icon: true;
@@ -206,7 +208,7 @@ export component AtelierFilesScreen inherits Rectangle {
                             }
                             VerticalLayout {
                                 alignment: center;
-                                TactileButton { label: root.lbl-reprint; width: 54px; height: 30px; font-size: 9.5px; clicked => { root.reprint(item.filename); } }
+                                TactileButton { enabled: root.can-start; label: root.lbl-reprint; width: 54px; height: 30px; font-size: 9.5px; clicked => { root.reprint(item.filename); } }
                             }
                         }
                     }

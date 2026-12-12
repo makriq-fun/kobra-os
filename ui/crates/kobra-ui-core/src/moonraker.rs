@@ -598,6 +598,67 @@ fn http_get_json(host: &str, port: u16, path: &str) -> Option<serde_json::Value>
     }
 }
 
+// A queued touch may outlive the snapshot that enabled its button. Recheck
+// Moonraker on the worker thread, including after a potentially long USB copy.
+fn can_start_job(host: &str, port: u16) -> bool {
+    http_get_json(
+        host,
+        port,
+        "/printer/objects/query?print_stats=state&virtual_sdcard=is_active&pause_resume=is_paused",
+    )
+    .is_some_and(|reply| job_is_idle(&reply["result"]["status"]))
+}
+
+fn job_is_idle(status: &serde_json::Value) -> bool {
+    matches!(
+        status["print_stats"]["state"].as_str(),
+        Some("standby" | "complete" | "cancelled")
+    ) && status["virtual_sdcard"]["is_active"] == false
+        && status["pause_resume"]["is_paused"] == false
+}
+
+fn start_if_idle(host: &str, port: u16, filename: &str) {
+    if can_start_job(host, port) {
+        let path = format!("/printer/print/start?filename={}", url_encode_query(filename));
+        let _ = http_request(host, port, "POST", &path, Some(b""), 5000);
+    } else {
+        eprintln!("Atelier: print start blocked, printer not confirmed idle");
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::job_is_idle;
+    use serde_json::json;
+
+    #[test]
+    fn require_idle_print_stats_sd_and_pause_state() {
+        let mut status = json!({
+            "print_stats": {"state": "standby"},
+            "virtual_sdcard": {"is_active": false},
+            "pause_resume": {"is_paused": false}
+        });
+        assert!(!job_is_idle(&json!({})));
+        for state in ["standby", "complete", "cancelled"] {
+            status["print_stats"]["state"] = json!(state);
+            assert!(job_is_idle(&status));
+        }
+        for state in ["printing", "paused", "error", "unknown"] {
+            status["print_stats"]["state"] = json!(state);
+            assert!(!job_is_idle(&status));
+        }
+        status["print_stats"]["state"] = json!("standby");
+        for invalid in [json!(true), json!(null)] {
+            status["virtual_sdcard"]["is_active"] = invalid.clone();
+            assert!(!job_is_idle(&status));
+            status["virtual_sdcard"]["is_active"] = json!(false);
+            status["pause_resume"]["is_paused"] = invalid;
+            assert!(!job_is_idle(&status));
+            status["pause_resume"]["is_paused"] = json!(false);
+        }
+    }
+}
+
 /// Minimal RFC 6455 client WebSocket over TcpStream.
 struct SimpleWs {
     stream: TcpStream,
@@ -1407,19 +1468,18 @@ fn moonraker_worker(
                         let _ = http_request(&host, port, "DELETE", &p, None, 3000);
                         files_dirty = true;
                     }
-                    MrCmd::StartPrint(filename) => {
-                        let p = format!("/printer/print/start?filename={}", url_encode_query(&filename));
-                        let _ = http_request(&host, port, "POST", &p, Some(b""), 5000);
-                    }
+                    MrCmd::StartPrint(filename) => start_if_idle(&host, port, &filename),
                     MrCmd::StartUsbPrint(usb_path) => {
+                        if !can_start_job(&host, port) {
+                            continue;
+                        }
                         // Copy from USB into internal gcodes so removing USB mid-print is safe!
                         let src = Path::new(&usb_path);
                         if let Some(fname) = src.file_name().and_then(|n| n.to_str()) {
                             let dest_name = format!("usb_{fname}");
                             let dest_path = paths.data_dir.join("gcodes").join(&dest_name);
                             if fs::copy(src, &dest_path).is_ok() {
-                                let p = format!("/printer/print/start?filename={}", url_encode_query(&dest_name));
-                                let _ = http_request(&host, port, "POST", &p, Some(b""), 5000);
+                                start_if_idle(&host, port, &dest_name);
                                 files_dirty = true;
                             }
                         }

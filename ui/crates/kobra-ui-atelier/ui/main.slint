@@ -573,6 +573,7 @@ export component AtelierWindow inherits Window {
                         y: 0px;
                         width: 272px;
                         height: parent.height;
+                    can-start: root.state-code == 1 || root.state-code == 2 || root.state-code == 5 || root.state-code == 6;
                     source-tab <=> root.files-subtab;
                     usb-mounted: root.usb-mounted;
                     internal-files: root.internal-files;
