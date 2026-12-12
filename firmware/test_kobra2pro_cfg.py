@@ -23,7 +23,7 @@ class Kobra2ProConfigTests(unittest.TestCase):
             "tmc2209 stepper_x", "tmc2209 stepper_y", "tmc2209 stepper_z",
             "tmc2209 extruder", "fan", "heater_fan hotend_cooling_fan",
             "controller_fan board_cooling_fan", "probe", "safe_z_home",
-            "bed_mesh", "lis2dw hotend", "resonance_tester",
+            "bed_mesh", "lis2dw hotend", "lis2dw bed", "resonance_tester",
             "filament_switch_sensor filament_sensor", "virtual_sdcard",
         ):
             self.assertIn(sec, self.cfg, f"missing section [{sec}]")
@@ -34,6 +34,8 @@ class Kobra2ProConfigTests(unittest.TestCase):
         self.assertNotIn("fade_target", self.cfg["bed_mesh"])
         self.assertEqual(self.cfg.get("lis2dw hotend", "spi_bus"), "spidev1.0")
         self.assertGreaterEqual(self.cfg.getint("lis2dw hotend", "spi_speed"), 4000000)
+        self.assertEqual(self.cfg.get("lis2dw bed", "spi_bus"), "spidev0.0")
+        self.assertEqual(self.cfg.getint("lis2dw bed", "spi_speed"), 500000)
         self.assertEqual(self.cfg.get("filament_switch_sensor filament_sensor", "switch_pin"), "!PE7")
 
         # Cold-end open-thermistor protection must stay enabled (unlike stock -200).
@@ -44,6 +46,12 @@ class Kobra2ProConfigTests(unittest.TestCase):
         self.assertLessEqual(self.cfg.getfloat("heater_bed", "max_temp"), 125.0)
         self.assertEqual(self.cfg.getfloat("extruder", "pullup_resistor"), 4700.0)
         self.assertEqual(self.cfg.getfloat("heater_bed", "pullup_resistor"), 4700.0)
+
+    def test_runout_calls_pause_only_through_klipper(self):
+        sensor = self.cfg["filament_switch_sensor filament_sensor"]
+        self.assertTrue(sensor.getboolean("pause_on_runout"))
+        for line in sensor["runout_gcode"].splitlines():
+            self.assertNotEqual(line.strip().partition(" ")[0].upper(), "PAUSE")
 
     def test_verified_r528_pins_and_tmc_addresses(self):
         expected_pins = {

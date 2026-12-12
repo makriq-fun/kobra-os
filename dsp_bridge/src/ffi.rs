@@ -42,6 +42,7 @@ pub const SIGINT: c_int = 2;
 pub const SIGTERM: c_int = 15;
 pub const SIGHUP: c_int = 1;
 pub const SIGKILL: c_int = 9;
+pub const PRIO_PROCESS: c_int = 0;
 
 pub const EAGAIN: i32 = 11;
 pub const EINTR: i32 = 4;
@@ -119,6 +120,7 @@ extern "C" {
     pub fn kill(pid: c_int, sig: c_int) -> c_int;
     pub fn signal(signum: c_int, handler: SignalHandler) -> usize;
     pub fn usleep(usec: u32) -> c_int;
+    pub fn setpriority(which: c_int, who: u32, prio: c_int) -> c_int;
 }
 
 pub const MAP_FAILED: *mut c_void = -1isize as *mut c_void;

@@ -273,6 +273,9 @@ pub struct CalibrationState {
     pub shaper_x_freq: f32,
     pub shaper_y_type: ShaperType,
     pub shaper_y_freq: f32,
+    pub shaper_stage: String,
+    pub shaper_error: String,
+    pub stealth_modes: Option<[bool; 4]>,
     pub unsaved_changes: bool,
     pub active_task: CalibrationTask,
 }

@@ -151,6 +151,18 @@ exec "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" --library-path "$libs" \
 SH
   chmod +x "$out/bin/nginx-armhf"
 
+  cat > "$out/bin/ustreamer-armhf" <<'SH'
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+rt=$root/runtime
+libs=$rt/lib/arm-linux-gnueabihf:$rt/usr/lib/arm-linux-gnueabihf
+exec nice -n 15 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
+    --argv0 "$root/bin/ustreamer-armhf" --library-path "$libs" \
+    "$rt/usr/bin/ustreamer" "$@"
+SH
+  chmod +x "$out/bin/ustreamer-armhf"
+
   cat > "$out/bin/ip-armhf" <<'SH'
 #!/bin/sh
 set -eu

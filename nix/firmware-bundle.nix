@@ -1,4 +1,4 @@
-{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.0.0" }:
+{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.1.0" }:
 let
   klipperRev = "c9559fa04ec6b11fb1a9a1610903546319fcf310";
   klipperTag = "v0.14.0";
@@ -26,6 +26,120 @@ let
     mkdir -p "$out/config" "$out/docs"
     tar -xf ${klipperSrc} --strip-components=1 -C "$out" \
       "klipper-${klipperRev}/klippy" "klipper-${klipperRev}/COPYING"
+    # On Allwinner R528 Linux MCU (klipper_mcu), polling LIS2DW12 every 2.5 ms
+    # (4 samples) wastes half the SPI ioctls and narrows the preemption window
+    # before `Timer too close` to 2.5 ms. Polling every 12 samples (7.5 ms) fits
+    # well inside the 32-sample (20 ms) hardware FIFO while tripling jitter margin.
+    ${pkgs.python3}/bin/python3 - "$out/klippy/extras/lis2dw.py" "$out/klippy/extras/tmc_uart.py" "$out/klippy/extras/adxl345.py" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+old = "rest_ticks = self.mcu.seconds_to_clock(4. / self.data_rate)"
+new = "rest_ticks = self.mcu.seconds_to_clock(12. / self.data_rate)"
+txt = p.read_text()
+assert old in txt, "Expected LIS2DW rest_ticks line not found"
+p.write_text(txt.replace(old, new, 1))
+
+# Give bit-bang TMC2209 UART on the -O0 R528 DSP more retries with a short
+# phase-shifting reactor pause so concurrent homing/endstop ISRs cannot cause
+# spurious IFCNT shutdowns.
+tp = Path(sys.argv[2])
+t_txt = tp.read_text()
+old_get = """        for retry in range(5):
+            val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
+            if val['data'] is not None:
+                return val"""
+new_get = """        reactor = self.printer.get_reactor()
+        for retry in range(12):
+            if retry:
+                reactor.pause(reactor.monotonic() + 0.004)
+            val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
+            if val['data'] is not None:
+                return val"""
+assert old_get in t_txt, "Expected tmc_uart _do_get_register retry loop not found"
+t_txt = t_txt.replace(old_get, new_get, 1)
+
+old_set = """            for retry in range(5):
+                ifcnt = self.ifcnt"""
+new_set = """            reactor = self.printer.get_reactor()
+            for retry in range(12):
+                if retry:
+                    reactor.pause(reactor.monotonic() + 0.004)
+                ifcnt = self.ifcnt"""
+assert old_set in t_txt, "Expected tmc_uart set_register retry loop not found"
+t_txt = t_txt.replace(old_set, new_set, 1)
+tp.write_text(t_txt)
+
+# Stream raw accelerometer CSV in-process via threading.Thread instead of
+# multiprocessing.Process (fork() + Python refcount writes dirtied COW pages
+# of klippy's entire heap, consuming +31 MiB and triggering OOM on 109 MiB RAM).
+ap = Path(sys.argv[3])
+a_txt = ap.read_text()
+old_write = """    def write_to_file(self, filename):
+        def write_impl():
+            try:
+                # Try to re-nice writing process
+                os.nice(20)
+            except:
+                pass
+            f = open(filename, "w")
+            f.write("#time,accel_x,accel_y,accel_z\\n")
+            samples = self.samples or self.get_samples()
+            for t, accel_x, accel_y, accel_z in samples:
+                f.write("%.6f,%.6f,%.6f,%.6f\\n" % (
+                    t, accel_x, accel_y, accel_z))
+            f.close()
+        write_proc = multiprocessing.Process(target=write_impl)
+        write_proc.daemon = True
+        write_proc.start()"""
+new_write = """    def write_to_file(self, filename):
+        import threading
+        samples = self.samples
+        msgs = None if samples else list(self.msgs)
+        start_t = self.request_start_time
+        end_t = self.request_end_time
+        def write_impl():
+            f = open(filename, "w")
+            try:
+                f.write("#time,accel_x,accel_y,accel_z\\n")
+                buf = []
+                n = 0
+                if samples:
+                    for t, accel_x, accel_y, accel_z in samples:
+                        buf.append("%.6f,%.6f,%.6f,%.6f\\n" % (
+                            t, accel_x, accel_y, accel_z))
+                        n += 1
+                        if len(buf) >= 256:
+                            f.write("".join(buf))
+                            buf.clear()
+                            if (n & 511) == 0:
+                                time.sleep(0.002)
+                else:
+                    for msg in msgs:
+                        for t, accel_x, accel_y, accel_z in msg['data']:
+                            if t < start_t:
+                                continue
+                            if t > end_t:
+                                break
+                            buf.append("%.6f,%.6f,%.6f,%.6f\\n" % (
+                                t, accel_x, accel_y, accel_z))
+                            n += 1
+                            if len(buf) >= 256:
+                                f.write("".join(buf))
+                                buf.clear()
+                                if (n & 511) == 0:
+                                    time.sleep(0.002)
+                if buf:
+                    f.write("".join(buf))
+            finally:
+                f.close()
+        write_thread = threading.Thread(target=write_impl, daemon=True)
+        write_thread.start()"""
+assert old_write in a_txt, "Expected adxl345 write_to_file block not found"
+ap.write_text(a_txt.replace(old_write, new_write, 1))
+PY
+    cp "${../safe-firmware/leviq_z_offset.py}" "$out/klippy/extras/leviq_z_offset.py"
+    cp "${../safe-firmware/kobra_calibration.py}" "$out/klippy/extras/kobra_calibration.py"
     printf '%s-%s\n' '${klipperTag}' '${builtins.substring 0 8 klipperRev}' > "$out/klippy/.version"
     (
       cd "$out/klippy/chelper"
@@ -116,6 +230,7 @@ EOF
     cp -r "${runtimeArmv7}/runtime" "$out/runtime"
     cp "${runtimeArmv7}/bin/python-armhf" "$out/bin/python-armhf"
     cp "${runtimeArmv7}/bin/nginx-armhf" "$out/bin/nginx-armhf"
+    cp "${runtimeArmv7}/bin/ustreamer-armhf" "$out/bin/ustreamer-armhf"
     cp "${runtimeArmv7}/bin/ip-armhf" "$out/bin/ip-armhf"
     cat > "$out/bin/shims/ip" <<'SH'
 #!/bin/sh
@@ -191,8 +306,15 @@ EOF
         version.json \
         bin/dsp_bridge \
         bin/kobra-supervisor \
+        bin/ustreamer-armhf \
+        runtime/usr/bin/ustreamer \
+        runtime/usr/lib/arm-linux-gnueabihf/libevent-2.1.so.7 \
+        runtime/usr/lib/arm-linux-gnueabihf/libevent_core-2.1.so.7 \
+        runtime/usr/lib/arm-linux-gnueabihf/libevent_pthreads-2.1.so.7 \
         bin/klipper_mcu.elf \
         bin/fit-x-shaper.py \
+        klipper/klippy/extras/leviq_z_offset.py \
+        klipper/klippy/extras/kobra_calibration.py \
         bin/kobra-update \
         bin/wifi-dhcp-hook \
         ${pkgs.lib.optionalString (uiAtelierArmv7 != null) "bin/kobra-ui-atelier"} \

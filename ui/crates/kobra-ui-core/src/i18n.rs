@@ -283,7 +283,7 @@ impl Strings {
             mesh_range: "Перепад",
             pid_hotend: "PID Сопло",
             pid_bed: "PID Стол",
-            shaper_auto: "Автотест (ADXL)",
+            shaper_auto: "Автокалибровка X и Y",
             shaper_accel_missing: "LIS2DW12 SPI не подключён в dsp_bridge — ручная настройка",
             probing_point: "Точка",
 
@@ -428,7 +428,7 @@ impl Strings {
             mesh_range: "Range",
             pid_hotend: "PID Nozzle",
             pid_bed: "PID Bed",
-            shaper_auto: "Auto Sweep (ADXL)",
+            shaper_auto: "Automatic X/Y calibration",
             shaper_accel_missing: "LIS2DW12 SPI bridge pending — manual tuning active",
             probing_point: "Point",
 

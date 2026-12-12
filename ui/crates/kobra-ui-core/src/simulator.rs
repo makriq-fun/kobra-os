@@ -364,6 +364,9 @@ impl SimulatedBackend {
                 shaper_x_freq: 68.6,
                 shaper_y_type: ShaperType::Mzv,
                 shaper_y_freq: 62.0,
+                shaper_stage: String::new(),
+                shaper_error: String::new(),
+                stealth_modes: Some([false, false, true, true]),
                 unsaved_changes: false,
                 active_task: CalibrationTask::None,
             },
@@ -1491,6 +1494,20 @@ impl PrinterBackend for SimulatedBackend {
     }
 
     fn run_gcode(&mut self, gcode: &str) {
+        if let Some(args) = gcode.strip_prefix("SET_STEPPER_MODE ") {
+            let mut args = args.split_ascii_whitespace();
+            let axis = args.next().and_then(|arg| arg.strip_prefix("STEPPER="));
+            let mode = args.next().and_then(|arg| arg.strip_prefix("MODE="));
+            if let Some(index) = ["stepper_x", "stepper_y", "stepper_z", "extruder"]
+                .iter().position(|name| Some(*name) == axis)
+            {
+                if let (Some(modes), Some(mode)) = (&mut self.snap.calibration.stealth_modes, mode) {
+                    modes[index] = mode == "STEALTHCHOP";
+                    self.snap.calibration.unsaved_changes = true;
+                    self.motors_off();
+                }
+            }
+        }
         self.push_log(LogLevel::Info, LogSource::Klipper, format!("G-code: {gcode}"));
     }
 

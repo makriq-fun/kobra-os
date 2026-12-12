@@ -285,7 +285,7 @@
               ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
                 --library-path "$libs" "$rt/usr/bin/python3.11" -c '
 import serial, jinja2, greenlet, cffi, zlib, chelper, numpy
-from extras import shaper_calibrate, lis2dw
+from extras import kobra_calibration, leviq_z_offset, shaper_calibrate, lis2dw
 m, l = chelper.get_ffi()
 assert l.free is not None
 p = l.trdispatch_alloc()
@@ -330,6 +330,10 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
                 "${bundle}/configs/nginx.conf" > "$TMPDIR/run/nginx.conf"
             ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
               --library-path "$libs" "$rt/usr/sbin/nginx" -p "$TMPDIR/run" -c "$TMPDIR/run/nginx.conf" -t
+
+            # Load the webcam server and its bundled libraries on Cortex-A7.
+            ${pkgs.qemu}/bin/qemu-arm -cpu cortex-a7 "$rt/lib/arm-linux-gnueabihf/ld-linux-armhf.so.3" \
+              --library-path "$libs" "$rt/usr/bin/ustreamer" --version | grep -Fx 4.9
 
             # 4. Verify Mainsail static assets exist.
             test -f "${bundle}/mainsail/index.html"

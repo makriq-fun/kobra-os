@@ -50,12 +50,13 @@ pub const DSP_CLOCK_FREQ_HZ: u32 = 200_000_000;
 /// Default TMC2209 bit-bang UART baud rate for R528 DSP (`-O0` firmware).
 ///
 /// Upstream Klipper v0.14.0 defaults to 40 kbaud (25 us/bit), which collides
-/// with concurrent stepper timer ISRs at high step rates (>10 ksteps/s) and
-/// amplifies timer jitter inside `tmcuart_send_sync_event`. Using 9000 baud
-/// (111.1 us/bit, matching Klipper 28f60f7e / AVR) reduces `tmcuart` IRQ load
-/// and increases bit jitter margin by 4.4x while remaining natively supported
-/// by TMC2209 auto-baud.
-pub const DEFAULT_TMCUART_BAUD: u32 = 9_000;
+/// with concurrent stepper timer ISRs at high step rates (>10 ksteps/s).
+/// Meanwhile 9000 baud (111.11 us/bit) is an exact 1:3 harmonic of 30 mm/s
+/// homing steps & endstop polling (333.33 us), causing phase-locked IFCNT
+/// read failures during G28. Using 14400 baud (69.44 us/bit) avoids that
+/// harmonic, cuts frame air-time by 38%, keeps a 2.8x jitter margin over
+/// 40 kbaud, and is natively supported by TMC2209 auto-baud.
+pub const DEFAULT_TMCUART_BAUD: u32 = 14_400;
 
 const CMD_IDENTIFY: u32 = 1;
 const STOCK_CONFIG_RESP: &str = "config is_config=%c crc=%u move_count=%hu is_shutdown=%c";

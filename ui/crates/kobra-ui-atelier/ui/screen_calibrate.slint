@@ -2,7 +2,7 @@ import { AtelierTheme } from "theme.slint";
 import { AtelierCard, TactileButton, SegmentedPill, StepperRow } from "components.slint";
 
 export component AtelierCalibrateScreen inherits Rectangle {
-    in-out property <int> sub-tab: 0; // 0=BedMesh, 1=Z&PA, 2=PID, 3=Shaper
+    in-out property <int> sub-tab: 0; // Mesh, Z/PA, PID, Shaper, TMC
     in-out property <int> z-step-idx: 1;
     in-out property <int> pid-ext-target: 210;
     in-out property <int> pid-bed-target: 60;
@@ -31,6 +31,8 @@ export component AtelierCalibrateScreen inherits Rectangle {
     in property <bool> shaper-running;
     in property <int> shaper-progress;
     in property <string> shaper-status-text;
+    in property <[bool]> stealth-modes;
+    in property <bool> is-ru;
 
     in property <bool> unsaved-changes;
     in property <bool> busy;
@@ -60,6 +62,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
     callback cycle-shaper-y-type();
     callback adjust-shaper-y-freq(float);
     callback start-shaper-auto();
+    callback set-stepper-mode(int, bool);
     callback save-config();
 
     property <float> z-step: root.z-step-idx == 0 ? 0.01 : root.z-step-idx == 1 ? 0.05 : 0.10;
@@ -78,6 +81,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
             SegmentedPill { label: "Z / PA"; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
             SegmentedPill { label: root.lbl-pid; active: root.sub-tab == 2; horizontal-stretch: 1; clicked => { root.sub-tab = 2; } }
             SegmentedPill { label: root.lbl-shaper; active: root.sub-tab == 3; horizontal-stretch: 1; clicked => { root.sub-tab = 3; } }
+            SegmentedPill { label: "TMC"; active: root.sub-tab == 4; horizontal-stretch: 1; clicked => { root.sub-tab = 4; } }
         }
 
         // =====================================================================
@@ -300,11 +304,12 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 VerticalLayout {
                     padding: 9px; spacing: 6px;
                     Text {
-                        text: root.shaper-running ? root.shaper-status-text : root.lbl-shaper-auto;
+                        text: root.shaper-status-text != "" ? root.shaper-status-text : root.lbl-shaper-auto;
                         font-family: AtelierTheme.font-sans;
                         font-size: 11px;
                         font-weight: 700;
                         color: root.accel-supported ? AtelierTheme.ink : AtelierTheme.amber;
+                        wrap: word-wrap;
                     }
                     if !root.accel-supported : Text {
                         text: root.lbl-shaper-missing;
@@ -320,10 +325,55 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {
                         spacing: 6px; height: 34px;
-                        TactileButton { label: "Sweep"; primary: root.accel-supported; enabled: root.accel-supported && !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.start-shaper-auto(); } }
-                        TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; clicked => { root.save-config(); } }
+                        TactileButton { label: "X + Y"; primary: root.accel-supported; enabled: root.accel-supported && !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.start-shaper-auto(); } }
+                        TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; enabled: !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.save-config(); } }
                     }
                 }
+            }
+        }
+
+        if root.sub-tab == 4 : VerticalLayout {
+            spacing: 7px;
+            vertical-stretch: 1;
+            if root.stealth-modes.length == 0 : Text {
+                text: root.is-ru ? "Управление TMC2209 недоступно" : "TMC2209 controls unavailable";
+                color: AtelierTheme.ink-muted;
+            }
+            for stealth[index] in root.stealth-modes : AtelierCard {
+                height: 45px;
+                HorizontalLayout {
+                    padding: 6px; spacing: 4px;
+                    Text {
+                        text: ["X", "Y", "Z", "E"][index];
+                        width: 18px;
+                        color: AtelierTheme.ink;
+                        vertical-alignment: center;
+                        font-weight: 700;
+                    }
+                    TactileButton {
+                        label: "SpreadCycle"; font-size: 10px; horizontal-stretch: 1;
+                        primary: !stealth; enabled: !root.busy && !root.shaper-running;
+                        clicked => { root.set-stepper-mode(index, false); }
+                    }
+                    TactileButton {
+                        label: "StealthChop"; font-size: 10px; horizontal-stretch: 1;
+                        primary: stealth; enabled: !root.busy && !root.shaper-running;
+                        clicked => { root.set-stepper-mode(index, true); }
+                    }
+                }
+            }
+            if root.stealth-modes.length > 0 : Text {
+                text: root.is-ru ? "При переключении двигатели отключаются." : "Motors are disabled when switching modes.";
+                color: AtelierTheme.ink-muted;
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+            if root.stealth-modes.length > 0 : TactileButton {
+                height: 34px;
+                label: root.lbl-save-config;
+                secondary-accent: root.unsaved-changes;
+                enabled: root.unsaved-changes && !root.shaper-running && !root.busy;
+                clicked => { root.save-config(); }
             }
         }
     }

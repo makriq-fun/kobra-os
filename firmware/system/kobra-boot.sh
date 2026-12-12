@@ -323,7 +323,9 @@ if [ "$DRY_RUN" = "1" ]; then
     exit 0
 fi
 
-# Free RAM from unused stock background daemons (Dropbear SSH on port 22 stays running).
+# Free RAM from unused stock procd-managed daemons (Dropbear SSH on port 22 stays running).
+/etc/init.d/tinatest stop 2>/dev/null || :
+/etc/init.d/mtp stop 2>/dev/null || :
 killall tt MtpDaemon 2>/dev/null || :
 
 BUNDLE="$OS_ROOT/slots/$TARGET"

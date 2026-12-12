@@ -23,6 +23,7 @@ struct SyncCache {
     wifi_key: String,
     macros_key: String,
     logs_key: String,
+    stealth_modes: Option<[bool; 4]>,
 }
 
 fn state_to_code(s: PrinterState) -> i32 {
@@ -475,22 +476,47 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_shaper_y_type(snap.calibration.shaper_y_type.label().into());
     ui.set_shaper_y_freq(format!("{:.1}", snap.calibration.shaper_y_freq).into());
     ui.set_accel_supported(snap.capabilities.accelerometer_auto_shaper);
-    match snap.calibration.active_task {
-        CalibrationTask::InputShaperSweep {
-            axis_x,
-            progress_pct,
-        } => {
-            ui.set_shaper_running(true);
-            ui.set_shaper_progress(progress_pct as i32);
-            ui.set_shaper_status_text(
-                format!(
-                    "SHAPER_CALIBRATE Axis {} ({progress_pct}%)",
-                    if axis_x { "X" } else { "Y" }
-                )
-                .into(),
-            );
+    if cache.stealth_modes != snap.calibration.stealth_modes {
+        cache.stealth_modes = snap.calibration.stealth_modes;
+        let modes = cache.stealth_modes.map(Vec::from).unwrap_or_default();
+        ui.set_stealth_modes(ModelRc::new(VecModel::from(modes)));
+    }
+    let ru = snap.settings.language == Language::Ru;
+    let (progress, status) = match snap.calibration.shaper_stage.as_str() {
+        "preparing" => (5, if ru { "Подготовка" } else { "Preparing" }),
+        "measure_x" => (15, if ru { "Измерение X" } else { "Measuring X" }),
+        "fit_x" => (43, if ru { "Расчёт X" } else { "Fitting X" }),
+        "measure_y" => (55, if ru { "Измерение Y" } else { "Measuring Y" }),
+        "fit_y" => (88, if ru { "Расчёт Y" } else { "Fitting Y" }),
+        "complete" => (100, if ru { "X и Y настроены. Сохраните параметры." } else { "X and Y tuned. Save the settings." }),
+        "error" => (0, snap.calibration.shaper_error.as_str()),
+        _ => (0, ""),
+    };
+    if !status.is_empty() {
+        ui.set_shaper_running((1..100).contains(&progress));
+        ui.set_shaper_progress(progress);
+        ui.set_shaper_status_text(status.into());
+    } else {
+        match snap.calibration.active_task {
+            CalibrationTask::InputShaperSweep {
+                axis_x,
+                progress_pct,
+            } => {
+                ui.set_shaper_running(true);
+                ui.set_shaper_progress(progress_pct as i32);
+                ui.set_shaper_status_text(
+                    format!(
+                        "SHAPER_CALIBRATE Axis {} ({progress_pct}%)",
+                        if axis_x { "X" } else { "Y" }
+                    )
+                    .into(),
+                );
+            }
+            _ => {
+                ui.set_shaper_running(false);
+                ui.set_shaper_status_text("".into());
+            }
         }
-        _ => ui.set_shaper_running(false),
     }
     ui.set_unsaved_changes(snap.calibration.unsaved_changes);
 
@@ -928,6 +954,17 @@ fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<
     {
         let c = ctrl.clone();
         let r = refresh.clone();
+        ui.on_set_stepper_mode(move |axis, stealth| {
+            if let Some(name) = ["stepper_x", "stepper_y", "stepper_z", "extruder"].get(axis as usize) {
+                let mode = if stealth { "STEALTHCHOP" } else { "SPREADCYCLE" };
+                c.borrow_mut().printer().run_gcode(&format!("SET_STEPPER_MODE STEPPER={name} MODE={mode}"));
+                r(false);
+            }
+        });
+    }
+    {
+        let c = ctrl.clone();
+        let r = refresh.clone();
         ui.on_save_config(move || { c.borrow_mut().printer().save_config(); r(false); });
     }
     {
@@ -1093,6 +1130,7 @@ fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
             (3, "z" | "pa" | "zpa") => Some(1),
             (3, "pid") => Some(2),
             (3, "shaper") => Some(3),
+            (3, "tmc") => Some(4),
             (4, "wifi") => Some(0),
             (4, "settings") => Some(1),
             (4, "macros") => Some(2),

@@ -32,7 +32,7 @@ USAGE:\n\
 RUN OPTIONS:\n\
   --pty-link PATH          stable symlink to the PTY slave (default /tmp/klipper-pty)\n\
   --compat v14|legacy|raw  protocol adaptation mode (default v14)\n\
-  --tmcuart-baud N         cap TMC2209 bit-bang UART baud (default 9000, 0=passthrough)\n\
+  --tmcuart-baud N         cap TMC2209 bit-bang UART baud (default 14400, 0=passthrough)\n\
   --reset-signal-file PATH intercept Klipper reset (FIRMWARE_RESTART) for safe SoC reboot\n\
   --one-shot-guard         require active one-shot boot + restored stock rc.local\n\
   --expected-dma HEX       optionally pin the expected KBUF DMA physical address\n\

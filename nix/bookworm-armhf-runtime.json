@@ -84,6 +84,24 @@
     "sha256": "74c36e48beb30384d95b4d8e419c295b8339b6a7cf74158933ea838bc7c59612"
   },
   {
+    "name": "libevent-2.1-7",
+    "version": "2.1.12-stable-8",
+    "url": "https://deb.debian.org/debian/pool/main/libe/libevent/libevent-2.1-7_2.1.12-stable-8_armhf.deb",
+    "sha256": "6795b34ac6ba4a7483f3b5c8cc2db7bab81d9dce16a7b0e0c95a7dc4b0a3d780"
+  },
+  {
+    "name": "libevent-core-2.1-7",
+    "version": "2.1.12-stable-8",
+    "url": "https://deb.debian.org/debian/pool/main/libe/libevent/libevent-core-2.1-7_2.1.12-stable-8_armhf.deb",
+    "sha256": "7baa05fd481278c1ac7c8f3c329368428302ebf88fd13f620bb2a0a38e415ad1"
+  },
+  {
+    "name": "libevent-pthreads-2.1-7",
+    "version": "2.1.12-stable-8",
+    "url": "https://deb.debian.org/debian/pool/main/libe/libevent/libevent-pthreads-2.1-7_2.1.12-stable-8_armhf.deb",
+    "sha256": "02efe68cb474446fb2c054037afc406774b37d1e7e0321b2a05273779d8b3efd"
+  },
+  {
     "name": "libexpat1",
     "version": "2.5.0-1+deb12u2",
     "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.5.0-1+deb12u2_armhf.deb",
@@ -490,6 +508,12 @@
     "version": "6.2.0-3+deb12u4",
     "url": "https://deb.debian.org/debian/pool/main/p/python-tornado/python3-tornado_6.2.0-3+deb12u4_armhf.deb",
     "sha256": "c1c51da3499472b2e2ee3de20e76659e2d52f23839c2479e33d85936dccd72d1"
+  },
+  {
+    "name": "ustreamer",
+    "version": "4.9-1+b1",
+    "url": "https://deb.debian.org/debian/pool/main/u/ustreamer/ustreamer_4.9-1+b1_armhf.deb",
+    "sha256": "ee1b1db104a6db7c09b682153573316565ea47453f25470a0bf932661249315a"
   },
   {
     "name": "zlib1g",

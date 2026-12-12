@@ -90,6 +90,9 @@ impl MoonrakerBackend {
                     shaper_x_freq: 68.6,
                     shaper_y_type: ShaperType::Mzv,
                     shaper_y_freq: 62.0,
+                    shaper_stage: String::new(),
+                    shaper_error: String::new(),
+                    stealth_modes: None,
                     unsaved_changes: false,
                     active_task: CalibrationTask::None,
                 },
@@ -420,12 +423,10 @@ impl PrinterBackend for MoonrakerBackend {
 
     fn start_input_shaper_calibrate(&mut self) {
         if let Ok(mut s) = self.snap.lock() {
-            s.calibration.active_task = CalibrationTask::InputShaperSweep {
-                axis_x: true,
-                progress_pct: 10,
-            };
+            s.calibration.shaper_stage = "preparing".into();
+            s.calibration.shaper_error.clear();
         }
-        self.send_gcode("G28\nTEST_RESONANCES AXIS=X FREQ_END=85 HZ_PER_SEC=2 OUTPUT=raw_data NAME=atelier-x");
+        self.send_gcode("KOBRA_SHAPER_CALIBRATE");
     }
 
     fn save_config(&mut self) {
@@ -1022,6 +1023,42 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
         }
     }
 
+    if let Some(calibration) = status.get("kobra_calibration") {
+        snap.capabilities.accelerometer_auto_shaper = true;
+        let state = &mut snap.calibration;
+        if let Some(stage) = calibration.get("stage").and_then(|v| v.as_str()) {
+            state.shaper_stage = stage.to_owned();
+        }
+        if let Some(error) = calibration.get("error").and_then(|v| v.as_str()) {
+            state.shaper_error = error.to_owned();
+        }
+        if let Some(modes) = calibration.get("modes").and_then(|v| v.as_array()) {
+            if modes.len() == 4 {
+                state.stealth_modes = Some(std::array::from_fn(|index| {
+                    modes[index].as_str() == Some("StealthChop")
+                }));
+            }
+        }
+        if let Some(results) = calibration.get("results") {
+            if let Some(x) = results.get("x") {
+                if let Some(kind) = x.get("type").and_then(|v| v.as_str()) {
+                    state.shaper_x_type = parse_shaper_type(kind);
+                }
+                if let Some(freq) = x.get("frequency").and_then(|v| v.as_f64()) {
+                    state.shaper_x_freq = freq as f32;
+                }
+            }
+            if let Some(y) = results.get("y") {
+                if let Some(kind) = y.get("type").and_then(|v| v.as_str()) {
+                    state.shaper_y_type = parse_shaper_type(kind);
+                }
+                if let Some(freq) = y.get("frequency").and_then(|v| v.as_f64()) {
+                    state.shaper_y_freq = freq as f32;
+                }
+            }
+        }
+    }
+
     if let Some(ps) = status.get("print_stats") {
         let pstate = ps.get("state").and_then(|v| v.as_str()).unwrap_or("");
         let fname = ps.get("filename").and_then(|v| v.as_str()).unwrap_or("");
@@ -1385,7 +1422,7 @@ fn moonraker_worker(
                 let mut macros = Vec::new();
                 let mut has_res = false;
                 for obj in objs.iter().filter_map(|v| v.as_str()) {
-                    if obj == "resonance_tester" {
+                    if obj == "kobra_calibration" {
                         has_res = true;
                     }
                     if let Some(name) = obj.strip_prefix("gcode_macro ") {
@@ -1425,7 +1462,8 @@ fn moonraker_worker(
                     "print_stats": ["state", "filename", "print_duration", "total_duration", "filament_used", "message", "info"],
                     "virtual_sdcard": ["progress", "is_active"],
                     "bed_mesh": ["profile_name", "probed_matrix", "mesh_matrix"],
-                    "configfile": ["save_config_pending", "settings"]
+                    "configfile": ["save_config_pending", "settings"],
+                    "kobra_calibration": ["stage", "results", "error", "modes"]
                 }
             },
             "id": rpc_id

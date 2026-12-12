@@ -7,8 +7,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -102,7 +103,7 @@ impl Default for Config {
             use_wifi: true,
             use_ui: true,
             boot_timeout_secs: 70,
-            tmcuart_baud: 9000,
+            tmcuart_baud: 14_400,
         }
     }
 }
@@ -485,6 +486,38 @@ fn init_data_dirs(cfg: &Config) -> std::io::Result<()> {
     Ok(())
 }
 
+fn set_child_nice(cmd: &mut Command, nice: ffi::c_int) {
+    unsafe {
+        cmd.pre_exec(move || {
+            let _ = ffi::setpriority(ffi::PRIO_PROCESS, 0, nice);
+            Ok(())
+        });
+    }
+}
+
+fn service_nice(name: &str) -> ffi::c_int {
+    match name {
+        "dsp_bridge" => -15,
+        "klipper_mcu" => -12,
+        "klipper" => -5,
+        "webcam" => 10,
+        _ => 0,
+    }
+}
+
+fn stop_unused_stock_services() {
+    for svc in ["/etc/init.d/tinatest", "/etc/init.d/mtp"] {
+        if Path::new(svc).is_file() {
+            let _ = Command::new(svc)
+                .arg("stop")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
 fn open_log(path: &Path) -> Stdio {
     OpenOptions::new()
         .create(true)
@@ -492,6 +525,28 @@ fn open_log(path: &Path) -> Stdio {
         .open(path)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null())
+}
+
+fn find_usb_webcam() -> Option<PathBuf> {
+    fs::read_dir("/sys/class/video4linux")
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let number = name.to_str()?.strip_prefix("video")?.parse::<u32>().ok()?;
+            let sysfs = entry.path();
+            let driver = fs::read_link(sysfs.join("device/driver")).ok()?;
+            // UVC exposes both the capture node (index 0) and a metadata node.
+            if driver.file_name()? != "uvcvideo" || read_trimmed(&sysfs.join("index")) != "0" {
+                return None;
+            }
+            let device = Path::new("/dev").join(name);
+            fs::metadata(&device)
+                .is_ok_and(|meta| meta.file_type().is_char_device())
+                .then_some((number, device))
+        })
+        .min_by_key(|(number, _)| *number)
+        .map(|(_, device)| device)
 }
 
 fn connect_klipper(sock_path: &Path) -> std::io::Result<UnixStream> {
@@ -615,6 +670,7 @@ struct Supervisor {
     wdt: Option<Watchdog>,
     procs: HashMap<&'static str, ManagedProc>,
     usb: UsbState,
+    webcam_device: Option<PathBuf>,
     boot_started: Instant,
     boot_healthy: bool,
     dsp_fault: Option<String>,
@@ -639,6 +695,7 @@ impl Supervisor {
         procs.insert("klipper", ManagedProc::new("klipper", true));
         procs.insert("moonraker", ManagedProc::new("moonraker", true));
         procs.insert("nginx", ManagedProc::new("nginx", true));
+        procs.insert("webcam", ManagedProc::new("webcam", false));
         procs.insert("atelier", ManagedProc::new("atelier", cfg.use_ui));
         procs.insert("wpa_supplicant", ManagedProc::new("wpa_supplicant", cfg.use_wifi));
         procs.insert("udhcpc", ManagedProc::new("udhcpc", cfg.use_wifi));
@@ -651,6 +708,7 @@ impl Supervisor {
             wdt: None,
             procs,
             usb: UsbState::new(),
+            webcam_device: None,
             boot_started: Instant::now(),
             boot_healthy: false,
             dsp_fault: None,
@@ -684,61 +742,83 @@ impl Supervisor {
         }
     }
 
+    fn poll_webcam(&mut self) {
+        let device = find_usb_webcam();
+        let webcam = self.procs.get_mut("webcam").unwrap();
+        if device != self.webcam_device {
+            // Reap through poll_exit so V4L2 teardown cannot block the watchdog loop.
+            if let Some(child) = webcam.child.as_mut() {
+                let _ = child.kill();
+            }
+            webcam.enabled = device.is_some();
+            webcam.restart_after = device.as_ref().map(|_| Instant::now());
+            webcam.backoff_secs = 1;
+            self.webcam_device = device;
+        }
+
+        // A camera that fails negotiation can keep retrying inside µStreamer.
+        // Bound its log in tmpfs without replacing the open file.
+        let log = self.cfg.run.join("webcam.log");
+        if fs::metadata(&log).is_ok_and(|meta| meta.len() >= 64 * 1024) {
+            let _ = OpenOptions::new().write(true).truncate(true).open(log);
+        }
+    }
+
     fn spawn_service(&mut self, name: &'static str) -> bool {
         let log_dir = self.cfg.data.join("logs");
         let run_dir = &self.cfg.run;
         let bundle = &self.cfg.bundle;
         let data = &self.cfg.data;
 
-        let child_res = match name {
+        let mut cmd = match name {
             "dsp_bridge" => {
                 let _ = fs::remove_file(run_dir.join("mcu.pty"));
                 let _ = fs::remove_file(run_dir.join("reset-requested"));
-                Command::new(bundle.join("bin/dsp_bridge"))
-                    .args([
-                        "run",
-                        "--pty-link",
-                        &run_dir.join("mcu.pty").to_string_lossy(),
-                        "--compat",
-                        "v14",
-                        "--tmcuart-baud",
-                        &self.cfg.tmcuart_baud.to_string(),
-                        "--reset-signal-file",
-                        &run_dir.join("reset-requested").to_string_lossy(),
-                    ])
-                    .stdin(Stdio::null())
-                    .stdout(open_log(&log_dir.join("dsp_bridge.log")))
-                    .stderr(open_log(&log_dir.join("dsp_bridge.log")))
-                    .spawn()
+                let mut c = Command::new(bundle.join("bin/dsp_bridge"));
+                c.args([
+                    "run",
+                    "--pty-link",
+                    &run_dir.join("mcu.pty").to_string_lossy(),
+                    "--compat",
+                    "v14",
+                    "--tmcuart-baud",
+                    &self.cfg.tmcuart_baud.to_string(),
+                    "--reset-signal-file",
+                    &run_dir.join("reset-requested").to_string_lossy(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(open_log(&log_dir.join("dsp_bridge.log")))
+                .stderr(open_log(&log_dir.join("dsp_bridge.log")));
+                c
             }
             "klipper_mcu" => {
                 let pty = run_dir.join("host_mcu.pty");
                 let _ = fs::remove_file(&pty);
-                Command::new(bundle.join("bin/klipper-mcu-armhf"))
-                    .args(["-I", &pty.to_string_lossy()])
+                let mut c = Command::new(bundle.join("bin/klipper-mcu-armhf"));
+                c.args(["-I", &pty.to_string_lossy()])
                     .stdin(Stdio::null())
                     .stdout(open_log(&run_dir.join("klipper_mcu.log")))
-                    .stderr(open_log(&run_dir.join("klipper_mcu.log")))
-                    .spawn()
+                    .stderr(open_log(&run_dir.join("klipper_mcu.log")));
+                c
             }
             "klipper" => {
                 let _ = fs::remove_file(run_dir.join("klippy.sock"));
                 let _ = fs::remove_file(run_dir.join("gcode.pty"));
-                Command::new(bundle.join("bin/python-armhf"))
-                    .args([
-                        bundle.join("klipper/klippy/klippy.py").to_string_lossy().as_ref(),
-                        data.join("config/printer.cfg").to_string_lossy().as_ref(),
-                        "-a",
-                        run_dir.join("klippy.sock").to_string_lossy().as_ref(),
-                        "-l",
-                        log_dir.join("klippy.log").to_string_lossy().as_ref(),
-                        "-I",
-                        run_dir.join("gcode.pty").to_string_lossy().as_ref(),
-                    ])
-                    .stdin(Stdio::null())
-                    .stdout(open_log(&run_dir.join("klippy.stdout")))
-                    .stderr(open_log(&run_dir.join("klippy.stdout")))
-                    .spawn()
+                let mut c = Command::new(bundle.join("bin/python-armhf"));
+                c.args([
+                    bundle.join("klipper/klippy/klippy.py").to_string_lossy().as_ref(),
+                    data.join("config/printer.cfg").to_string_lossy().as_ref(),
+                    "-a",
+                    run_dir.join("klippy.sock").to_string_lossy().as_ref(),
+                    "-l",
+                    log_dir.join("klippy.log").to_string_lossy().as_ref(),
+                    "-I",
+                    run_dir.join("gcode.pty").to_string_lossy().as_ref(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(open_log(&run_dir.join("klippy.stdout")))
+                .stderr(open_log(&run_dir.join("klippy.stdout")));
+                c
             }
             "moonraker" => {
                 let shims = bundle.join("bin/shims");
@@ -746,8 +826,8 @@ impl Supervisor {
                     "{}:/sbin:/bin:/usr/sbin:/usr/bin",
                     shims.to_string_lossy()
                 );
-                Command::new(bundle.join("bin/python-armhf"))
-                    .env("PATH", path_env)
+                let mut c = Command::new(bundle.join("bin/python-armhf"));
+                c.env("PATH", path_env)
                     .env("KOBRA_SUPERVISOR_SOCK", run_dir.join("supervisor.sock"))
                     .args([
                         bundle
@@ -763,11 +843,12 @@ impl Supervisor {
                     ])
                     .stdin(Stdio::null())
                     .stdout(open_log(&run_dir.join("moonraker.stdout")))
-                    .stderr(open_log(&run_dir.join("moonraker.stdout")))
-                    .spawn()
+                    .stderr(open_log(&run_dir.join("moonraker.stdout")));
+                c
             }
-            "nginx" => Command::new(bundle.join("bin/nginx-armhf"))
-                .args([
+            "nginx" => {
+                let mut c = Command::new(bundle.join("bin/nginx-armhf"));
+                c.args([
                     "-p",
                     run_dir.to_string_lossy().as_ref(),
                     "-c",
@@ -775,30 +856,56 @@ impl Supervisor {
                 ])
                 .stdin(Stdio::null())
                 .stdout(open_log(&run_dir.join("nginx.stdout")))
-                .stderr(open_log(&run_dir.join("nginx.stdout")))
-                .spawn(),
+                .stderr(open_log(&run_dir.join("nginx.stdout")));
+                c
+            }
+            "webcam" => {
+                let Some(device) = &self.webcam_device else {
+                    return false;
+                };
+                let mut c = Command::new(bundle.join("bin/ustreamer-armhf"));
+                c.arg("--device")
+                    .arg(device)
+                    .arg("--unix")
+                    .arg(run_dir.join("webcam.sock"))
+                    .args([
+                        "--unix-rm",
+                        "--unix-mode=0666",
+                        "--resolution=640x480",
+                        "--format=MJPEG",
+                        "--desired-fps=15",
+                        "--workers=1",
+                        "--buffers=3",
+                        "--device-timeout=5",
+                        "--device-error-delay=5",
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(open_log(&run_dir.join("webcam.log")));
+                c
+            }
             "atelier" => {
                 let bin = bundle.join("bin/kobra-ui-atelier");
                 if !bin.is_file() {
                     log_msg("atelier binary not present in bundle; skipping");
                     return false;
                 }
-                Command::new(bin)
-                    .args([
-                        "--device",
-                        "--moonraker",
-                        "http://127.0.0.1:7125",
-                        "--supervisor",
-                        &run_dir.join("supervisor.sock").to_string_lossy(),
-                        "--data",
-                        &data.to_string_lossy(),
-                        "--wifi-ctrl",
-                        &self.wifi_ctrl_dir.to_string_lossy(),
-                    ])
-                    .stdin(Stdio::null())
-                    .stdout(open_log(&run_dir.join("atelier.log")))
-                    .stderr(open_log(&run_dir.join("atelier.log")))
-                    .spawn()
+                let mut c = Command::new(bin);
+                c.args([
+                    "--device",
+                    "--moonraker",
+                    "http://127.0.0.1:7125",
+                    "--supervisor",
+                    &run_dir.join("supervisor.sock").to_string_lossy(),
+                    "--data",
+                    &data.to_string_lossy(),
+                    "--wifi-ctrl",
+                    &self.wifi_ctrl_dir.to_string_lossy(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(open_log(&run_dir.join("atelier.log")))
+                .stderr(open_log(&run_dir.join("atelier.log")));
+                c
             }
             "wpa_supplicant" => {
                 if !self.wifi_enabled {
@@ -818,19 +925,19 @@ impl Supervisor {
                 let _ = Command::new(bundle.join("bin/ip-armhf"))
                     .args(["link", "set", "wlan0", "up"])
                     .status();
-                Command::new("/usr/sbin/wpa_supplicant")
-                    .args([
-                        "-D",
-                        "nl80211,wext",
-                        "-i",
-                        "wlan0",
-                        "-c",
-                        wpa_conf.to_string_lossy().as_ref(),
-                    ])
-                    .stdin(Stdio::null())
-                    .stdout(open_log(&run_dir.join("wifi.log")))
-                    .stderr(open_log(&run_dir.join("wifi.log")))
-                    .spawn()
+                let mut c = Command::new("/usr/sbin/wpa_supplicant");
+                c.args([
+                    "-D",
+                    "nl80211,wext",
+                    "-i",
+                    "wlan0",
+                    "-c",
+                    wpa_conf.to_string_lossy().as_ref(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(open_log(&run_dir.join("wifi.log")))
+                .stderr(open_log(&run_dir.join("wifi.log")));
+                c
             }
             "udhcpc" => {
                 if !self.wifi_enabled || !self.procs["wpa_supplicant"].is_running() {
@@ -842,26 +949,28 @@ impl Supervisor {
                     return false;
                 }
                 let hook = bundle.join("bin/wifi-dhcp-hook");
-                Command::new("/sbin/udhcpc")
-                    .args([
-                        "-f",
-                        "-i",
-                        "wlan0",
-                        "-S",
-                        "-T",
-                        "5",
-                        "-s",
-                        hook.to_string_lossy().as_ref(),
-                        "-p",
-                        run_dir.join("udhcpc.pid").to_string_lossy().as_ref(),
-                    ])
-                    .stdin(Stdio::null())
-                    .stdout(open_log(&run_dir.join("wifi.log")))
-                    .stderr(open_log(&run_dir.join("wifi.log")))
-                    .spawn()
+                let mut c = Command::new("/sbin/udhcpc");
+                c.args([
+                    "-f",
+                    "-i",
+                    "wlan0",
+                    "-S",
+                    "-T",
+                    "5",
+                    "-s",
+                    hook.to_string_lossy().as_ref(),
+                    "-p",
+                    run_dir.join("udhcpc.pid").to_string_lossy().as_ref(),
+                ])
+                .stdin(Stdio::null())
+                .stdout(open_log(&run_dir.join("wifi.log")))
+                .stderr(open_log(&run_dir.join("wifi.log")));
+                c
             }
             _ => return false,
         };
+        set_child_nice(&mut cmd, service_nice(name));
+        let child_res = cmd.spawn();
 
         match child_res {
             Ok(child) => {
@@ -932,6 +1041,9 @@ impl Supervisor {
             return;
         }
         self.boot_healthy = true;
+        if self.cfg.use_wdt {
+            stop_unused_stock_services();
+        }
         log_msg(&format!(
             "BOOT_HEALTHY slot='{}' ({:.1}s)",
             self.cfg.slot,
@@ -944,6 +1056,7 @@ impl Supervisor {
         // Teardown order: HTTP -> Moonraker -> UI -> Klipper -> Host MCU -> DSP Bridge (RPMsg) -> WiFi
         for (name, wait_ms) in [
             ("nginx", 2000),
+            ("webcam", 500),
             ("moonraker", 3000),
             ("atelier", 2500),
             ("klipper", 3000),
@@ -1022,6 +1135,7 @@ impl Supervisor {
                     "usb_mounted": self.usb.mounted,
                     "usb_device": self.usb.device,
                     "usb_update_package": self.usb.update_package,
+                    "webcam_device": self.webcam_device,
                     "version": version_json,
                     "services": svcs,
                 })
@@ -1220,6 +1334,9 @@ impl Supervisor {
         if !self.arm_watchdog() {
             return ExitCode::FAILURE;
         }
+        if self.cfg.use_wdt {
+            stop_unused_stock_services();
+        }
 
         // Bind control socket early so Atelier and CLI can connect immediately.
         let sock_path = self.cfg.run.join("supervisor.sock");
@@ -1270,6 +1387,7 @@ impl Supervisor {
         }
 
         let mut last_health_check = Instant::now() - Duration::from_secs(5);
+        let mut last_webcam_scan = Instant::now();
         let mut missed_klipper_checks = 0;
         let klippy_sock = self.cfg.run.join("klippy.sock");
         let reset_signal = self.cfg.run.join("reset-requested");
@@ -1296,6 +1414,10 @@ impl Supervisor {
 
             // Poll USB storage hotplug.
             self.usb.poll();
+            if self.boot_healthy && last_webcam_scan.elapsed() >= Duration::from_secs(2) {
+                last_webcam_scan = Instant::now();
+                self.poll_webcam();
+            }
 
             // Check boot readiness milestone.
             if !self.boot_healthy && last_health_check.elapsed() >= Duration::from_secs(1) {
@@ -1328,12 +1450,13 @@ impl Supervisor {
             }
 
             // Check child exits and apply per-service fault policy.
-            let names: [&'static str; 8] = [
+            let names = [
                 "dsp_bridge",
                 "klipper_mcu",
                 "klipper",
                 "moonraker",
                 "nginx",
+                "webcam",
                 "atelier",
                 "wpa_supplicant",
                 "udhcpc",
@@ -1407,6 +1530,7 @@ fn normalize_service_name(name: &str) -> Option<&'static str> {
         "klipper_mcu" | "klipper-mcu" | "host_mcu" => Some("klipper_mcu"),
         "moonraker" => Some("moonraker"),
         "nginx" | "mainsail" => Some("nginx"),
+        "webcam" | "ustreamer" => Some("webcam"),
         "atelier" | "ui" | "kobra-ui-atelier" => Some("atelier"),
         "wifi" | "wlan" => Some("wifi"),
         "dsp_bridge" => Some("dsp_bridge"),

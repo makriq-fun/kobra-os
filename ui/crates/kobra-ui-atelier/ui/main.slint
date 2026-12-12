@@ -182,6 +182,7 @@ export component AtelierWindow inherits Window {
     in property <string> shaper-y-freq: "62.0";
     in property <bool> accel-supported: false;
     in property <bool> shaper-running: false;
+    in property <[bool]> stealth-modes;
     in property <int> shaper-progress: 0;
     in property <string> shaper-status-text: "";
     in property <bool> unsaved-changes: false;
@@ -337,6 +338,7 @@ export component AtelierWindow inherits Window {
     callback cycle-shaper-y-type();
     callback adjust-shaper-y-freq(float);
     callback start-shaper-auto();
+    callback set-stepper-mode(int, bool);
     callback save-config();
     callback toggle-wifi();
     callback scan-wifi();
@@ -653,6 +655,7 @@ export component AtelierWindow inherits Window {
                     shaper-y-type: root.shaper-y-type; shaper-y-freq: root.shaper-y-freq;
                     accel-supported: root.accel-supported;
                     shaper-running: root.shaper-running; shaper-progress: root.shaper-progress; shaper-status-text: root.shaper-status-text;
+                    stealth-modes: root.stealth-modes; is-ru: root.is-ru;
                     unsaved-changes: root.unsaved-changes;
                     busy: root.state-code == 3 || root.state-code == 4;
                     lbl-mesh: root.l-mesh; lbl-zoff: root.l-zoff; lbl-pid: root.l-pid; lbl-shaper: root.l-shaper;
@@ -671,6 +674,7 @@ export component AtelierWindow inherits Window {
                     cycle-shaper-y-type => { root.user-touch(); root.cycle-shaper-y-type(); }
                     adjust-shaper-y-freq(d) => { root.user-touch(); root.adjust-shaper-y-freq(d); }
                     start-shaper-auto => { root.user-touch(); root.start-shaper-auto(); }
+                    set-stepper-mode(axis, stealth) => { root.user-touch(); root.set-stepper-mode(axis, stealth); }
                     save-config => { root.user-touch(); root.save-config(); }
                 }
 
