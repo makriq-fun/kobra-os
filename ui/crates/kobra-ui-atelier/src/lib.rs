@@ -1136,6 +1136,7 @@ pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
         let win = fbdev::FbdevPlatform::install(true);
         let ui = AtelierWindow::new()?;
         ui.set_is_simulator(false);
+        ui.set_native_touch(true);
         apply_initial_screen(&ui, &opts);
         wire_callbacks(&ui, ctrl.clone(), cache.clone());
 

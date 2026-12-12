@@ -362,6 +362,7 @@ impl TouchCalibration {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub enum TouchAction {
     Down(f32, f32),
     Move(f32, f32),
@@ -382,13 +383,19 @@ pub struct ResistiveTouch {
     pressed: bool,
     discard_frame: bool,
     wait_for_release: bool,
-    hist_x: [i32; 5],
-    hist_y: [i32; 5],
-    hist_len: usize,
+    history: [(f32, f32); 9],
+    samples: usize,
+    release: Option<(u64, Instant)>,
+    started_us: u64,
+    trace: bool,
     last_pos: (f32, f32),
 }
 
 impl ResistiveTouch {
+    // sunxi-ts reports in bursts about 33 ms apart. A swipe can briefly
+    // lose contact between bursts, including a BTN_TOUCH release.
+    const RELEASE_DELAY: Duration = Duration::from_millis(42);
+
     pub fn open(path: &Path, data_dir: &Path) -> Self {
         let cal = TouchCalibration::load(data_dir);
         let file = OpenOptions::new().read(true).open(path).ok();
@@ -413,9 +420,11 @@ impl ResistiveTouch {
             pressed: false,
             discard_frame: false,
             wait_for_release: false,
-            hist_x: [0; 5],
-            hist_y: [0; 5],
-            hist_len: 0,
+            history: [(0.0, 0.0); 9],
+            samples: 0,
+            release: None,
+            started_us: 0,
+            trace: std::env::var_os("KOBRA_TOUCH_TRACE").is_some(),
             last_pos: (136.0, 240.0),
         }
     }
@@ -444,18 +453,28 @@ impl ResistiveTouch {
                                 buf.as_ptr().add(i * ev_size) as *const KernelInputEvent
                             )
                         };
-                        self.process_kernel_event(ev.type_, ev.code, ev.value, &mut actions);
+                        let us = ev.tv_sec as u64 * 1_000_000 + ev.tv_usec as u64;
+                        self.process_kernel_event(us, ev.type_, ev.code, ev.value, &mut actions);
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(_) => break,
             }
         }
+        if self.release_wait() == Some(Duration::ZERO) {
+            self.finish(&mut actions);
+        }
         actions
+    }
+
+    fn release_wait(&self) -> Option<Duration> {
+        self.release
+            .map(|(_, at)| Self::RELEASE_DELAY.saturating_sub(at.elapsed()))
     }
 
     fn process_kernel_event(
         &mut self,
+        us: u64,
         type_: u16,
         code: u16,
         value: i32,
@@ -466,7 +485,8 @@ impl ResistiveTouch {
                 actions.push(TouchAction::Cancel);
             }
             self.pressed = false;
-            self.hist_len = 0;
+            self.samples = 0;
+            self.release = None;
             self.has_x = false;
             self.has_y = false;
             self.btn_down = false;
@@ -502,53 +522,122 @@ impl ResistiveTouch {
             }
             EV_SYN if code == SYN_REPORT && !self.wait_for_release => {
                 let down = self.btn_down || self.pressure > 0;
+                let before = actions.len();
+                // Kernel time separates distinct taps even when the renderer
+                // has queued both contacts before poll_events runs.
+                if let Some((end, _)) = self.release {
+                    if us.saturating_sub(end) >= Self::RELEASE_DELAY.as_micros() as u64 {
+                        self.finish(actions);
+                    }
+                }
                 if down && self.has_x && self.has_y {
-                    // 5-sample median filter suppresses resistive ADC spikes.
-                    if self.hist_len < 5 {
-                        self.hist_x[self.hist_len] = self.raw_x;
-                        self.hist_y[self.hist_len] = self.raw_y;
-                        self.hist_len += 1;
-                    } else {
-                        self.hist_x.rotate_left(1);
-                        self.hist_y.rotate_left(1);
-                        self.hist_x[4] = self.raw_x;
-                        self.hist_y[4] = self.raw_y;
+                    self.release = None;
+                    if self.samples == 0 {
+                        self.started_us = us;
                     }
-                    let fx = median(&self.hist_x[..self.hist_len]);
-                    let fy = median(&self.hist_y[..self.hist_len]);
-                    let (px, py) = self.cal.map_to_portrait(fx, fy);
-
-                    if !self.pressed {
-                        self.pressed = true;
-                        self.last_pos = (px, py);
-                        actions.push(TouchAction::Down(px, py));
-                    } else {
-                        // Dejitter threshold (2.5 px) eliminates static finger tremor.
-                        let dx = px - self.last_pos.0;
-                        let dy = py - self.last_pos.1;
-                        if dx * dx + dy * dy >= 6.25 {
-                            self.last_pos = (px, py);
-                            actions.push(TouchAction::Move(px, py));
-                        }
-                    }
-                } else if !down && self.pressed {
-                    self.pressed = false;
-                    self.hist_len = 0;
-                    // Evdev can omit unchanged axes, including across successive taps.
-                    actions.push(TouchAction::Up(self.last_pos.0, self.last_pos.1));
+                    self.sample(self.cal.map_to_portrait(self.raw_x, self.raw_y), actions);
+                } else if !down && self.samples > 0 && self.release.is_none() {
+                    self.release = Some((us, Instant::now()));
+                }
+                if self.trace {
+                    eprintln!(
+                        "touch down={down} raw=({}, {}) mapped={:?} events={:?}",
+                        self.raw_x,
+                        self.raw_y,
+                        self.cal.map_to_portrait(self.raw_x, self.raw_y),
+                        &actions[before..]
+                    );
                 }
             }
             _ => {}
         }
     }
+
+    fn press(&mut self, pos: (f32, f32), actions: &mut Vec<TouchAction>) {
+        self.pressed = true;
+        self.last_pos = pos;
+        actions.push(TouchAction::Down(pos.0, pos.1));
+    }
+
+    fn finish(&mut self, actions: &mut Vec<TouchAction>) {
+        let Some((end, _)) = self.release.take() else {
+            return;
+        };
+        if !self.pressed {
+            // Evdev can omit unchanged axes on a stationary hold. Isolated
+            // sub-millisecond spikes also occur, so require a real dwell or
+            // a cluster of at least three samples for a short tap.
+            if self.samples == 1 && end.saturating_sub(self.started_us) >= 15_000 {
+                self.press(self.history[8], actions);
+            } else if self.samples < 8 {
+                self.try_start(actions);
+            }
+        }
+        if self.pressed {
+            actions.push(TouchAction::Up(self.last_pos.0, self.last_pos.1));
+        }
+        if self.trace {
+            eprintln!(
+                "touch release pressed={} pos={:?}",
+                self.pressed, self.last_pos
+            );
+        }
+        self.pressed = false;
+        self.samples = 0;
+    }
+
+    fn try_start(&mut self, actions: &mut Vec<TouchAction>) {
+        // Up to four initial conversions were wrong on the physical panel.
+        // Look for a cluster near the end of the first eight-report burst.
+        let tail = &self.history[9 - self.samples.min(5)..];
+        let pos = median_point(tail);
+        if tail
+            .iter()
+            .filter(|&&p| distance_sq(p, pos) <= 16.0 * 16.0)
+            .count()
+            >= 3
+        {
+            self.press(pos, actions);
+            self.history.fill(pos);
+        }
+    }
+
+    fn sample(&mut self, point: (f32, f32), actions: &mut Vec<TouchAction>) {
+        self.history.rotate_left(1);
+        self.history[8] = point;
+        self.samples = (self.samples + 1).min(self.history.len());
+        if !self.pressed {
+            if self.samples >= 8 {
+                self.try_start(actions);
+            }
+            return;
+        }
+        // Reject up to four noisy conversions during lift and let small
+        // movements accumulate relative to the last dispatched position.
+        let pos = median_point(&self.history);
+        if distance_sq(pos, self.last_pos) >= 6.0 * 6.0 {
+            self.last_pos = pos;
+            actions.push(TouchAction::Move(pos.0, pos.1));
+        }
+    }
 }
 
-fn median(vals: &[i32]) -> i32 {
-    let mut tmp = [0i32; 5];
-    let n = vals.len().min(5);
-    tmp[..n].copy_from_slice(&vals[..n]);
-    tmp[..n].sort_unstable();
-    tmp[n / 2]
+fn distance_sq(a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (x, y) = (a.0 - b.0, a.1 - b.1);
+    x * x + y * y
+}
+
+fn median_point(points: &[(f32, f32)]) -> (f32, f32) {
+    let mut xs = [0.0; 9];
+    let mut ys = [0.0; 9];
+    for (i, &(x, y)) in points.iter().enumerate() {
+        xs[i] = x;
+        ys[i] = y;
+    }
+    let n = points.len();
+    xs[..n].sort_unstable_by(f32::total_cmp);
+    ys[..n].sort_unstable_by(f32::total_cmp);
+    (xs[n / 2], ys[n / 2])
 }
 
 pub struct FbdevPlatform {
@@ -809,10 +898,15 @@ pub fn run_fbdev_loop<FTick, FWake, FSwipeAllowed, FSwipe>(
         } else if let Some(t) = next_anim {
             t.min(next_tick).max(Duration::from_millis(4))
         } else {
-            next_tick.min(Duration::from_millis(250)).max(Duration::from_millis(4))
+            next_tick
+                .min(Duration::from_millis(250))
+                .max(Duration::from_millis(4))
         };
 
-        let timeout_ms = wait.as_millis().min(1000) as libc::c_int;
+        let wait = touch
+            .release_wait()
+            .map_or(wait, |remaining| wait.min(remaining));
+        let timeout_ms = wait.as_micros().div_ceil(1000).min(1000) as libc::c_int;
         if let Some(fd) = touch.raw_fd() {
             let mut pfd = libc::pollfd {
                 fd,
@@ -831,6 +925,157 @@ pub fn run_fbdev_loop<FTick, FWake, FSwipeAllowed, FSwipe>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reader() -> ResistiveTouch {
+        let mut reader = ResistiveTouch::open(Path::new("/dev/null"), Path::new("/dev/null"));
+        reader.cal = TouchCalibration::default();
+        reader
+    }
+
+    fn gesture(touch: &mut ResistiveTouch, ys: &[i32]) -> Vec<TouchAction> {
+        let mut out = vec![];
+        touch.process_kernel_event(0, EV_KEY, BTN_TOUCH, 1, &mut out);
+        touch.process_kernel_event(0, EV_ABS, ABS_X, 2400, &mut out);
+        for &y in ys {
+            touch.process_kernel_event(0, EV_ABS, ABS_Y, y, &mut out);
+            touch.process_kernel_event(0, EV_SYN, SYN_REPORT, 0, &mut out);
+        }
+        touch.process_kernel_event(20_000, EV_KEY, BTN_TOUCH, 0, &mut out);
+        touch.process_kernel_event(20_000, EV_SYN, SYN_REPORT, 0, &mut out);
+        touch.finish(&mut out);
+        out
+    }
+
+    #[test]
+    fn tap_rejects_bad_first_point_jitter_and_lift_spike() {
+        use TouchAction::*;
+        let events = gesture(&mut reader(), &[2450, 2010, 2011, 2020, 2010, 3200]);
+        assert_eq!(events, [Down(135., 198.), Up(135., 198.)]);
+    }
+
+    #[test]
+    fn stationary_taps_can_omit_axes_but_conflicting_pair_is_not_a_click() {
+        use TouchAction::*;
+        let mut touch = reader();
+        let tap = [Down(135., 198.), Up(135., 198.)];
+        assert_eq!(gesture(&mut touch, &[2010]), tap);
+        let mut out = vec![];
+        for value in [1, 0] {
+            touch.process_kernel_event(0, EV_KEY, BTN_TOUCH, value, &mut out);
+            touch.process_kernel_event(
+                if value == 1 { 0 } else { 20_000 },
+                EV_SYN,
+                SYN_REPORT,
+                0,
+                &mut out,
+            );
+        }
+        touch.finish(&mut out);
+        assert_eq!(out, tap);
+        assert!(gesture(&mut touch, &[2010, 2900]).is_empty());
+    }
+
+    #[test]
+    fn noisy_start_cannot_reverse_swipes() {
+        for (samples, expected) in [
+            (
+                vec![
+                    2900, 2010, 2011, 2010, 2011, 2010, 2011, 2010, 2110, 2210, 2310, 2410, 2510,
+                    2610, 2710, 2810, 2910, 3010, 3110, 3210,
+                ],
+                1,
+            ),
+            (
+                vec![
+                    1100, 2600, 2601, 2600, 2601, 2600, 2601, 2600, 2450, 2300, 2150, 2000, 1850,
+                    1700, 1550, 1400, 1250,
+                ],
+                -1,
+            ),
+        ] {
+            let mut swipe = SwipeTracker::default();
+            let mut pages = vec![];
+            for action in gesture(&mut reader(), &samples) {
+                match action {
+                    TouchAction::Down(x, y) => swipe.on_down(x, y),
+                    TouchAction::Move(x, y) => pages.extend(swipe.on_move(x, y, true)),
+                    TouchAction::Up(x, y) => pages.extend(swipe.on_up(x, y, true).1),
+                    TouchAction::Cancel => panic!("unexpected cancellation"),
+                }
+            }
+            assert_eq!(pages, [expected]);
+        }
+    }
+
+    #[test]
+    fn dropped_frame_forgets_pending_contact() {
+        let mut touch = reader();
+        let mut out = vec![];
+        touch.sample((10., 10.), &mut out);
+        touch.process_kernel_event(0, EV_SYN, SYN_DROPPED, 0, &mut out);
+        touch.process_kernel_event(0, EV_SYN, SYN_REPORT, 0, &mut out);
+        touch.process_kernel_event(0, EV_KEY, BTN_TOUCH, 0, &mut out);
+        touch.process_kernel_event(0, EV_SYN, SYN_REPORT, 0, &mut out);
+        assert!(out.is_empty());
+        assert_eq!(gesture(&mut touch, &[2010, 2011, 2010]).len(), 2);
+    }
+
+    #[test]
+    fn panel_bursts_reject_bad_start_and_lift() {
+        let mut touch = reader();
+        let mut out = vec![];
+        // Portrait coordinates from two noisy edges of recorded dock taps.
+        for point in [
+            (132., 277.),
+            (129., 371.),
+            (126., 350.),
+            (121., 348.),
+            (120., 459.),
+            (125., 457.),
+            (124., 456.),
+            (127., 456.),
+            (124., 394.),
+            (125., 351.),
+            (125., 305.),
+            (125., 330.),
+        ] {
+            touch.sample(point, &mut out);
+        }
+        assert_eq!(out, [TouchAction::Down(124., 456.)]);
+    }
+
+    #[test]
+    fn bridge_contact_bounce_but_split_queued_taps() {
+        let mut touch = reader();
+        let mut out = vec![];
+        for start in [0, 34_000, 250_000] {
+            touch.process_kernel_event(start, EV_KEY, BTN_TOUCH, 1, &mut out);
+            touch.process_kernel_event(start, EV_ABS, ABS_X, 2400, &mut out);
+            for y in 2010..2018 {
+                touch.process_kernel_event(start, EV_ABS, ABS_Y, y, &mut out);
+                touch.process_kernel_event(start, EV_SYN, SYN_REPORT, 0, &mut out);
+            }
+            touch.process_kernel_event(start, EV_KEY, BTN_TOUCH, 0, &mut out);
+            touch.process_kernel_event(start, EV_SYN, SYN_REPORT, 0, &mut out);
+        }
+        assert!(touch.release_wait().is_some());
+        touch.finish(&mut out);
+        use TouchAction::*;
+        assert!(matches!(
+            out.as_slice(),
+            [Down(..), Up(..), Down(..), Up(..)]
+        ));
+    }
+
+    #[test]
+    fn single_report_bounce_is_not_a_tap() {
+        let mut touch = reader();
+        let mut out = vec![];
+        touch.sample((52., 200.), &mut out);
+        touch.process_kernel_event(50, EV_SYN, SYN_REPORT, 0, &mut out);
+        touch.finish(&mut out);
+        assert!(out.is_empty());
+    }
 
     #[test]
     fn portrait_touch_mapping_matches_stock_fb_orientation() {

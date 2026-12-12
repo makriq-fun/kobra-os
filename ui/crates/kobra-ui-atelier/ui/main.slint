@@ -68,6 +68,7 @@ export component AtelierWindow inherits Window {
     // Navigation: 0=Home, 1=Files, 2=Control, 3=Calib, 4=System
     in property <bool> animations-enabled: true;
     in property <bool> is-simulator: true;
+    in property <bool> native-touch: false;
     in property <string> slot-str: "Slot A • v1.0.0";
     in property <bool> has-fallback-slot: false;
     in property <bool> has-usb-update: false;
@@ -496,7 +497,7 @@ export component AtelierWindow inherits Window {
                 // Desktop simulator swipe fallback (drag on workspace background).
                 // On physical R528 hardware, fbdev.rs detects swipes across the entire workspace
                 // (even starting on top of cards/buttons) without false button taps.
-                TouchArea {
+                if !root.native-touch : TouchArea {
                     property <length> drag-start-x: 0px;
                     property <length> drag-start-y: 0px;
                     pointer-event(ev) => {
