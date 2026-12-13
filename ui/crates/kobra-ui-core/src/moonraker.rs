@@ -548,7 +548,16 @@ fn http_request(
     }
 
     let mut raw = Vec::new();
-    let _ = stream.read_to_end(&mut raw);
+    if method == "GET" && path.starts_with("/server/files/gcodes/") {
+        // Bound the thumbnail response including HTTP headers and chunk framing.
+        const LIMIT: usize = 320 * 1024;
+        stream.take(LIMIT as u64).read_to_end(&mut raw).ok()?;
+        if raw.len() == LIMIT {
+            return None;
+        }
+    } else {
+        let _ = stream.read_to_end(&mut raw);
+    }
     let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
     let header_str = std::str::from_utf8(&raw[..header_end]).ok()?;
     let status_line = header_str.lines().next()?;
@@ -855,25 +864,6 @@ fn parse_shaper_type(s: &str) -> ShaperType {
     }
 }
 
-fn guess_thumb(name: &str) -> ThumbnailKind {
-    let low = name.to_ascii_lowercase();
-    if low.contains("benchy") {
-        ThumbnailKind::Benchy
-    } else if low.contains("cube") || low.contains("tile") || low.contains("cal") {
-        ThumbnailKind::CalibrationCube
-    } else if low.contains("duct") || low.contains("fan") {
-        ThumbnailKind::FanDuct
-    } else if low.contains("chain") {
-        ThumbnailKind::CableChain
-    } else if low.contains("dragon") {
-        ThumbnailKind::Dragon
-    } else if low.contains("grid") || low.contains("box") {
-        ThumbnailKind::Gridfinity
-    } else {
-        ThumbnailKind::SpoolHolder
-    }
-}
-
 fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) {
     if let Some(ext) = status.get("extruder") {
         if let Some(t) = ext.get("temperature").and_then(|v| v.as_f64()) {
@@ -1077,7 +1067,7 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
         if !fname.is_empty() && matches!(pstate, "printing" | "paused" | "complete" | "cancelled") {
             let ap = snap.active_print.get_or_insert_with(|| ActivePrintState {
                 filename: fname.to_string(),
-                thumbnail: guess_thumb(fname),
+                thumbnail: ThumbnailKind::Empty,
                 progress: 0.0,
                 current_layer: 0,
                 total_layers: 0,
@@ -1088,7 +1078,7 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
                 material: "PLA".into(),
             });
             ap.filename = fname.to_string();
-            ap.thumbnail = guess_thumb(fname);
+            ap.thumbnail = ThumbnailKind::Empty;
             ap.elapsed_sec = elapsed;
             if cur_layer > 0 {
                 ap.current_layer = cur_layer;
@@ -1158,7 +1148,8 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
 fn fetch_files_and_metadata(
     host: &str,
     port: u16,
-    thumb_cache: &mut HashMap<String, Vec<u8>>,
+    gcodes: &Path,
+    thumb_cache: &mut HashMap<String, crate::preview::Preview>,
 ) -> Vec<GcodeFile> {
     let Some(list_val) = http_get_json(host, port, "/server/files/list?root=gcodes") else {
         return Vec::new();
@@ -1167,6 +1158,7 @@ fn fetch_files_and_metadata(
         return Vec::new();
     };
     let mut files = Vec::new();
+    let previous = std::mem::take(thumb_cache);
     for item in arr.iter().take(48) {
         let Some(path) = item.get("path").and_then(|v| v.as_str()) else {
             continue;
@@ -1182,7 +1174,19 @@ fn fetch_files_and_metadata(
         let mut total_layers = 0u32;
         let mut nozzle_t = 0u16;
         let mut bed_t = 0u16;
-        let mut thumb_png: Option<Vec<u8>> = None;
+        let mut preview = None;
+        let revision = format!("{path}:{size_bytes}:{}", item["modified"]);
+
+        let local = gcodes.join(path);
+        if matches!(host, "127.0.0.1" | "localhost" | "::1")
+            && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+            && local.is_file()
+        {
+            let item = previous.get(&revision).cloned()
+                .unwrap_or_else(|| crate::preview::schedule(local));
+            thumb_cache.insert(revision.clone(), item.clone());
+            preview = Some(item);
+        }
 
         let meta_url = format!("/server/files/metadata?filename={}", url_encode_query(path));
         if let Some(meta_val) = http_get_json(host, port, &meta_url) {
@@ -1200,36 +1204,31 @@ fn fetch_files_and_metadata(
                 nozzle_t = m.get("first_layer_extr_temp").and_then(|v| v.as_f64()).unwrap_or(0.0) as u16;
                 bed_t = m.get("first_layer_bed_temp").and_then(|v| v.as_f64()).unwrap_or(0.0) as u16;
 
-                if let Some(thumbs) = m.get("thumbnails").and_then(|v| v.as_array()) {
+                if let Some(thumbs) = m.get("thumbnails").and_then(|v| v.as_array()).filter(|_| preview.is_none()) {
                     // Pick medium thumbnail (~96-160px) to minimize RAM/CPU decoding.
-                    let chosen = thumbs
+                    let mut choices: Vec<_> = thumbs
                         .iter()
                         .filter_map(|t| {
                             let rel = t.get("relative_path")?.as_str()?;
                             let w = t.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
                             Some((rel, w))
                         })
-                        .min_by_key(|(_, w)| (*w as i64 - 128).abs());
-                    if let Some((rel, _)) = chosen {
-                        let cache_key = format!("{path}:{modified_ts}:{rel}");
-                        if let Some(cached) = thumb_cache.get(&cache_key) {
-                            thumb_png = Some(cached.clone());
-                        } else {
-                            let dir_prefix = Path::new(path)
-                                .parent()
-                                .and_then(|p| p.to_str())
-                                .filter(|s| !s.is_empty());
-                            let full_rel = match dir_prefix {
-                                Some(d) => format!("{d}/{rel}"),
-                                None => rel.to_string(),
+                        .collect();
+                    choices.sort_by_key(|(_, w)| w.abs_diff(128));
+                    for (rel, _) in choices.into_iter().take(3) {
+                        let key = format!("{revision}:{rel}");
+                        let image = previous.get(&key).cloned().or_else(|| {
+                            let full = Path::new(path).parent()?.join(rel);
+                            let url = format!("/server/files/gcodes/{}", url_encode_path(full.to_str()?));
+                            let (200, bytes) = http_request(host, port, "GET", &url, None, 2000)? else {
+                                return None;
                             };
-                            let thumb_url = format!("/server/files/gcodes/{}", url_encode_path(&full_rel));
-                            if let Some((200, bytes)) = http_request(host, port, "GET", &thumb_url, None, 2000) {
-                                if bytes.len() <= 256 * 1024 {
-                                    thumb_cache.insert(cache_key, bytes.clone());
-                                    thumb_png = Some(bytes);
-                                }
-                            }
+                            crate::preview::remote(&bytes)
+                        });
+                        if let Some(image) = image {
+                            thumb_cache.insert(key, image.clone());
+                            preview = Some(image);
+                            break;
                         }
                     }
                 }
@@ -1253,8 +1252,8 @@ fn fetch_files_and_metadata(
             nozzle_temp: nozzle_t,
             bed_temp: bed_t,
             modified: format_unix_short(modified_ts),
-            thumbnail: guess_thumb(path),
-            thumbnail_png: thumb_png,
+            thumbnail: ThumbnailKind::Empty,
+            preview,
         });
     }
     files.sort_by(|a, b| b.modified.cmp(&a.modified));
@@ -1292,7 +1291,7 @@ fn fetch_history(host: &str, port: u16) -> Vec<PrintHistoryEntry> {
                 .unwrap_or("PLA")
                 .to_string();
             Some(PrintHistoryEntry {
-                thumbnail: guess_thumb(&filename),
+                thumbnail: ThumbnailKind::Empty,
                 filename,
                 outcome,
                 duration_sec,
@@ -1323,7 +1322,7 @@ fn moonraker_worker(
     cmd_rx: Receiver<MrCmd>,
     paths: R528Paths,
 ) {
-    let mut thumb_cache: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut thumb_cache: HashMap<String, crate::preview::Preview> = HashMap::new();
     let mut rpc_id: u64 = 10;
 
     loop {
@@ -1471,7 +1470,7 @@ fn moonraker_worker(
         let _ = ws.send_text(&sub_req.to_string());
 
         // Fetch initial file list & print history.
-        let initial_files = fetch_files_and_metadata(&host, port, &mut thumb_cache);
+        let initial_files = fetch_files_and_metadata(&host, port, &paths.data_dir.join("gcodes"), &mut thumb_cache);
         let initial_hist = fetch_history(&host, port);
         if let Ok(mut s) = snap.lock() {
             s.internal_files = initial_files;
@@ -1641,7 +1640,7 @@ fn moonraker_worker(
                 last_list_refresh = Instant::now();
                 if files_dirty {
                     files_dirty = false;
-                    let fl = fetch_files_and_metadata(&host, port, &mut thumb_cache);
+                    let fl = fetch_files_and_metadata(&host, port, &paths.data_dir.join("gcodes"), &mut thumb_cache);
                     if let Ok(mut s) = snap.lock() {
                         s.internal_files = fl;
                     }

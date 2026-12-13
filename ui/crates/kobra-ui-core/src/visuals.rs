@@ -199,7 +199,7 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
 
     let (bg_top, bg_bot, grid_col) = match theme {
         VisualTheme::AtelierLight => ([241, 236, 226], [229, 221, 208], [186, 177, 162, 110]),
-        VisualTheme::AtelierDark => ([28, 33, 44], [17, 20, 28], [62, 73, 96, 130]),
+        VisualTheme::AtelierDark => ([28, 43, 57], [10, 18, 27], [80, 128, 154, 145]),
         VisualTheme::TelemetryDark => ([16, 24, 34], [10, 15, 22], [44, 72, 102, 120]),
         VisualTheme::KineticDark => ([30, 33, 50], [20, 22, 34], [76, 82, 118, 110]),
     };
@@ -234,18 +234,41 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
     }
 
     match kind {
+        ThumbnailKind::Empty => {}
         ThumbnailKind::Benchy => {
-            let c = [234, 96, 48];
-            // Hull
-            draw_iso_box(&mut raw, w, h, cx, cy, s, -1.4, -0.7, 0.0, 2.5, 1.4, 0.65, c);
-            // Bow prow
-            draw_iso_box(&mut raw, w, h, cx, cy, s, 0.9, -0.5, 0.15, 0.7, 1.0, 0.7, [242, 114, 64]);
-            // Cabin
-            draw_iso_box(&mut raw, w, h, cx, cy, s, -0.75, -0.55, 0.65, 1.15, 1.1, 1.05, [224, 84, 38]);
-            // Cabin roof
-            draw_iso_box(&mut raw, w, h, cx, cy, s, -0.85, -0.62, 1.70, 1.35, 1.24, 0.20, [248, 128, 82]);
-            // Smokestack
-            draw_iso_box(&mut raw, w, h, cx, cy, s, -0.35, -0.18, 1.90, 0.36, 0.36, 0.75, [216, 76, 32]);
+            // A small, shaded tugboat for the simulator.
+            // Coordinates use a 100-unit tile so the silhouette also reads in the file list.
+            let mut face = |points: &[(u8, u8)], color: [u8; 3]| {
+                let scale = size as f32 / 100.0;
+                let polygon: Vec<_> = points.iter()
+                    .map(|&(x, y)| (x as f32 * scale, y as f32 * scale))
+                    .collect();
+                fill_polygon(&mut raw, w, h, &polygon, [color[0], color[1], color[2], 255]);
+            };
+            let highlight = [255, 178, 104];
+            let orange = [255, 114, 50];
+            let shadow = [174, 60, 30];
+            let window = [54, 38, 40];
+            // Deck, hull and raised bow.
+            face(&[(12, 48), (39, 36), (71, 49), (89, 65), (57, 69)], highlight);
+            face(&[(12, 48), (57, 67), (89, 65), (77, 78), (60, 83), (46, 81), (21, 69)], shadow);
+            face(&[(12, 48), (57, 67), (46, 81), (21, 69)], orange);
+            face(&[(12, 48), (51, 63), (72, 64), (89, 60), (89, 65), (70, 70), (51, 69), (13, 53)], [255, 148, 72]);
+            face(&[(14, 53), (52, 68), (70, 69), (87, 65), (84, 68), (69, 72), (51, 71), (16, 57)], [133, 46, 32]);
+            face(&[(72, 58), (89, 60), (72, 64), (52, 63)], highlight);
+            // Wheelhouse with open windows.
+            face(&[(27, 32), (48, 41), (48, 58), (27, 49)], orange);
+            face(&[(48, 41), (66, 33), (66, 50), (48, 58)], shadow);
+            face(&[(32, 38), (43, 43), (43, 56), (32, 51)], window);
+            face(&[(52, 43), (62, 39), (62, 46), (52, 50)], window);
+            face(&[(22, 30), (45, 21), (71, 31), (48, 41)], highlight);
+            face(&[(22, 30), (48, 41), (71, 31), (71, 35), (48, 45), (22, 34)], [213, 71, 29]);
+            face(&[(22, 30), (48, 41), (48, 45), (22, 34)], [255, 132, 57]);
+            // Stack and rim.
+            face(&[(40, 15), (52, 15), (52, 30), (46, 33), (40, 30)], shadow);
+            face(&[(40, 15), (46, 18), (46, 33), (40, 30)], orange);
+            face(&[(39, 15), (46, 12), (53, 15), (46, 19)], highlight);
+            face(&[(42, 15), (46, 14), (50, 15), (46, 17)], window);
         }
         ThumbnailKind::CalibrationCube => {
             let c = [52, 152, 235];
@@ -354,7 +377,7 @@ pub fn render_bed_mesh_heatmap(
 
     let empty_bg = match theme {
         VisualTheme::AtelierLight => [234, 228, 217],
-        VisualTheme::AtelierDark => [18, 22, 30],
+        VisualTheme::AtelierDark => [25, 36, 49],
         VisualTheme::TelemetryDark => [15, 22, 32],
         VisualTheme::KineticDark => [28, 31, 46],
     };
@@ -406,9 +429,10 @@ pub fn render_bed_mesh_heatmap(
             }
         }
     }
-    let c_low = [52, 134, 242];
-    let c_mid = [46, 211, 140];
-    let c_high = [255, 107, 53];
+    let (c_low, c_mid, c_high) = match theme {
+        VisualTheme::AtelierDark => ([61, 136, 233], [41, 203, 183], [255, 151, 80]),
+        _ => ([52, 134, 242], [46, 211, 140], [255, 107, 53]),
+    };
 
     for py in 0..ih {
         let fy = (py as f32 / (ih - 1).max(1) as f32) * 4.0;
@@ -435,8 +459,8 @@ pub fn render_bed_mesh_heatmap(
             };
 
             // Subtle topographic contour lines every 0.05 mm
-            let contour_phase = ((val + 1.0) / 0.05).fract();
-            if contour_phase < 0.06 || contour_phase > 0.94 {
+            let contour_phase = (val / 0.05).rem_euclid(1.0);
+            if contour_phase < 0.025 || contour_phase > 0.975 {
                 rgb = lerp_rgb(rgb, [255, 255, 255], 0.24);
             }
 
@@ -495,10 +519,10 @@ pub fn render_thermal_chart(
             [37, 99, 235, 255],
         ),
         VisualTheme::AtelierDark => (
-            [16, 19, 25],
-            [38, 46, 61, 180],
-            [255, 107, 53, 255],
-            [76, 154, 255, 255],
+            [25, 36, 49],
+            [52, 72, 90, 160],
+            [255, 164, 105, 255],
+            [129, 189, 255, 255],
         ),
         VisualTheme::TelemetryDark => (
             [13, 19, 28],
@@ -631,54 +655,4 @@ pub fn render_radial_gauge(
 
 fn width_or_size(s: u32) -> u32 {
     s
-}
-
-/// Decode a real PNG thumbnail (e.g. from Moonraker G-code metadata) into a Slint Image.
-pub fn decode_png_thumbnail(bytes: &[u8]) -> Option<Image> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let w = info.width;
-    let h = info.height;
-    let data = &buf[..info.buffer_size()];
-    let mut rgba = vec![0u8; (w * h * 4) as usize];
-    match info.color_type {
-        png::ColorType::Rgba => {
-            if data.len() == rgba.len() {
-                rgba.copy_from_slice(data);
-            } else {
-                return None;
-            }
-        }
-        png::ColorType::Rgb => {
-            for (i, chunk) in data.chunks_exact(3).enumerate() {
-                rgba[i * 4] = chunk[0];
-                rgba[i * 4 + 1] = chunk[1];
-                rgba[i * 4 + 2] = chunk[2];
-                rgba[i * 4 + 3] = 255;
-            }
-        }
-        png::ColorType::GrayscaleAlpha => {
-            for (i, chunk) in data.chunks_exact(2).enumerate() {
-                rgba[i * 4] = chunk[0];
-                rgba[i * 4 + 1] = chunk[0];
-                rgba[i * 4 + 2] = chunk[0];
-                rgba[i * 4 + 3] = chunk[1];
-            }
-        }
-        png::ColorType::Grayscale => {
-            for (i, &g) in data.iter().enumerate() {
-                rgba[i * 4] = g;
-                rgba[i * 4 + 1] = g;
-                rgba[i * 4 + 2] = g;
-                rgba[i * 4 + 3] = 255;
-            }
-        }
-        _ => return None,
-    }
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
-    buffer.make_mut_bytes().copy_from_slice(&rgba);
-    Some(Image::from_rgba8(buffer))
 }
