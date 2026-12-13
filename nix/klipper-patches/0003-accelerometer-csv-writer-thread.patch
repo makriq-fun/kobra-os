@@ -1,0 +1,81 @@
+Kobra OS: write raw accelerometer CSV from a thread, not a forked process.
+
+Problem: ACCELEROMETER_MEASURE and TEST_RESONANCES OUTPUT=raw_data fork the
+Klippy process. Python reference counting dirties the copy-on-write pages of
+the whole heap, which costs about 31 MiB and triggers the OOM killer on
+the 109 MiB Kobra 2 Pro. This is generic Klipper behaviour on low-RAM
+hosts; a candidate for an upstream fix.
+
+Fix: snapshot the samples and write them from a daemon thread in
+256-line batches, yielding briefly so the reactor keeps running.
+
+Status: since Kobra OS 1.1 (2026-12-05).
+
+Tested by: nix/check-klipper-patches.py; used for the resonance capture on
+the printer on 2026-12-05.
+
+--- a/klippy/extras/adxl345.py
++++ b/klippy/extras/adxl345.py
+@@ -86,22 +86,48 @@
+         del samples[count:]
+         return self.samples
+     def write_to_file(self, filename):
++        import threading
++        samples = self.samples
++        msgs = None if samples else list(self.msgs)
++        start_t = self.request_start_time
++        end_t = self.request_end_time
+         def write_impl():
+-            try:
+-                # Try to re-nice writing process
+-                os.nice(20)
+-            except:
+-                pass
+             f = open(filename, "w")
+-            f.write("#time,accel_x,accel_y,accel_z\n")
+-            samples = self.samples or self.get_samples()
+-            for t, accel_x, accel_y, accel_z in samples:
+-                f.write("%.6f,%.6f,%.6f,%.6f\n" % (
+-                    t, accel_x, accel_y, accel_z))
+-            f.close()
+-        write_proc = multiprocessing.Process(target=write_impl)
+-        write_proc.daemon = True
+-        write_proc.start()
++            try:
++                f.write("#time,accel_x,accel_y,accel_z\n")
++                buf = []
++                n = 0
++                if samples:
++                    for t, accel_x, accel_y, accel_z in samples:
++                        buf.append("%.6f,%.6f,%.6f,%.6f\n" % (
++                            t, accel_x, accel_y, accel_z))
++                        n += 1
++                        if len(buf) >= 256:
++                            f.write("".join(buf))
++                            buf.clear()
++                            if (n & 511) == 0:
++                                time.sleep(0.002)
++                else:
++                    for msg in msgs:
++                        for t, accel_x, accel_y, accel_z in msg['data']:
++                            if t < start_t:
++                                continue
++                            if t > end_t:
++                                break
++                            buf.append("%.6f,%.6f,%.6f,%.6f\n" % (
++                                t, accel_x, accel_y, accel_z))
++                            n += 1
++                            if len(buf) >= 256:
++                                f.write("".join(buf))
++                                buf.clear()
++                                if (n & 511) == 0:
++                                    time.sleep(0.002)
++                if buf:
++                    f.write("".join(buf))
++            finally:
++                f.close()
++        write_thread = threading.Thread(target=write_impl, daemon=True)
++        write_thread.start()
+ 
+ # Helper class for G-Code commands
+ class AccelCommandHelper:

@@ -350,8 +350,8 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             touch "$out"
           '';
 
-          klipper-timing = pkgs.runCommand "klipper-timing" { } ''
-            PYTHONPATH=${bundle}/klipper/klippy ${pkgs.python3}/bin/python3 ${./nix/check-klipper-timing.py}
+          klipper-patches = pkgs.runCommand "klipper-patches" { } ''
+            PYTHONPATH=${bundle}/klipper/klippy ${pkgs.python3}/bin/python3 ${./nix/check-klipper-patches.py}
             touch "$out"
           '';
 

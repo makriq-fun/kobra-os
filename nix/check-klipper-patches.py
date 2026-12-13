@@ -1,10 +1,18 @@
-"""Exercise the actual patched modules from the firmware output."""
+"""Check the Kobra OS patches in nix/klipper-patches against the built Klippy.
+
+Run with PYTHONPATH pointing at the patched klippy directory.
+"""
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import sys
+
 import clocksync
 from extras import tmc_uart
 
+KLIPPY = Path(clocksync.__file__).parent
+
+# 0001: discard delayed MCU clock samples during startup.
 sys.modules["serialhdl"] = SimpleNamespace(error=RuntimeError)
 reactor = Mock()
 reactor.monotonic.return_value = 1.
@@ -23,34 +31,8 @@ except RuntimeError as exc:
 else:
     raise AssertionError("accepted delayed clock")
 
-wire = object.__new__(tmc_uart.MCU_TMC_uart_bitbang)
-reg = 0x6f
-frame = wire._encode_write(5, 255, reg, 0x80000000)
-assert wire._decode_read(reg, frame) == 0x80000000
-bad = bytearray(frame)
-bad[-1] ^= 4
-assert wire._decode_read(reg, bad) is None
-assert wire._decode_read(reg, b"") is None
-driver = object.__new__(tmc_uart.MCU_TMC_uart)
-driver.name, driver.addr, driver.instance_id = "stepper_z", 1, 0
-driver.name_to_reg = {"DRV_STATUS": reg}
-driver.printer = SimpleNamespace(get_start_args=dict, get_reactor=lambda: reactor,
-                                 command_error=RuntimeError)
-driver.mcu_uart = Mock()
-read = driver.mcu_uart.reg_read
-read.side_effect = [{"data": None}] * 5 + [{"data": 0}]
-reactor.reset_mock()
-assert driver._do_get_register("DRV_STATUS")["data"] == 0
-assert reactor.pause.call_count == 5
-read.side_effect = [{"data": None}] * 12
-try:
-    driver._do_get_register("DRV_STATUS")
-except RuntimeError as exc:
-    assert "stepper_z" in str(exc) and "DRV_STATUS" in str(exc)
-else:
-    raise AssertionError("persistent TMC failure was masked")
 
-# Startup near a 32-bit clock wrap, including the estimate seen in rotation .1.
+# Startup near a 32-bit clock wrap, including an estimate seen on the printer.
 def connect_at(rate):
     transport = Mock()
     transport.msgparser.get_constant_float.return_value = 200_000_000
@@ -63,6 +45,7 @@ def connect_at(rate):
     clock.connect(transport)
     return clock
 
+
 assert abs(connect_at(200_000_000).clock_est[2] - 200_000_000) < 1
 try:
     connect_at(193_610_875)
@@ -70,3 +53,24 @@ except RuntimeError as exc:
     assert "frequency" in str(exc)
 else:
     raise AssertionError("accepted unstable startup frequency")
+
+# 0002: poll the LIS2DW12 FIFO every 12 samples.
+lis2dw = (KLIPPY / "extras/lis2dw.py").read_text()
+assert "seconds_to_clock(12. / self.data_rate)" in lis2dw
+assert "seconds_to_clock(4. / self.data_rate)" not in lis2dw
+
+# 0003: write accelerometer CSV from a thread, never from a forked process.
+adxl = (KLIPPY / "extras/adxl345.py").read_text()
+write_to_file = adxl[adxl.index("    def write_to_file"):]
+write_to_file = write_to_file[:write_to_file.index("\n    def ", 1)]
+assert "threading.Thread" in write_to_file
+assert "multiprocessing" not in write_to_file
+
+# TMC UART read checks live in dsp_bridge. Klippy's tmc_uart must stay upstream.
+assert "reactor.pause" not in (KLIPPY / "extras/tmc_uart.py").read_text()
+wire = object.__new__(tmc_uart.MCU_TMC_uart_bitbang)
+reg = 0x6f
+frame = wire._encode_write(5, 255, reg, 0x80000000)
+assert wire._decode_read(reg, frame) == 0x80000000
+
+print("KLIPPER_PATCHES_OK")

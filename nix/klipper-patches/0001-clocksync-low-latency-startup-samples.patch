@@ -1,3 +1,21 @@
+Kobra OS: discard delayed MCU clock samples during Klipper startup.
+
+Problem: on the R528 a heater command arrived ~270 ms late during warm-up
+(MCU shutdown: Timer too close). One slow get_uptime/get_clock reply at
+startup biases the initial clock estimate. Klipper has no hook to filter
+these samples, so this cannot live in dsp_bridge or an extras module.
+
+Fix: retry startup samples whose round trip exceeds 3 ms (local PTY replies
+take <1 ms), and refuse to start if the estimated MCU frequency is more than
+1% off the advertised CLOCK_FREQ.
+
+Status: kept from Kobra OS 1.1.1. The same release also fixed a delayed DSP
+reply in dsp_bridge and raised the priority of the print stack. Re-test
+warm-up without this patch on the printer; drop it if the error does not
+return.
+
+Tested by: nix/check-klipper-patches.py
+
 --- a/klippy/clocksync.py
 +++ b/klippy/clocksync.py
 @@ -30,11 +30,22 @@
@@ -38,19 +56,3 @@
          self.get_clock_cmd = serial.get_msgparser().create_command('get_clock')
          self.cmd_queue = serial.alloc_command_queue()
          serial.register_response(self._handle_clock, 'clock')
---- a/klippy/extras/tmc_uart.py
-+++ b/klippy/extras/tmc_uart.py
-@@ -234,7 +234,12 @@
-                 'data': 0,
-                 '#receive_time': 0.
-             }
--        for retry in range(5):
-+        # Spread reads across DSP step bursts. The shared UART mutex stays
-+        # held, but Klippy can service heater and motion timers while waiting.
-+        reactor = self.printer.get_reactor()
-+        for delay in (0., .004, .006, .008, .010, .012, .014, .016, .004, .006, .008, .010):
-+            if delay:
-+                reactor.pause(reactor.monotonic() + delay)
-             val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
-             if val['data'] is not None:
-                 return val

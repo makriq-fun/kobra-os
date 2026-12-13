@@ -35,7 +35,7 @@ U-Boot при каждой загрузке запускает `dsp0A` (`bootr`)
 |             +---------------+     kobra-supervisor (Rust musl)    |
 |             v                       - /dev/watchdog (16 с)        |
 |      Klipper v0.14.0                - подтверждение A/B-слотов    |
-|     (немодифицированный)            - Wi-Fi / USB hotplug         |
+| (3 патча, nix/klipper-patches)      - Wi-Fi / USB hotplug         |
 |        |         |                                                |
 |   /dev/pts/N   klipper_mcu (Linux MCU -> LIS2DW12 spidev1.0)      |
 |        |                                                          |

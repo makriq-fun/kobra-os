@@ -2,7 +2,7 @@
 
 ## 1. Цель и границы
 
-`dsp_bridge v0.2.0` соединяет **немодифицированный upstream Klipper `v0.14.0`** (работающий локально на Allwinner R528 вместе с **Moonraker `v0.11.0`**, **Mainsail `v2.19.0`** и **Nginx `1.22.1`**) с заводским HiFi4 DSP (`dsp0A.bin`, база Klipper `28f60f7e`). DSP, загрузчик, ядро и системные разделы eMMC не модифицируются; Klipper не патчится и открывает PTY-slave как обычный `serial: /tmp/kobra-klipper/mcu.pty`.
+`dsp_bridge v0.2.0` соединяет **upstream Klipper `v0.14.0`** (с небольшими патчами из `nix/klipper-patches/`) (работающий локально на Allwinner R528 вместе с **Moonraker `v0.11.0`**, **Mainsail `v2.19.0`** и **Nginx `1.22.1`**) с заводским HiFi4 DSP (`dsp0A.bin`, база Klipper `28f60f7e`). DSP, загрузчик, ядро и системные разделы eMMC не модифицируются; Klipper не патчится и открывает PTY-slave как обычный `serial: /tmp/kobra-klipper/mcu.pty`.
 
 Инварианты безопасности и владения:
 
@@ -28,7 +28,7 @@
 └───────────────────────────────┬───────────────────────────────────┘
                                 │ Unix socket /tmp/kobra-klipper/klippy.sock
 ┌───────────────────────────────▼───────────────────────────────────┐
-│ Klipper v0.14.0 (немодифицированный, Python 3.11 + c_helper.so)   │
+│ Klipper v0.14.0 (+ nix/klipper-patches, Python 3.11 + c_helper.so)│
 │   [mcu] serial: /tmp/kobra-klipper/mcu.pty                        │
 └───────────────────────────────┬───────────────────────────────────┘
                                 │ байтовый поток Klipper

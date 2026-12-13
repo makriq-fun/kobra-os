@@ -1,6 +1,6 @@
 # `dsp_bridge` & Autonomous Klipper v0.14.0 Stack
 
-Static ARMv7 musl Rust transport bridge, Klipper `v0.14.0` protocol adapter, and `kobra-supervisor` connecting unmodified upstream **Klipper `v0.14.0`** to the stock HiFi4 DSP (`dsp0A.bin`, Klipper `28f60f7e`) on the Anycubic Kobra 2 Pro (`Trigorilla Spe A V1.0.0`, Allwinner R528).
+Static ARMv7 musl Rust transport bridge, Klipper `v0.14.0` protocol adapter, and `kobra-supervisor` connecting upstream **Klipper `v0.14.0`** (plus the small patches in `nix/klipper-patches/`) to the stock HiFi4 DSP (`dsp0A.bin`, Klipper `28f60f7e`) on the Anycubic Kobra 2 Pro (`Trigorilla Spe A V1.0.0`, Allwinner R528).
 
 See full documentation: [English Architecture Guide](../docs/en/architecture.md) | [Русское руководство](../docs/ru/architecture.md).
 

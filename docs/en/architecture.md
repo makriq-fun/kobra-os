@@ -35,7 +35,7 @@ U-Boot loads `dsp0A` (`bootr`) and Linux `bootA` (`bootm`) on every boot. Kobra 
 |             +---------------+     kobra-supervisor (Rust musl)    |
 |             v                       - /dev/watchdog (16 s)        |
 |      Klipper v0.14.0                - A/B slot confirmation       |
-|       (unmodified)                  - Wi-Fi / USB hotplug         |
+| (3 patches, nix/klipper-patches)    - Wi-Fi / USB hotplug         |
 |        |         |                                                |
 |   /dev/pts/N   klipper_mcu (Linux MCU -> LIS2DW12 spidev1.0)      |
 |        |                                                          |
