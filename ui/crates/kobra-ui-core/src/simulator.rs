@@ -14,6 +14,17 @@ pub struct SimulatedBackend {
 }
 
 impl SimulatedBackend {
+    pub(crate) fn load_usb_directory(&mut self, root: &std::path::Path, wait: bool) {
+        self.snap.usb_files = crate::r528_system::scan_usb_gcodes(root, &mut Default::default());
+        if wait {
+            for file in &self.snap.usb_files {
+                if let Some(preview) = &file.preview {
+                    preview.wait();
+                }
+            }
+        }
+    }
+
     pub fn new() -> Self {
         let initial_mesh = [
             [-0.065, -0.032, 0.008, 0.025, 0.042],
@@ -39,7 +50,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 11:20".into(),
                 thumbnail: ThumbnailKind::Benchy,
-                thumbnail_png: None,
+                preview: None,
             },
             GcodeFile {
                 id: "int_cube".into(),
@@ -56,7 +67,7 @@ impl SimulatedBackend {
                 bed_temp: 80,
                 modified: "2026-12-03 19:45".into(),
                 thumbnail: ThumbnailKind::CalibrationCube,
-                thumbnail_png: None,
+                preview: None,
             },
             GcodeFile {
                 id: "int_fanduct".into(),
@@ -73,7 +84,7 @@ impl SimulatedBackend {
                 bed_temp: 100,
                 modified: "2026-12-02 22:10".into(),
                 thumbnail: ThumbnailKind::FanDuct,
-                thumbnail_png: None,
+                preview: None,
             },
             GcodeFile {
                 id: "int_chain".into(),
@@ -90,7 +101,7 @@ impl SimulatedBackend {
                 bed_temp: 80,
                 modified: "2026-12-01 16:05".into(),
                 thumbnail: ThumbnailKind::CableChain,
-                thumbnail_png: None,
+                preview: None,
             },
         ];
 
@@ -110,7 +121,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 14:02".into(),
                 thumbnail: ThumbnailKind::Dragon,
-                thumbnail_png: None,
+                preview: None,
             },
             GcodeFile {
                 id: "usb_grid".into(),
@@ -127,7 +138,7 @@ impl SimulatedBackend {
                 bed_temp: 60,
                 modified: "2026-12-04 09:18".into(),
                 thumbnail: ThumbnailKind::Gridfinity,
-                thumbnail_png: None,
+                preview: None,
             },
             GcodeFile {
                 id: "usb_spool".into(),
@@ -144,7 +155,7 @@ impl SimulatedBackend {
                 bed_temp: 50,
                 modified: "2026-12-03 13:55".into(),
                 thumbnail: ThumbnailKind::SpoolHolder,
-                thumbnail_png: None,
+                preview: None,
             },
         ];
 
@@ -1186,8 +1197,8 @@ impl PrinterBackend for SimulatedBackend {
             .cloned()
         {
             self.start_print(&f.id);
-        } else if let Some(first) = self.snap.internal_files.first().cloned() {
-            self.start_print(&first.id);
+        } else {
+            self.set_banner(LogLevel::Warn, "Файл не найден", "File not found", filename.to_string());
         }
     }
 
@@ -1696,6 +1707,17 @@ mod tests {
     use super::*;
     use crate::i18n::Strings;
     use crate::visuals::{render_bed_mesh_heatmap, render_qr_code, render_thumbnail, VisualTheme};
+
+    #[test]
+    fn reprint_uses_only_the_requested_model() {
+        let mut sim = SimulatedBackend::new();
+        sim.set_scenario(Scenario::Ready);
+        sim.reprint_by_name("deleted.gcode");
+        assert_eq!(sim.snapshot().state, PrinterState::Ready);
+        let filename = sim.snapshot().internal_files[1].name.clone();
+        sim.reprint_by_name(&filename);
+        assert_eq!(sim.snapshot().active_print.unwrap().filename, filename);
+    }
 
     #[test]
     fn scenarios_cover_full_lifecycle() {

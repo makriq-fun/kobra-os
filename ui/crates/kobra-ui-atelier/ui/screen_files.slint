@@ -3,7 +3,11 @@ import { AtelierCard, TactileButton, SegmentedPill } from "components.slint";
 
 export component AtelierFilesScreen inherits Rectangle {
     in-out property <int> source-tab: 0; // 0=Internal, 1=USB, 2=History
-    in-out property <int> selected-index: 0;
+    property <int> selected-index: -1;
+    property <string> selected-id;
+    property <bool> has-selection: root.selected-index >= 0 && root.selected-index < root.active-files.length
+        && root.active-files[root.selected-index].id == root.selected-id;
+    changed source-tab => { root.selected-index = -1; }
     in property <bool> usb-mounted;
     in property <bool> can-start;
 
@@ -27,190 +31,138 @@ export component AtelierFilesScreen inherits Rectangle {
 
     property <[FileItemData]> active-files: root.source-tab == 0 ? root.internal-files : root.usb-files;
 
+    in property <bool> is-ru;
     background: transparent;
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 7px;
-
-        // Top source switcher
+        padding: 8px; spacing: 7px;
         HorizontalLayout {
-            spacing: 4px;
-            height: 28px;
-            SegmentedPill { label: root.lbl-internal + " (" + root.internal-files.length + ")"; active: root.source-tab == 0; horizontal-stretch: 1; clicked => { root.source-tab = 0; root.selected-index = 0; } }
-            SegmentedPill { label: root.lbl-usb + (root.usb-mounted ? " ●" : " ○"); active: root.source-tab == 1; horizontal-stretch: 1; clicked => { root.source-tab = 1; root.selected-index = 0; } }
+            height: 36px; spacing: 4px;
+            SegmentedPill { label: root.lbl-internal; active: root.source-tab == 0; horizontal-stretch: 1; clicked => { root.source-tab = 0; root.selected-index = -1; } }
+            SegmentedPill { label: root.lbl-usb + (root.usb-mounted ? " •" : ""); active: root.source-tab == 1; horizontal-stretch: 1; clicked => { root.source-tab = 1; root.selected-index = -1; } }
             SegmentedPill { label: root.lbl-history; active: root.source-tab == 2; horizontal-stretch: 1; clicked => { root.source-tab = 2; } }
         }
-
-        if root.source-tab == 1 && root.usb-mounted : HorizontalLayout {
-            height: 26px;
-            Text { text: "/mnt/sda1 • USB"; font-family: AtelierTheme.font-mono; font-size: 9.5px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; }
-            TactileButton { label: root.lbl-eject-usb; width: 98px; height: 26px; font-size: 9.5px; clicked => { root.eject-usb(); } }
+        if root.source-tab == 1 && root.usb-mounted && !root.has-selection : HorizontalLayout {
+            height: 38px;
+            Text { text: "USB  /  " + root.usb-files.length; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; }
+            TactileButton { label: root.lbl-eject-usb; width: 124px; clicked => { root.eject-usb(); } }
         }
 
-        // USB Disconnected Empty State
-        if root.source-tab == 1 && !root.usb-mounted : AtelierCard {
+        if root.source-tab == 2 ? root.history-items.length == 0 : root.active-files.length == 0 || (root.source-tab == 1 && !root.usb-mounted) : AtelierCard {
             vertical-stretch: 1;
             VerticalLayout {
-                alignment: center;
-                spacing: 10px;
+                alignment: center; padding: 16px; spacing: 16px;
                 HorizontalLayout {
                     alignment: center;
-                    Image { source: @image-url("../../../assets/icons/usb.svg"); width: 32px; height: 32px; colorize: AtelierTheme.ink-subtle; }
+                    Image {
+                        source: root.source-tab == 1 ? @image-url("../../../assets/icons/usb.svg") : @image-url("../../../assets/icons/files.svg");
+                        width: 44px; height: 44px; colorize: AtelierTheme.cobalt;
+                    }
                 }
                 Text {
-                    text: root.lbl-no-usb;
-                    font-family: AtelierTheme.font-sans;
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: AtelierTheme.ink-muted;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
+                    text: root.source-tab == 1 && !root.usb-mounted ? root.lbl-no-usb
+                        : root.source-tab == 2 ? (root.is-ru ? "История пуста" : "No print history")
+                        : root.is-ru ? "Нет файлов G-code" : "No G-code files";
+                    font-size: 15px; font-weight: 600; color: AtelierTheme.ink-muted;
+                    horizontal-alignment: center; wrap: word-wrap;
                 }
             }
         }
 
-        // Portrait Stacked Master-Detail: Selected Spec Hero on top + Scrollable List below
-        if root.source-tab == 0 || (root.source-tab == 1 && root.usb-mounted) : VerticalLayout {
-            vertical-stretch: 1;
-            spacing: 7px;
-
-            // Selected File Spec Card
-            AtelierCard {
-                height: 130px;
-                if root.active-files.length > 0 && root.selected-index < root.active-files.length : VerticalLayout {
-                    padding: 8px;
-                    spacing: 6px;
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        height: 74px;
-
-                        Rectangle {
-                            width: 74px;
-                            height: 74px;
-                            border-radius: 6px;
-                            border-width: 1px;
-                            border-color: AtelierTheme.border;
-                            clip: true;
-                            Image { source: root.active-files[root.selected-index].thumbnail; width: 100%; height: 100%; image-fit: cover; }
-                        }
-
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 2px;
-                            Text { text: root.active-files[root.selected-index].name; font-family: AtelierTheme.font-sans; font-size: 11px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
-                            Text { text: root.active-files[root.selected-index].material + " • " + root.active-files[root.selected-index].temps-str; font-family: AtelierTheme.font-mono; font-size: 9.5px; font-weight: 700; color: AtelierTheme.accent; }
-                            Text { text: root.active-files[root.selected-index].est-time + " • " + root.active-files[root.selected-index].size-str; font-family: AtelierTheme.font-mono; font-size: 9px; color: AtelierTheme.ink-muted; }
-                            Text { text: root.active-files[root.selected-index].layers-str; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.ink-subtle; overflow: elide; }
-                            Text { text: root.active-files[root.selected-index].filament-str; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.ink-subtle; overflow: elide; }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 6px;
-                        height: 34px;
-                        TactileButton {
-                            enabled: root.can-start;
-                            label: root.lbl-print;
-                            icon: @image-url("../../../assets/icons/play.svg");
-                            has-icon: true;
-                            primary: true;
-                            horizontal-stretch: 3;
-                            clicked => { root.start-print(root.active-files[root.selected-index].id); }
-                        }
-                        TactileButton {
-                            icon: @image-url("../../../assets/icons/trash.svg");
-                            has-icon: true;
-                            width: 42px;
-                            clicked => {
-                                root.request-delete(
-                                    root.active-files[root.selected-index].id,
-                                    root.active-files[root.selected-index].name
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Scrollable File List
-            AtelierCard {
-                vertical-stretch: 1;
-                Flickable {
-                    content-height: root.active-files.length * 50px + 8px;
-                    VerticalLayout {
-                        padding: 5px;
-                        spacing: 4px;
-                        for file[idx] in root.active-files : Rectangle {
-                            height: 46px;
-                            border-radius: 7px;
-                            background: idx == root.selected-index ? AtelierTheme.accent-soft : (fta.pressed ? AtelierTheme.well : AtelierTheme.surface-alt);
-                            border-width: 1px;
-                            border-color: idx == root.selected-index ? AtelierTheme.accent : AtelierTheme.border;
-                            animate background { duration: 130ms; easing: ease-out; }
-                            animate border-color { duration: 130ms; easing: ease-out; }
-                            fta := TouchArea { clicked => { root.selected-index = idx; } }
-
-                            HorizontalLayout {
-                                padding: 5px;
-                                spacing: 7px;
-                                Rectangle {
-                                    width: 36px; height: 36px; border-radius: 5px; clip: true;
-                                    Image { source: file.thumbnail; width: 100%; height: 100%; image-fit: cover; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                    Text { text: file.name; font-family: AtelierTheme.font-sans; font-size: 10.5px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        Text { text: file.material; font-family: AtelierTheme.font-mono; font-size: 9px; font-weight: 700; color: AtelierTheme.accent; }
-                                        Text { text: file.est-time; font-family: AtelierTheme.font-mono; font-size: 9px; color: AtelierTheme.ink-muted; }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Print History List
-        if root.source-tab == 2 : AtelierCard {
-            vertical-stretch: 1;
+        if root.source-tab != 2 && (root.source-tab == 0 || root.usb-mounted) && root.active-files.length > 0 : Rectangle {
+            // The file count must never constrain the height of the details pane.
+            height: root.height - 59px - (root.source-tab == 1 && !root.has-selection ? 45px : 0px);
             Flickable {
-                content-height: root.history-items.length * 58px + 8px;
+                x: 0px; y: 0px; width: 100%; height: 100%;
+                visible: !root.has-selection;
+                content-height: root.active-files.length * 70px;
                 VerticalLayout {
-                    padding: 5px;
-                    spacing: 5px;
-                    for item in root.history-items : Rectangle {
-                        height: 53px;
-                        border-radius: 7px;
-                        background: AtelierTheme.surface-alt;
-                        border-width: 1px;
-                        border-color: AtelierTheme.border;
-
+                    spacing: 6px;
+                    for file[idx] in root.active-files : AtelierCard {
+                        height: 64px;
+                        background: touch.pressed ? AtelierTheme.accent-soft : AtelierTheme.surface;
+                        touch := TouchArea {
+                            clicked => { root.selected-id = file.id; root.selected-index = idx; }
+                        }
                         HorizontalLayout {
-                            padding: 5px;
-                            spacing: 7px;
-                            Rectangle { width: 38px; height: 38px; y: 2px; border-radius: 5px; clip: true; Image { source: item.thumbnail; width: 100%; height: 100%; } }
-                            VerticalLayout {
-                                horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                Text { text: item.filename; font-family: AtelierTheme.font-sans; font-size: 10px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
-                                Text { text: item.date-str + " • " + item.duration; font-family: AtelierTheme.font-mono; font-size: 8.5px; color: AtelierTheme.ink-muted; overflow: elide; }
-                                Text {
-                                    text: item.outcome + " • " + item.filament + " " + item.material;
-                                    font-family: AtelierTheme.font-sans;
-                                    font-size: 8.5px;
-                                    font-weight: 700;
-                                    color: item.outcome-code == 0 ? AtelierTheme.emerald : item.outcome-code == 1 ? AtelierTheme.amber : AtelierTheme.crimson;
-                                }
+                            padding: 7px; spacing: 8px;
+                            Rectangle {
+                                width: 50px; height: 50px; border-radius: 8px; clip: true;
+                                Image { source: file.thumbnail; width: 100%; height: 100%; image-fit: contain; }
                             }
                             VerticalLayout {
-                                alignment: center;
-                                TactileButton { enabled: root.can-start; label: root.lbl-reprint; width: 54px; height: 30px; font-size: 9.5px; clicked => { root.reprint(item.filename); } }
+                                horizontal-stretch: 1; alignment: center; spacing: 4px;
+                                Text { text: file.name; font-size: 13px; font-weight: 600; color: AtelierTheme.ink; overflow: elide; }
+                                Text { text: file.material + "   •   " + (file.est-time == "—" ? file.size-str : file.est-time); font-size: 12px; color: AtelierTheme.ink-muted; overflow: elide; }
+                            }
+                            Text { text: "→"; font-size: 16px; color: AtelierTheme.accent; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+            if root.has-selection : VerticalLayout {
+                width: 100%; height: 100%; spacing: 7px;
+                HorizontalLayout {
+                    height: 40px; spacing: 8px;
+                    TactileButton {
+                        icon: @image-url("../../../assets/icons/back.svg"); has-icon: true;
+                        label: root.is-ru ? "К списку" : "Back"; horizontal-stretch: 1;
+                        clicked => { root.selected-index = -1; }
+                    }
+                    TactileButton {
+                        icon: @image-url("../../../assets/icons/trash.svg"); has-icon: true; width: 48px;
+                        clicked => { root.request-delete(root.selected-id, root.active-files[root.selected-index].name); }
+                    }
+                }
+                detail := AtelierCard {
+                    property <FileItemData> file: root.active-files[root.selected-index];
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 10px; spacing: 8px;
+                        Text { text: detail.file.name; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; wrap: char-wrap; overflow: elide; max-height: 54px; }
+                        HorizontalLayout {
+                            height: 108px; spacing: 10px;
+                            Image { source: detail.file.thumbnail; width: 108px; height: 108px; image-fit: contain; }
+                            VerticalLayout {
+                                alignment: center; spacing: 5px;
+                                Text { text: detail.file.est-time; font-size: 18px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
+                                Text { text: detail.file.material; font-size: 14px; color: AtelierTheme.accent; overflow: elide; }
+                                Text { text: detail.file.temps-str; font-size: 13px; color: AtelierTheme.hot; }
+                                Text { text: detail.file.size-str; font-size: 12px; color: AtelierTheme.ink-muted; }
                             }
                         }
+                        Text { text: detail.file.layers-str + "   •   " + detail.file.filament-str; font-size: 12px; color: AtelierTheme.ink-muted; wrap: word-wrap; }
+                    }
+                }
+                TactileButton {
+                    enabled: root.can-start; height: 48px;
+                    label: root.can-start ? root.lbl-print : root.is-ru ? "Идёт печать" : "Print in progress";
+                    icon: @image-url("../../../assets/icons/play.svg"); has-icon: true;
+                    primary: true; font-size: 16px; clicked => { root.start-print(root.selected-id); }
+                }
+            }
+        }
+
+        if root.source-tab == 2 && root.history-items.length > 0 : Flickable {
+            vertical-stretch: 1;
+            content-height: root.history-items.length * 87px;
+            VerticalLayout {
+                spacing: 7px;
+                for item in root.history-items : AtelierCard {
+                    height: 80px;
+                    HorizontalLayout {
+                        padding: 8px; spacing: 6px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 4px;
+                            Text { text: item.filename; font-size: 13px; font-weight: 600; color: AtelierTheme.ink; overflow: elide; }
+                            Text { text: item.date-str + " • " + item.duration; font-size: 11px; color: AtelierTheme.ink-muted; overflow: elide; }
+                            Text {
+                                text: item.outcome + " • " + item.filament + " " + item.material;
+                                font-size: 12px; font-weight: 600; overflow: elide;
+                                color: item.outcome-code == 0 ? AtelierTheme.emerald : item.outcome-code == 1 ? AtelierTheme.amber : AtelierTheme.crimson-border;
+                            }
+                        }
+                        TactileButton { enabled: root.can-start; label: root.lbl-reprint; width: 68px; height: 44px; font-size: 12px; clicked => { root.reprint(item.filename); } }
                     }
                 }
             }

@@ -12,44 +12,31 @@ export global AtelierTheme {
     // used by dynamic Rust strings (i18n, Klipper errors, filenames, Wi-Fi SSIDs).
     out property <string> _embedded-glyphs: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°×•—–…←→↑↓±²³µ✓✕№«»";
 
-    // Atelier Dark — Anodized Obsidian / Braun Studio Dark Palette
-    // Calibrated for 4.3" 272x480 TFT legibility, subtle elevation, and zero glare.
-    out property <color> bg: #0E1014;
-    out property <color> rail: #13161C;
-    out property <color> surface: #191D26;
-    out property <color> surface-alt: #212632;
-    out property <color> well: #101319;
-    out property <color> border: #2A3140;
-    out property <color> border-strong: #3C465A;
+    // The primary fill always takes dark text. Orange and blue identify heaters.
+    out property <color> bg: #0B1017;
+    out property <color> rail: #131B25;
+    out property <color> surface: #192431;
+    out property <color> surface-alt: #2B3B4D;
+    out property <color> well: #101922;
+    out property <color> border: #314354;
+    out property <color> border-strong: #506579;
 
-    out property <color> ink: #F2F4F8;
-    out property <color> ink-muted: #9BA5B8;
-    out property <color> ink-subtle: #69748A;
-
-    out property <color> accent: #FF6B35;         // Thermal Vermilion-Orange (Nozzle / Primary)
-    out property <color> accent-press: #D95322;
-    out property <color> accent-border: #FF875A;
-    out property <color> accent-soft: #351C15;
-
-    out property <color> cobalt: #4C9AFF;         // Precision Studio Blue (Bed / Motion / Active)
-    out property <color> cobalt-press: #317CE0;
-    out property <color> cobalt-border: #78B4FF;
-    out property <color> cobalt-soft: #16263E;
-
-    out property <color> emerald: #2ED38C;        // Nominal Emerald (Ready / Connected)
-    out property <color> emerald-soft: #122E24;
-
-    out property <color> amber: #F5A623;          // Studio Amber (Heating / Warning / Unsaved)
-    out property <color> amber-soft: #332512;
-
-    out property <color> crimson: #E83B48;        // Safety Crimson (E-STOP / Fault)
-    out property <color> crimson-press: #C22733;
-    out property <color> crimson-border: #FF636E;
-    out property <color> crimson-soft: #36151A;
-
-    out property <color> pill-active-bg: #263248; // Distinct slate-blue active segmented pill
-    out property <color> dock-active-bg: #222938; // Elevated active bottom-dock capsule
-    out property <color> toast-bg: #232936;       // Elevated dark notification toast
+    out property <color> ink: #F5F9FF;
+    out property <color> ink-muted: #BECDDE;
+    out property <color> ink-subtle: #99ACC2;
+    out property <color> accent: #52EDCE;
+    out property <color> accent-press: #31BEAB;
+    out property <color> accent-soft: #173F41;
+    out property <color> on-accent: #042422;
+    out property <color> hot: #FFA469;
+    out property <color> cobalt: #81BDFF;
+    out property <color> cobalt-press: #589CE7;
+    out property <color> emerald: #67E9B0;
+    out property <color> amber: #FFCF67;
+    out property <color> crimson: #D33148;
+    out property <color> crimson-press: #AE2037;
+    out property <color> crimson-border: #FF8590;
+    out property <color> toast-bg: #263649;
 }
 
 export struct FileItemData {
@@ -73,7 +60,6 @@ export struct HistoryItemData {
     filament: string,
     material: string,
     date-str: string,
-    thumbnail: image,
 }
 
 export struct ProfileItemData {

@@ -676,7 +676,7 @@ impl Platform for FbdevPlatform {
     }
 }
 
-/// Recognizes deliberate horizontal swipes across the workspace (`36 < y < 416`)
+/// Recognizes deliberate horizontal swipes across the workspace (`42 < y < 420`)
 /// without interfering with button taps or vertical Flickable scrolling.
 #[derive(Default)]
 pub struct SwipeTracker {
@@ -687,8 +687,8 @@ pub struct SwipeTracker {
 impl SwipeTracker {
     const MIN_DX: f32 = 46.0;
     const RATIO: f32 = 1.6;
-    const TOP_SAFE_Y: f32 = 36.0;
-    const BOTTOM_SAFE_Y: f32 = 416.0;
+    const TOP_SAFE_Y: f32 = 42.0;
+    const BOTTOM_SAFE_Y: f32 = 420.0;
 
     pub fn on_down(&mut self, x: f32, y: f32) {
         self.start = Some((x, y));

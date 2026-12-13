@@ -2135,6 +2135,8 @@ dependencies = [
 name = "kobra-ui-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "image",
  "libc",
  "png 0.17.16",
  "qrcode",

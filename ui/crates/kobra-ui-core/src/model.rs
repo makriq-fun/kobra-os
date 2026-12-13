@@ -109,6 +109,7 @@ pub enum StorageSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThumbnailKind {
+    Empty,
     Benchy,
     CalibrationCube,
     FanDuct,
@@ -134,7 +135,7 @@ pub struct GcodeFile {
     pub bed_temp: u16,
     pub modified: String,
     pub thumbnail: ThumbnailKind,
-    pub thumbnail_png: Option<Vec<u8>>,
+    pub preview: Option<crate::Preview>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

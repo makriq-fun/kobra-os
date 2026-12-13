@@ -821,26 +821,10 @@ fn read_storage_gib(path: &Path) -> (f32, f32) {
     (0.0, 6.5)
 }
 
-fn guess_thumbnail_kind(name: &str) -> ThumbnailKind {
-    let low = name.to_ascii_lowercase();
-    if low.contains("benchy") {
-        ThumbnailKind::Benchy
-    } else if low.contains("cube") || low.contains("tile") || low.contains("cal") {
-        ThumbnailKind::CalibrationCube
-    } else if low.contains("duct") || low.contains("fan") {
-        ThumbnailKind::FanDuct
-    } else if low.contains("chain") {
-        ThumbnailKind::CableChain
-    } else if low.contains("dragon") {
-        ThumbnailKind::Dragon
-    } else if low.contains("grid") || low.contains("box") {
-        ThumbnailKind::Gridfinity
-    } else {
-        ThumbnailKind::SpoolHolder
-    }
-}
+type UsbPreviews = std::collections::HashMap<(PathBuf, u64, std::time::SystemTime), crate::Preview>;
 
-fn scan_usb_gcodes(root: &Path) -> Vec<GcodeFile> {
+pub(crate) fn scan_usb_gcodes(root: &Path, cache: &mut UsbPreviews) -> Vec<GcodeFile> {
+    let mut previous = std::mem::take(cache);
     let mut files = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     if let Ok(entries) = fs::read_dir(root) {
@@ -850,7 +834,7 @@ fn scan_usb_gcodes(root: &Path) -> Vec<GcodeFile> {
             }
         }
     }
-    for d in dirs {
+    'scan: for d in dirs {
         let Ok(entries) = fs::read_dir(&d) else { continue };
         for e in entries.flatten() {
             let p = e.path();
@@ -866,10 +850,16 @@ fn scan_usb_gcodes(root: &Path) -> Vec<GcodeFile> {
                 continue;
             }
             let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let size_mb = e
-                .metadata()
-                .map(|m| m.len() as f32 / (1024.0 * 1024.0))
-                .unwrap_or(0.0);
+            let Ok(meta) = e.metadata() else { continue };
+            let size_mb = meta.len() as f32 / (1024.0 * 1024.0);
+            let preview = if let Ok(time) = meta.modified() {
+                let key = (p.clone(), meta.len(), time);
+                let image = previous.remove(&key).unwrap_or_else(|| crate::preview::schedule(p.clone()));
+                cache.insert(key, image.clone());
+                image
+            } else {
+                crate::preview::schedule(p.clone())
+            };
             files.push(GcodeFile {
                 id: format!("usb:{}", p.to_string_lossy()),
                 name: name.clone(),
@@ -884,11 +874,11 @@ fn scan_usb_gcodes(root: &Path) -> Vec<GcodeFile> {
                 nozzle_temp: 0,
                 bed_temp: 0,
                 modified: "USB".into(),
-                thumbnail: guess_thumbnail_kind(&name),
-                thumbnail_png: None,
+                thumbnail: ThumbnailKind::Empty,
+                preview: Some(preview),
             });
             if files.len() >= 64 {
-                break;
+                break 'scan;
             }
         }
     }
@@ -898,6 +888,7 @@ fn scan_usb_gcodes(root: &Path) -> Vec<GcodeFile> {
 
 fn telemetry_worker(state: Arc<Mutex<SharedSystemState>>, paths: R528Paths) {
     let mut prev_cpu = read_cpu_ticks();
+    let mut previews = UsbPreviews::new();
     let mut last_usb_scan = Instant::now() - Duration::from_secs(30);
 
     loop {
@@ -952,9 +943,11 @@ fn telemetry_worker(state: Arc<Mutex<SharedSystemState>>, paths: R528Paths) {
             .unwrap_or(false);
 
         let mut new_usb_files = None;
-        if usb_mounted && last_usb_scan.elapsed() >= Duration::from_secs(6) {
+        if !usb_mounted {
+            previews.clear();
+        } else if last_usb_scan.elapsed() >= Duration::from_secs(6) {
             last_usb_scan = Instant::now();
-            new_usb_files = Some(scan_usb_gcodes(&paths.usb_mount_dir));
+            new_usb_files = Some(scan_usb_gcodes(&paths.usb_mount_dir, &mut previews));
         }
 
         if let Ok(mut st) = state.lock() {

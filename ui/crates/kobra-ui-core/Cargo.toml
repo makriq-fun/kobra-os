@@ -10,3 +10,5 @@ qrcode = { workspace = true }
 png = { workspace = true }
 serde_json = { workspace = true }
 libc = { workspace = true }
+base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

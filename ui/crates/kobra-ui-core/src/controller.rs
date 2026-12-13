@@ -21,6 +21,7 @@ pub struct LaunchOptions {
     pub scenario: Scenario,
     pub language: Language,
     pub usb_mounted: bool,
+    pub usb_dir: Option<PathBuf>,
     pub accel_supported: bool,
     pub buzzer_supported: bool,
     pub screenshot_out: Option<PathBuf>,
@@ -41,6 +42,7 @@ impl Default for LaunchOptions {
             scenario: Scenario::Ready,
             language: Language::Ru,
             usb_mounted: true,
+            usb_dir: None,
             accel_supported: true,
             buzzer_supported: true,
             screenshot_out: None,
@@ -98,6 +100,10 @@ impl LaunchOptions {
                     opts.language = Language::from_str_lossy(&args[i + 1]);
                     i += 2;
                 }
+                "--usb-dir" if i + 1 < args.len() => {
+                    opts.usb_dir = Some(PathBuf::from(&args[i + 1]));
+                    i += 2;
+                }
                 "--usb" if i + 1 < args.len() => {
                     opts.usb_mounted = matches!(args[i + 1].as_str(), "on" | "1" | "true");
                     i += 2;
@@ -133,6 +139,7 @@ impl LaunchOptions {
                          \x20 --wifi-ctrl <dir>             wpa_supplicant ctrl_interface directory\n\
                          \x20 --scenario <init|ready|heating|printing|paused|complete|cancelled|error|estop|disconnected>\n\
                          \x20 --lang <ru|en> --usb <on|off> --accel <on|off> --buzzer <on|off>\n\
+                         \x20 --usb-dir <dir>               Browse local G-code as simulated USB storage\n\
                          \x20 --screen <name> [--subtab <name>] --screenshot <out.png>"
                     );
                     std::process::exit(0);
@@ -185,6 +192,9 @@ impl AppController {
     pub fn new_simulated(opts: &LaunchOptions) -> Self {
         let mut sim = SimulatedBackend::new();
         sim.set_language(opts.language);
+        if let Some(dir) = &opts.usb_dir {
+            sim.load_usb_directory(dir, opts.screenshot_out.is_some());
+        }
         if !opts.usb_mounted {
             sim.toggle_usb_mounted();
         }

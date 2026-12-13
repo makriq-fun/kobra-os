@@ -16,8 +16,8 @@ struct SyncCache {
     mesh_sig: (bool, Option<u8>, i32, i32),
     job_thumb_name: String,
     featured_key: String,
-    internal_files_key: String,
-    usb_files_key: String,
+    internal_previews: Vec<(String, Option<Preview>, bool)>,
+    usb_previews: Vec<(String, Option<Preview>, bool)>,
     history_key: String,
     profiles_key: String,
     wifi_key: String,
@@ -136,36 +136,79 @@ fn sync_strings(ui: &AtelierWindow, lang: Language) {
 }
 
 fn file_thumbnail_image(f: &GcodeFile, size: u32) -> Image {
-    if let Some(ref bytes) = f.thumbnail_png {
-        if let Some(img) = decode_png_thumbnail(bytes) {
-            return img;
-        }
+    if let Some(pixels) = f.preview.as_ref().and_then(Preview::pixels) {
+        return Image::from_rgba8(pixels);
     }
     render_thumbnail(f.thumbnail, VisualTheme::AtelierDark, size)
 }
 
-fn to_file_items(files: &[GcodeFile]) -> ModelRc<FileItemData> {
+fn duration_label(seconds: u32, language: Language) -> String {
+    if language == Language::En {
+        return format_duration(seconds);
+    }
+    let minutes = seconds / 60;
+    if minutes >= 60 {
+        format!("{} ч {:02} мин", minutes / 60, minutes % 60)
+    } else if minutes > 0 && seconds % 60 == 0 {
+        format!("{minutes} мин")
+    } else if minutes > 0 {
+        format!("{minutes} мин {} с", seconds % 60)
+    } else {
+        format!("{seconds} с")
+    }
+}
+
+fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemData> {
+    let ru = language == Language::Ru;
+    let mut empty_plate = None;
     let items: Vec<FileItemData> = files
         .iter()
         .map(|f| FileItemData {
             id: f.id.clone().into(),
             name: f.name.clone().into(),
             material: f.material.clone().into(),
-            est_time: format_duration(f.est_time_sec).into(),
-            size_str: format!("{:.1} MB", f.size_mb).into(),
-            filament_str: format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m).into(),
-            layers_str: format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm).into(),
+            est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, language).into() },
+            size_str: format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" }).into(),
+            filament_str: if ru {
+                format!("{:.1} г ({:.1} м)", f.filament_g, f.filament_m)
+            } else {
+                format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m)
+            }.into(),
+            layers_str: if ru {
+                format!("Слоёв {} • {:.2} мм", f.total_layers, f.layer_height_mm)
+            } else {
+                format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm)
+            }.into(),
             temps_str: format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into(),
             modified: f.modified.clone().into(),
-            thumbnail: file_thumbnail_image(f, 96),
+            thumbnail: if f.thumbnail == ThumbnailKind::Empty && !f.preview.as_ref().is_some_and(Preview::ready) {
+                empty_plate.get_or_insert_with(|| render_thumbnail(ThumbnailKind::Empty, VisualTheme::AtelierDark, 96)).clone()
+            } else {
+                file_thumbnail_image(f, 96)
+            },
         })
         .collect();
     ModelRc::new(VecModel::from(items))
 }
 
+fn previews_changed(files: &[GcodeFile], cache: &mut Vec<(String, Option<Preview>, bool)>) -> bool {
+    if files.len() == cache.len() && files.iter().zip(cache.iter()).all(|(f, (id, prev, ready))| {
+        f.id == *id && match (&f.preview, prev) {
+            (Some(current), Some(old)) => current.same_source(old) && current.ready() == *ready,
+            (None, None) => true,
+            _ => false,
+        }
+    }) {
+        return false;
+    }
+    *cache = files.iter().map(|f| (f.id.clone(), f.preview.clone(), f.preview.as_ref().is_some_and(Preview::ready))).collect();
+    true
+}
+
 fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCache, force_lists: bool) {
     let strings = Strings::for_lang(snap.settings.language);
-    if cache.lang != Some(snap.settings.language) {
+    let language_changed = cache.lang != Some(snap.settings.language);
+    if language_changed {
         cache.lang = Some(snap.settings.language);
         sync_strings(ui, snap.settings.language);
     }
@@ -216,8 +259,8 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
             &snap.thermal.bed_history,
             snap.thermal.extruder_target,
             snap.thermal.bed_target,
-            240,
-            62,
+            244,
+            42,
             VisualTheme::AtelierDark,
         ));
     }
@@ -235,8 +278,8 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_motors_on(snap.motion.motors_enabled);
     ui.set_xyz_summary(
         format!(
-            "{} X{:.0} Y{:.0} Z{:.0}",
-            if homed { "XYZ" } else { "??" },
+            "{}X{:.0}  Y{:.0}  Z{:.0}",
+            if homed { "" } else { "? " },
             snap.motion.x,
             snap.motion.y,
             snap.motion.z
@@ -245,24 +288,20 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     );
 
     let (mmin, mmax, mrange) = snap.calibration.mesh_stats();
-    ui.set_mesh_summary(
-        if snap.calibration.mesh_loaded {
-            format!("Mesh Δ{mrange:.3}mm • Z{:+.2}", snap.calibration.z_offset_mm)
-        } else {
-            "Mesh: None".into()
-        }
-        .into(),
-    );
 
+    let internal_changed = previews_changed(&snap.internal_files, &mut cache.internal_previews);
+    let usb_changed = previews_changed(&snap.usb_files, &mut cache.usb_previews);
     // Active Print
     if let Some(ref job) = snap.active_print {
         ui.set_job_name(job.filename.clone().into());
-        if force_lists || cache.job_thumb_name != job.filename {
+        if force_lists || internal_changed || usb_changed || cache.job_thumb_name != job.filename {
             cache.job_thumb_name = job.filename.clone();
             let img = snap
                 .internal_files
                 .iter()
-                .find(|f| f.id == job.filename || f.name == job.filename)
+                .find(|f| f.id == job.filename)
+                .or_else(|| snap.internal_files.iter().find(|f| f.thumbnail != ThumbnailKind::Empty && f.name == job.filename))
+                .or_else(|| snap.usb_files.iter().find(|f| f.id == job.filename || (ui.get_is_simulator() && f.name == job.filename)))
                 .map(|f| file_thumbnail_image(f, 112))
                 .unwrap_or_else(|| render_thumbnail(job.thumbnail, VisualTheme::AtelierDark, 112));
             ui.set_job_thumb(img);
@@ -278,43 +317,36 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
 
     if let Some(first) = snap.internal_files.first() {
         ui.set_featured_id(first.id.clone().into());
-        ui.set_featured_name(first.name.clone().into());
+        ui.set_featured_name(first.name.strip_suffix(".gcode").unwrap_or(&first.name).into());
         ui.set_featured_meta(
             format!(
-                "{} • {} • {:.0}g",
+                "{} • {} • {:.0} {}",
                 first.material,
-                format_duration(first.est_time_sec),
-                first.filament_g
+                duration_label(first.est_time_sec, snap.settings.language),
+                first.filament_g,
+                if snap.settings.language == Language::Ru { "г" } else { "g" }
             )
             .into(),
         );
-        let fkey = format!("{}:{}", first.id, first.thumbnail_png.as_ref().map(|v| v.len()).unwrap_or(0));
-        if force_lists || cache.featured_key != fkey {
-            cache.featured_key = fkey;
+        if force_lists || internal_changed || cache.featured_key != first.id {
+            cache.featured_key = first.id.clone();
             ui.set_featured_thumb(file_thumbnail_image(first, 96));
         }
+    } else if !cache.featured_key.is_empty() {
+        cache.featured_key.clear();
+        ui.set_featured_id(Default::default());
+        ui.set_featured_name(Default::default());
+        ui.set_featured_meta(Default::default());
+        ui.set_featured_thumb(Default::default());
     }
 
     // Files & History (refresh only on structural changes to eliminate idle CPU!)
     ui.set_usb_mounted(snap.usb_mounted);
-    let if_key = format!(
-        "{}:{}",
-        snap.internal_files.len(),
-        snap.internal_files.first().map(|f| f.id.as_str()).unwrap_or("")
-    );
-    if force_lists || cache.internal_files_key != if_key {
-        cache.internal_files_key = if_key;
-        ui.set_internal_files(to_file_items(&snap.internal_files));
+    if force_lists || language_changed || internal_changed {
+        ui.set_internal_files(to_file_items(&snap.internal_files, snap.settings.language));
     }
-    let uf_key = format!(
-        "{}:{}:{}",
-        snap.usb_mounted,
-        snap.usb_files.len(),
-        snap.usb_files.first().map(|f| f.id.as_str()).unwrap_or("")
-    );
-    if force_lists || cache.usb_files_key != uf_key {
-        cache.usb_files_key = uf_key;
-        ui.set_usb_files(to_file_items(&snap.usb_files));
+    if force_lists || language_changed || usb_changed {
+        ui.set_usb_files(to_file_items(&snap.usb_files, snap.settings.language));
     }
 
     let h_key = format!(
@@ -336,11 +368,10 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
                     JobOutcome::Cancelled => 1,
                     JobOutcome::Error => 2,
                 },
-                duration: format_duration(h.duration_sec).into(),
-                filament: format!("{:.1}g", h.filament_g).into(),
+                duration: duration_label(h.duration_sec, snap.settings.language).into(),
+                filament: format!("{:.1} {}", h.filament_g, if snap.settings.language == Language::Ru { "г" } else { "g" }).into(),
                 material: h.material.clone().into(),
                 date_str: h.date_str.clone().into(),
-                thumbnail: render_thumbnail(h.thumbnail, VisualTheme::AtelierDark, 48),
             })
             .collect();
         ui.set_history_items(ModelRc::new(VecModel::from(hist)));
@@ -428,8 +459,8 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
             &snap.calibration.mesh_grid,
             snap.calibration.mesh_loaded,
             probing_pt,
-            180,
-            180,
+            166,
+            166,
             VisualTheme::AtelierDark,
         ));
     }
@@ -591,7 +622,7 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_disk_str(format!("UDISK {:.2}/{:.1}G", d.storage_used_gib, d.storage_total_gib).into());
     ui.set_versions_str(
         format!(
-            "Klipper {} • Moon {} • Mainsail {}",
+            "Klipper {} • Moonraker {} • Mainsail {}",
             d.klipper_version, d.moonraker_version, d.mainsail_version
         )
         .into(),
@@ -644,6 +675,11 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
 }
 
 fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<SyncCache>>) {
+    ui.on_erase_last(|value| {
+        let mut text = value.to_string();
+        text.pop();
+        text.into()
+    });
     let refresh = {
         let ui_weak = ui.as_weak();
         let ctrl = ctrl.clone();
@@ -1126,6 +1162,7 @@ fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
             (2, "motion" | "axes") => Some(0),
             (2, "filament") => Some(1),
             (2, "profiles") => Some(2),
+            (2, "heat") => Some(3),
             (3, "mesh") => Some(0),
             (3, "z" | "pa" | "zpa") => Some(1),
             (3, "pid") => Some(2),
@@ -1135,6 +1172,7 @@ fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
             (4, "settings") => Some(1),
             (4, "macros") => Some(2),
             (4, "diag" | "diagnostics" | "system") => Some(3),
+            (4, "logs") => Some(4),
             _ => None,
         });
         if let Some(idx) = idx {
@@ -1255,4 +1293,93 @@ pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
 
     ui.run()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod touch_tests {
+    use super::*;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+
+    #[test]
+    fn portrait_controls_dispatch_the_expected_actions() {
+        let window = HeadlessPlatform::install();
+        let ui = AtelierWindow::new().unwrap();
+        let ctrl = Rc::new(RefCell::new(AppController::new_simulated(&LaunchOptions::default())));
+        let cache = Rc::new(RefCell::new(SyncCache::default()));
+        ui.set_animations_enabled(false);
+        wire_callbacks(&ui, ctrl.clone(), cache.clone());
+        sync_snapshot(&ui, &ctrl.borrow().snapshot(), &mut cache.borrow_mut(), true);
+        ui.show().unwrap();
+        let tap = |x, y| {
+            slint::platform::update_timers_and_animations();
+            let position = LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            slint::platform::update_timers_and_animations();
+        };
+        let preview = |name: &str| {
+            if let Some(dir) = std::env::var_os("ATELIER_TEST_SHOTS") {
+                save_headless_png(&window, &std::path::PathBuf::from(dir).join(name)).unwrap();
+            }
+        };
+
+        tap(80., 450.);
+        assert_eq!(ui.get_active_nav(), 1);
+        tap(90., 190.);
+        preview("detail.png");
+        tap(240., 116.);
+        assert_eq!(ui.get_confirm_kind(), 2);
+        assert_eq!(ui.get_pending_delete_name().as_str(), ctrl.borrow().snapshot().internal_files[1].name);
+        preview("confirm.png");
+        tap(75., 327.);
+        assert_eq!(ui.get_confirm_kind(), 0);
+        assert_eq!(ctrl.borrow().snapshot().internal_files.len(), 4);
+
+        tap(80., 116.);
+        tap(90., 190.);
+        preview("reopened.png");
+        tap(120., 380.);
+        assert_eq!(ui.get_active_nav(), 0);
+        assert_eq!(ui.get_job_name().as_str(), "Voron_Cube_PETG.gcode");
+        ui.invoke_pick_scenario("ready".into());
+        ui.invoke_clear_banner();
+
+        tap(140., 20.);
+        assert_eq!(ui.get_active_nav(), 4);
+        tap(96., 201.);
+        assert!(ui.get_wifi_pwd_open());
+        let password = Rc::new(RefCell::new(String::new()));
+        let output = password.clone();
+        ui.on_connect_wifi(move |_, pwd| *output.borrow_mut() = pwd.to_string());
+        preview("keyboard.png");
+        tap(24., 192.);
+        tap(130., 133.);
+        tap(61., 192.);
+        tap(220., 133.);
+        preview("symbols.png");
+        tap(24., 180.);
+        tap(142., 405.);
+        tap(61., 180.);
+        tap(193., 450.);
+        assert_eq!(password.borrow().as_str(), "aB2");
+        assert!(!ui.get_wifi_pwd_open());
+
+        ui.invoke_pick_scenario("printing".into());
+        tap(24., 450.);
+        assert_eq!(ui.get_state_code(), 3);
+        tap(191., 195.);
+        preview("tune.png");
+        tap(240., 241.);
+        assert_eq!(ui.get_job_speed_pct(), 110);
+        tap(83., 386.);
+        assert_eq!(ui.get_state_code(), 4);
+        ui.invoke_clear_banner();
+        tap(215., 386.);
+        assert_eq!(ui.get_confirm_kind(), 1);
+        tap(231., 20.);
+        assert_eq!(ui.get_state_code(), 8);
+        assert_eq!(ui.get_confirm_kind(), 0);
+    }
 }

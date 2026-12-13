@@ -2,8 +2,8 @@ import { AtelierTheme } from "theme.slint";
 
 export component AtelierCard inherits Rectangle {
     background: AtelierTheme.surface;
-    border-radius: 9px;
-    border-width: 1px;
+    border-radius: 12px;
+    border-width: 0px;
     border-color: AtelierTheme.border;
     clip: true;
 }
@@ -16,27 +16,20 @@ export component TactileButton inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> secondary-accent: false;
     in property <bool> enabled: true;
-    in property <length> font-size: 11px;
-    in property <length> radius: 7px;
+    in property <length> font-size: 13px;
+    in property <length> radius: 9px;
     callback clicked();
 
     border-radius: root.radius;
-    border-width: 1px;
-    border-color: !root.enabled ? AtelierTheme.border
-        : root.danger ? AtelierTheme.crimson-border
-        : root.primary ? AtelierTheme.accent-border
-        : root.secondary-accent ? AtelierTheme.cobalt-border
-        : AtelierTheme.border-strong;
+    property <color> foreground: !root.enabled ? AtelierTheme.ink-subtle
+        : root.danger ? #FFFFFF
+        : root.primary || root.secondary-accent ? AtelierTheme.on-accent : AtelierTheme.ink;
     background: !root.enabled ? AtelierTheme.well
         : ta.pressed ? (root.danger ? AtelierTheme.crimson-press : root.primary ? AtelierTheme.accent-press : root.secondary-accent ? AtelierTheme.cobalt-press : AtelierTheme.well)
         : root.danger ? AtelierTheme.crimson
         : root.primary ? AtelierTheme.accent
         : root.secondary-accent ? AtelierTheme.cobalt
         : AtelierTheme.surface-alt;
-
-    // Subtle tactile press depression + smooth surface transitions
-    animate background { duration: 110ms; easing: ease-out; }
-    animate border-color { duration: 110ms; easing: ease-out; }
 
     ta := TouchArea {
         enabled: root.enabled;
@@ -56,11 +49,9 @@ export component TactileButton inherits Rectangle {
             alignment: center;
             Image {
                 source: root.icon;
-                width: 14px;
-                height: 14px;
-                colorize: !root.enabled ? AtelierTheme.ink-subtle
-                    : (root.primary || root.danger || root.secondary-accent) ? #FFFFFF
-                    : AtelierTheme.ink;
+                width: 17px;
+                height: 17px;
+                colorize: root.foreground;
             }
         }
 
@@ -69,9 +60,7 @@ export component TactileButton inherits Rectangle {
             font-family: AtelierTheme.font-sans;
             font-size: root.font-size;
             font-weight: 600;
-            color: !root.enabled ? AtelierTheme.ink-subtle
-                : (root.primary || root.danger || root.secondary-accent) ? #FFFFFF
-                : AtelierTheme.ink;
+            color: root.foreground;
             vertical-alignment: center;
             horizontal-alignment: center;
             overflow: elide;
@@ -82,16 +71,16 @@ export component TactileButton inherits Rectangle {
 export component SegmentedPill inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
-    in property <length> font-size: 10px;
+    in property <length> font-size: 12px;
     callback clicked();
 
-    height: 28px;
-    border-radius: 7px;
-    background: root.active ? AtelierTheme.pill-active-bg : (ta.pressed ? AtelierTheme.well : AtelierTheme.surface);
-    border-width: 1px;
-    border-color: root.active ? AtelierTheme.cobalt : AtelierTheme.border;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate border-color { duration: 150ms; easing: ease-out; }
+    height: 36px;
+    border-radius: 9px;
+    background: ta.pressed ? AtelierTheme.well : root.active ? AtelierTheme.accent-soft : AtelierTheme.surface;
+    if root.active : Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height - 3px;
+        width: 24px; height: 3px; border-radius: 1.5px; background: AtelierTheme.accent;
+    }
 
     ta := TouchArea {
         clicked => { root.clicked(); }
@@ -102,8 +91,7 @@ export component SegmentedPill inherits Rectangle {
         font-family: AtelierTheme.font-sans;
         font-size: root.font-size;
         font-weight: 600;
-        color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
-        animate color { duration: 150ms; easing: ease-out; }
+        color: root.active ? AtelierTheme.accent : AtelierTheme.ink-muted;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -120,23 +108,20 @@ export component StepperRow inherits Rectangle {
     callback decrement();
     callback increment();
 
-    height: 34px;
+    height: 44px;
     background: AtelierTheme.surface;
-    border-radius: 7px;
-    border-width: 1px;
-    border-color: AtelierTheme.border;
+    border-radius: 10px;
 
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 4px;
-        padding-top: 3px;
-        padding-bottom: 3px;
+        padding-left: 10px;
+        padding-right: 3px;
+        padding-top: 2px;
+        padding-bottom: 2px;
         spacing: 5px;
-
         Text {
             text: root.label;
             font-family: AtelierTheme.font-sans;
-            font-size: 10.5px;
+            font-size: 13px;
             font-weight: 600;
             color: AtelierTheme.ink-muted;
             vertical-alignment: center;
@@ -147,7 +132,7 @@ export component StepperRow inherits Rectangle {
         Text {
             text: root.value-text;
             font-family: AtelierTheme.font-mono;
-            font-size: 11px;
+            font-size: 13px;
             font-weight: 700;
             color: root.accent-color;
             vertical-alignment: center;
@@ -155,16 +140,16 @@ export component StepperRow inherits Rectangle {
 
         TactileButton {
             label: "−";
-            width: 30px;
-            font-size: 14px;
+            width: 44px;
+            font-size: 18px;
             enabled: root.enabled;
             clicked => { root.decrement(); }
         }
 
         TactileButton {
             label: "+";
-            width: 30px;
-            font-size: 14px;
+            width: 44px;
+            font-size: 18px;
             enabled: root.enabled;
             clicked => { root.increment(); }
         }
@@ -176,9 +161,9 @@ export component TactileSwitch inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled();
 
-    width: 44px;
-    height: 24px;
-    border-radius: 12px;
+    width: 52px;
+    height: 30px;
+    border-radius: 15px;
     background: !root.enabled ? AtelierTheme.well : (root.checked ? AtelierTheme.accent : AtelierTheme.border-strong);
     animate background { duration: 130ms; easing: ease-out; }
 
@@ -188,12 +173,12 @@ export component TactileSwitch inherits Rectangle {
     }
 
     Rectangle {
-        width: 18px;
-        height: 18px;
+        width: 24px;
+        height: 24px;
         y: 3px;
-        x: root.checked ? 23px : 3px;
-        border-radius: 9px;
-        background: #FFFFFF;
+        x: root.checked ? 25px : 3px;
+        border-radius: 12px;
+        background: root.checked ? AtelierTheme.on-accent : AtelierTheme.ink;
         animate x { duration: 130ms; easing: ease-out; }
     }
 }
@@ -208,20 +193,18 @@ export component ConfirmDialog inherits Rectangle {
     callback confirmed();
     callback dismissed();
 
-    visible: self.opacity > 0.01;
-    opacity: root.open ? 1.0 : 0.0;
+    visible: root.open;
     background: #080A0EC8;
-    animate opacity { duration: 170ms; easing: ease-out; }
 
     TouchArea { enabled: root.open; }
 
     AtelierCard {
         width: 244px;
-        height: 152px;
+        height: 204px;
         x: (parent.width - self.width) / 2;
-        y: root.open ? (parent.height - self.height) / 2 : (parent.height - self.height) / 2 + 22px;
+        y: (parent.height - self.height) / 2;
         border-color: AtelierTheme.border-strong;
-        animate y { duration: 210ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
 
         VerticalLayout {
             padding: 14px;
@@ -230,7 +213,7 @@ export component ConfirmDialog inherits Rectangle {
             Text {
                 text: root.title;
                 font-family: AtelierTheme.font-sans;
-                font-size: 13.5px;
+                font-size: 17px;
                 font-weight: 700;
                 color: AtelierTheme.ink;
                 wrap: word-wrap;
@@ -239,15 +222,15 @@ export component ConfirmDialog inherits Rectangle {
             Text {
                 text: root.body;
                 font-family: AtelierTheme.font-sans;
-                font-size: 10.5px;
+                font-size: 13px;
                 color: AtelierTheme.ink-muted;
-                wrap: word-wrap;
+                wrap: char-wrap; overflow: elide;
                 vertical-stretch: 1;
             }
 
             HorizontalLayout {
                 spacing: 8px;
-                height: 36px;
+                height: 46px;
 
                 TactileButton {
                     label: root.no-label;
@@ -267,109 +250,81 @@ export component ConfirmDialog inherits Rectangle {
     }
 }
 
-/// Portrait-ergonomic 256x292 touch password keypad for Wi-Fi on 272x480 screen.
 export component PasswordKeyboardDialog inherits Rectangle {
-    in property <bool> open: false;
+    in property <bool> open;
+    in property <bool> is-ru;
     in property <string> title;
     in property <string> ssid;
     in property <string> connect-label;
     in property <string> cancel-label;
-    in-out property <string> password-text: "";
+    property <string> password-text;
+    property <int> page;
+    property <bool> reveal;
     callback submit(string);
     callback dismissed();
+    callback erase(string) -> string;
+    callback activity();
+    changed open => {
+        root.password-text = "";
+        root.page = 0;
+        root.reveal = false;
+    }
 
-    visible: self.opacity > 0.01;
-    opacity: root.open ? 1.0 : 0.0;
-    background: #080A0ED0;
-    animate opacity { duration: 180ms; easing: ease-out; }
-
-    TouchArea { enabled: root.open; }
-
-    AtelierCard {
-        width: 256px;
-        height: 298px;
-        x: (parent.width - self.width) / 2;
-        y: root.open ? (parent.height - self.height) / 2 : parent.height + 10px;
-        animate y { duration: 230ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        VerticalLayout {
-            padding: 9px;
-            spacing: 6px;
-
-            HorizontalLayout {
-                spacing: 5px;
-                height: 24px;
-                Text {
-                    text: root.ssid;
-                    font-family: AtelierTheme.font-sans;
-                    font-size: 12px;
-                    font-weight: 700;
-                    color: AtelierTheme.ink;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                TactileButton {
-                    label: "Demo";
-                    width: 48px;
-                    height: 24px;
-                    font-size: 9.5px;
-                    clicked => { root.password-text = "kobra2026"; }
-                }
-            }
-
+    // Same key positions in both letter cases. All printable ASCII is reachable.
+    property <[[string]]> letters: [["a", "b", "c", "d", "e", "f", "g"], ["h", "i", "j", "k", "l", "m", "n"], ["o", "p", "q", "r", "s", "t", "u"], ["v", "w", "x", "y", "z", "-", "_"]];
+    property <[[string]]> symbols: [["1", "2", "3", "4", "5", "6", "7"], ["8", "9", "0", "!", "\"", "#", "$"], ["%", "&", "'", "(", ")", "*", "+"], [",", "-", ".", "/", ":", ";", "<"], ["=", ">", "?", "@", "[", "\\", "]"], ["^", "_", "`", "{", "|", "}", "~"]];
+    visible: root.open;
+    background: AtelierTheme.bg;
+    TouchArea {}
+    VerticalLayout {
+        padding: 8px; spacing: 6px;
+        Text { text: root.ssid; color: AtelierTheme.ink; font-size: 15px; font-weight: 700; overflow: elide; }
+        HorizontalLayout {
+            spacing: 5px; height: 38px;
             Rectangle {
-                height: 30px;
-                background: AtelierTheme.surface-alt;
-                border-radius: 6px;
-                border-width: 1px;
-                border-color: AtelierTheme.border-strong;
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 4px;
-                    Text {
-                        text: root.password-text == "" ? root.title : root.password-text;
-                        font-family: AtelierTheme.font-mono;
-                        font-size: 11px;
-                        color: root.password-text == "" ? AtelierTheme.ink-subtle : AtelierTheme.ink;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                    TactileButton {
-                        label: "CLR";
-                        width: 36px;
-                        height: 22px;
-                        font-size: 9px;
-                        clicked => { root.password-text = ""; }
-                    }
+                horizontal-stretch: 1; background: AtelierTheme.surface; border-radius: 8px; clip: true;
+                if root.password-text == "" : Text { text: root.title; x: 8px; font-size: 12px; color: AtelierTheme.ink-muted; vertical-alignment: center; }
+                TextInput {
+                    x: 6px; width: parent.width - 12px; text: root.password-text;
+                    read-only: true; enabled: false; color: AtelierTheme.ink;
+                    input-type: root.reveal ? InputType.text : InputType.password;
+                    font-size: 14px; font-family: AtelierTheme.font-mono;
+                    horizontal-alignment: right; vertical-alignment: center;
                 }
             }
-
-            // 4-row portrait touch keypad (6-7 keys per row -> generous 32px wide keys!)
-            HorizontalLayout {
-                spacing: 3px; height: 34px;
-                for ch in ["1", "2", "3", "4", "5", "6", "7"] : TactileButton { label: ch; horizontal-stretch: 1; clicked => { root.password-text += ch; } }
+            TactileButton {
+                width: 76px; font-size: 12px;
+                label: root.reveal ? (root.is-ru ? "Скрыть" : "Hide") : (root.is-ru ? "Показать" : "Show");
+                clicked => { root.activity(); root.reveal = !root.reveal; }
             }
-            HorizontalLayout {
-                spacing: 3px; height: 34px;
-                for ch in ["8", "9", "0", "k", "o", "b", "r"] : TactileButton { label: ch; horizontal-stretch: 1; clicked => { root.password-text += ch; } }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 4px;
+            for name[i] in ["abc", "ABC", "123 #"] : SegmentedPill {
+                label: name; horizontal-stretch: 1; active: root.page == i;
+                clicked => { root.activity(); root.page = i; }
             }
-            HorizontalLayout {
-                spacing: 3px; height: 34px;
-                for ch in ["a", "e", "i", "n", "s", "t", "p"] : TactileButton { label: ch; horizontal-stretch: 1; clicked => { root.password-text += ch; } }
+        }
+        VerticalLayout {
+            vertical-stretch: 1; spacing: 4px;
+            for row in (root.page == 2 ? root.symbols : root.letters) : HorizontalLayout {
+                vertical-stretch: 1; spacing: 4px;
+                for ch in row : TactileButton {
+                    label: root.page == 1 ? ch.to-uppercase() : ch; font-size: 16px; horizontal-stretch: 1;
+                    clicked => { root.activity(); root.password-text += self.label; }
+                }
             }
-            HorizontalLayout {
-                spacing: 3px; height: 34px;
-                for ch in ["w", "d", "l", "m", "c", "-", "_"] : TactileButton { label: ch; horizontal-stretch: 1; clicked => { root.password-text += ch; } }
-            }
-
-            HorizontalLayout {
-                spacing: 6px;
-                height: 36px;
-                TactileButton { label: root.cancel-label; horizontal-stretch: 1; clicked => { root.dismissed(); } }
-                TactileButton { label: root.connect-label; primary: true; horizontal-stretch: 2; clicked => { root.submit(root.password-text); } }
-            }
+        }
+        HorizontalLayout {
+            height: 40px; spacing: 5px;
+            TactileButton { label: root.is-ru ? "Пробел" : "Space"; horizontal-stretch: 1; clicked => { root.activity(); root.password-text += " "; } }
+            TactileButton { label: "←"; font-size: 18px; width: 62px; clicked => { root.activity(); root.password-text = root.erase(root.password-text); } }
+            TactileButton { label: root.is-ru ? "Очистить" : "Clear"; width: 82px; clicked => { root.activity(); root.password-text = ""; } }
+        }
+        HorizontalLayout {
+            spacing: 6px; height: 44px;
+            TactileButton { label: root.cancel-label; width: 94px; clicked => { root.dismissed(); } }
+            TactileButton { label: root.connect-label; primary: true; horizontal-stretch: 1; clicked => { root.submit(root.password-text); } }
         }
     }
 }
