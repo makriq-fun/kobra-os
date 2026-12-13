@@ -31,6 +31,10 @@
 //! `config_pwm_out`, and in-RAM `reset` -> `0x004006a0` which invalidates D-cache
 //! without writeback and resets `sunxi_msgbox` behind Linux) are honestly left
 //! unadvertised.
+//!
+//! The adapter also checks TMC UART register reads (`tmcuart_response`) against
+//! the request it saw (`tmcuart_send`). Replies corrupted by the DSP's software
+//! UART are dropped, see [`crate::tmcuart`].
 
 use std::collections::VecDeque;
 
@@ -66,6 +70,8 @@ const MODERN_STEPPER_CMD: &str =
     "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c step_pulse_ticks=%u";
 const STOCK_TMCUART_CMD: &str =
     "config_tmcuart oid=%c rx_pin=%u pull_up=%c tx_pin=%u bit_time=%u";
+const TMCUART_SEND_CMD: &str = "tmcuart_send oid=%c write=%*s read=%c";
+const TMCUART_RESPONSE: &str = "tmcuart_response oid=%c read=%*s";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProtocolOptions {
@@ -168,6 +174,11 @@ pub struct ProtocolAdapter {
     dsp_resps: Vec<Option<MessageSchema>>,
     cmd_config_stepper: u32,
     cmd_config_tmcuart: Option<u32>,
+    cmd_tmcuart_send: Option<u32>,
+    resp_tmcuart: Option<u32>,
+    /// Register of the outstanding TMC read per tmcuart oid.
+    tmcuart_pending: [Option<u8>; 256],
+    tmcuart_dropped: u64,
     cmd_emergency_stop: Option<u32>,
     cmd_reset: u32,
     resp_config: u32,
@@ -215,6 +226,8 @@ impl ProtocolAdapter {
 
         let cmd_config_stepper = find_exact_id(&val, "commands", STOCK_STEPPER_CMD)?;
         let cmd_config_tmcuart = find_exact_id(&val, "commands", STOCK_TMCUART_CMD).ok();
+        let cmd_tmcuart_send = find_exact_id(&val, "commands", TMCUART_SEND_CMD).ok();
+        let resp_tmcuart = find_exact_id(&val, "responses", TMCUART_RESPONSE).ok();
         let cmd_emergency_stop = find_name_id(&val, "commands", "emergency_stop").ok();
         let cmd_reset = find_name_id(&val, "commands", "reset")?;
         let resp_config = find_exact_id(&val, "responses", STOCK_CONFIG_RESP)?;
@@ -301,6 +314,10 @@ impl ProtocolAdapter {
             dsp_resps,
             cmd_config_stepper,
             cmd_config_tmcuart,
+            cmd_tmcuart_send,
+            resp_tmcuart,
+            tmcuart_pending: [None; 256],
+            tmcuart_dropped: 0,
             cmd_emergency_stop,
             cmd_reset,
             resp_config,
@@ -322,6 +339,11 @@ impl ProtocolAdapter {
         self.cmd_emergency_stop
     }
 
+    /// Corrupted TMC UART read replies dropped since start.
+    pub fn tmcuart_dropped(&self) -> u64 {
+        self.tmcuart_dropped
+    }
+
     pub fn patched_zlib(&self) -> &[u8] {
         &self.patched_zlib
     }
@@ -332,6 +354,7 @@ impl ProtocolAdapter {
         self.host_buf.clear();
         self.dsp_buf.clear();
         self.last_identify_req = None;
+        self.tmcuart_pending = [None; 256];
     }
 
     /// Translate Host -> DSP bytes, appending output bytes to `out`.
@@ -456,6 +479,23 @@ impl ProtocolAdapter {
                 continue;
             }
 
+            if Some(id) == self.cmd_tmcuart_send {
+                let (Ok(oid), Ok(write), Ok(read)) = (
+                    decode_byte(payload, &mut pos),
+                    decode_string(payload, &mut pos),
+                    decode_byte(payload, &mut pos),
+                ) else {
+                    return Ok((None, events));
+                };
+                self.tmcuart_pending[usize::from(oid)] = if read > 0 {
+                    crate::tmcuart::read_request_register(&write)
+                } else {
+                    None
+                };
+                out_payload.extend_from_slice(&payload[msg_start..pos]);
+                continue;
+            }
+
             if self.mode == CompatMode::V14R528 && id == self.cmd_config_stepper {
                 let oid = decode_byte(payload, &mut pos)?;
                 let step_pin = decode_byte(payload, &mut pos)?;
@@ -509,7 +549,7 @@ impl ProtocolAdapter {
         ))
     }
 
-    fn translate_dsp_frame(&self, frame: &[u8]) -> Option<Vec<u8>> {
+    fn translate_dsp_frame(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
         if frame.len() <= MESSAGE_MIN {
             return None;
         }
@@ -541,6 +581,30 @@ impl ProtocolAdapter {
                 out_payload.push(slice.len() as u8);
                 out_payload.extend_from_slice(slice);
                 modified = true;
+                continue;
+            }
+
+            if Some(id) == self.resp_tmcuart {
+                let oid = decode_byte(payload, &mut pos).ok()?;
+                let read = decode_string(payload, &mut pos).ok()?;
+                let slot = &mut self.tmcuart_pending[usize::from(oid)];
+                if let Some(reg) = *slot {
+                    if crate::tmcuart::decode_read_reply(reg, &read).is_none() {
+                        // Klipper resends an unanswered query after 0.5 s and
+                        // fails after 5 s, so a persistent fault still surfaces.
+                        self.tmcuart_dropped += 1;
+                        let n = self.tmcuart_dropped;
+                        if n <= 20 || n.is_multiple_of(100) {
+                            crate::log_warn!(
+                                "protocol: dropped corrupted tmcuart_response oid={oid} reg={reg:#04x} ({n} total); Klipper will resend"
+                            );
+                        }
+                        modified = true;
+                        continue;
+                    }
+                    *slot = None;
+                }
+                out_payload.extend_from_slice(&payload[msg_start..pos]);
                 continue;
             }
 
@@ -696,12 +760,14 @@ mod tests {
             "get_clock": 40,
             "config_stepper oid=%c step_pin=%c dir_pin=%c invert_step=%c": 42,
             "get_config": 59,
-            "config_tmcuart oid=%c rx_pin=%u pull_up=%c tx_pin=%u bit_time=%u": 61
+            "config_tmcuart oid=%c rx_pin=%u pull_up=%c tx_pin=%u bit_time=%u": 61,
+            "tmcuart_send oid=%c write=%*s read=%c": 41
         },
         "responses": {
             "identify_response offset=%u data=%.*s": 0,
             "clock clock=%u": 71,
-            "config is_config=%c crc=%u move_count=%hu is_shutdown=%c": 72
+            "config is_config=%c crc=%u move_count=%hu is_shutdown=%c": 72,
+            "tmcuart_response oid=%c read=%*s": 86
         },
         "config": {
             "CLOCK_FREQ": 180000000,
@@ -941,4 +1007,90 @@ mod tests {
         // Must NOT emit the broken in-RAM DSP reset frame to the DSP!
         assert!(out.is_empty());
     }
+
+    // Klipper v0.14.0 `_encode_read(0xf5, 0, 0x6f)` and the matching reply.
+    const TMC_READ_DRV_STATUS: [u8; 5] = [0xea, 0x03, 0xe8, 0xad, 0xe1];
+    const TMC_REPLY_DRV_STATUS: [u8; 10] = [0x0a, 0xfa, 0xef, 0x2d, 0xc0, 0x00, 0x02, 0x08, 0x20, 0xe8];
+
+    fn tmcuart_send(adapter: &mut ProtocolAdapter, oid: u8, write: &[u8], read: u8) {
+        let mut payload = Vec::new();
+        encode_uint(41, &mut payload);
+        encode_uint(u32::from(oid), &mut payload);
+        payload.push(write.len() as u8);
+        payload.extend_from_slice(write);
+        encode_uint(u32::from(read), &mut payload);
+        let frame = encode_frame(2, &payload);
+        let mut out = VecDeque::new();
+        adapter.process_host(&frame, &mut out).unwrap();
+        // Requests always reach the DSP unchanged.
+        assert_eq!(out.into_iter().collect::<Vec<u8>>(), frame);
+    }
+
+    fn tmcuart_reply(adapter: &mut ProtocolAdapter, oid: u8, read: &[u8], extra_clock: bool) -> Vec<u8> {
+        let mut payload = Vec::new();
+        if extra_clock {
+            encode_uint(71, &mut payload);
+            encode_uint(123_456, &mut payload);
+        }
+        encode_uint(86, &mut payload);
+        encode_uint(u32::from(oid), &mut payload);
+        payload.push(read.len() as u8);
+        payload.extend_from_slice(read);
+        let mut out = VecDeque::new();
+        adapter.process_dsp(&encode_frame(3, &payload), &mut out);
+        out.into_iter().collect()
+    }
+
+    #[test]
+    fn passes_valid_tmcuart_read_reply() {
+        let mut adapter =
+            ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
+        tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
+        let out = tmcuart_reply(&mut adapter, 4, &TMC_REPLY_DRV_STATUS, false);
+        let mut payload = vec![86, 4, 10];
+        payload.extend_from_slice(&TMC_REPLY_DRV_STATUS);
+        assert_eq!(out, encode_frame(3, &payload));
+        assert_eq!(adapter.tmcuart_dropped(), 0);
+    }
+
+    #[test]
+    fn drops_corrupted_tmcuart_read_reply_but_keeps_ack() {
+        let mut adapter =
+            ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
+        tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
+        let mut bad = TMC_REPLY_DRV_STATUS;
+        bad[5] ^= 0x10;
+
+        // Only the reply in the frame: forward an empty frame so the sequence ack survives.
+        let out = tmcuart_reply(&mut adapter, 4, &bad, false);
+        assert_eq!(out, encode_frame(3, &[]));
+        // Other messages in the same frame are kept.
+        let out = tmcuart_reply(&mut adapter, 4, &bad[..0], true);
+        let mut clock = Vec::new();
+        encode_uint(71, &mut clock);
+        encode_uint(123_456, &mut clock);
+        assert_eq!(out, encode_frame(3, &clock));
+        assert_eq!(adapter.tmcuart_dropped(), 2);
+
+        // Klipper's resend gets a good reply through.
+        tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
+        let out = tmcuart_reply(&mut adapter, 4, &TMC_REPLY_DRV_STATUS, false);
+        assert_eq!(check_frame(&out), out.len() as isize);
+        assert!(out.len() > MESSAGE_MIN);
+    }
+
+    #[test]
+    fn leaves_tmcuart_write_replies_and_unknown_oids_alone() {
+        let mut adapter =
+            ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
+        // A register write expects no data back.
+        tmcuart_send(&mut adapter, 4, &[0xea, 0x03, 0xe8, 0x3d, 0xc0, 0, 2, 8, 0x20, 0xf2], 0);
+        let out = tmcuart_reply(&mut adapter, 4, &[], false);
+        assert_eq!(out, encode_frame(3, &[86, 4, 0]));
+        // No request seen for this oid: nothing to check against.
+        let out = tmcuart_reply(&mut adapter, 5, &[1, 2, 3], false);
+        assert_eq!(out, encode_frame(3, &[86, 5, 3, 1, 2, 3]));
+        assert_eq!(adapter.tmcuart_dropped(), 0);
+    }
+
 }
