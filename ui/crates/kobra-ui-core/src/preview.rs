@@ -6,7 +6,9 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, OnceLock, Weak};
+use std::time::Duration;
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 type Slot = OnceLock<Option<Pixels>>;
@@ -32,6 +34,14 @@ impl Preview {
     }
 }
 
+static PRINT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Hold G-code previews while a print runs or the print state is unknown.
+/// Parsing a large file competes with Klipper for CPU and storage.
+pub fn set_print_active(active: bool) {
+    PRINT_ACTIVE.store(active, Ordering::Relaxed);
+}
+
 // One low-priority worker for both storage sources. Dropped files leave no queued work.
 pub(crate) fn schedule(path: PathBuf) -> Preview {
     type Job = (PathBuf, Weak<Slot>);
@@ -44,6 +54,9 @@ pub(crate) fn schedule(path: PathBuf) -> Preview {
                 libc::nice(15);
             }
             for (path, slot) in rx {
+                while PRINT_ACTIVE.load(Ordering::Relaxed) && slot.strong_count() > 0 {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
                 if slot.strong_count() == 0 {
                     continue;
                 }

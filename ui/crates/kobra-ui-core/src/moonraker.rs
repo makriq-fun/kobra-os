@@ -1051,6 +1051,9 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
 
     if let Some(ps) = status.get("print_stats") {
         let pstate = ps.get("state").and_then(|v| v.as_str()).unwrap_or("");
+        if !pstate.is_empty() {
+            crate::preview::set_print_active(matches!(pstate, "printing" | "paused"));
+        }
         let fname = ps.get("filename").and_then(|v| v.as_str()).unwrap_or("");
         let elapsed = ps.get("print_duration").and_then(|v| v.as_f64()).unwrap_or(0.0) as u32;
         let cur_layer = ps
@@ -1326,6 +1329,8 @@ fn moonraker_worker(
     let mut rpc_id: u64 = 10;
 
     loop {
+        // Until Klipper reports print_stats, assume a print may be running.
+        crate::preview::set_print_active(true);
         // Attempt WebSocket connection to Moonraker.
         let ws = SimpleWs::connect(&host, port, "/websocket");
         let Some(mut ws) = ws else {
