@@ -342,8 +342,6 @@ impl SimulatedBackend {
                 bed_current: 24.8,
                 bed_target: 0.0,
                 bed_power: 0.0,
-                extruder_history: vec![26.4; 48],
-                bed_history: vec![24.8; 48],
             },
             fans: FanState {
                 part_fan_percent: 0,
@@ -467,24 +465,6 @@ impl SimulatedBackend {
             title,
             detail: detail.into(),
         });
-    }
-
-    fn seed_history(&mut self, ext_start: f32, ext_end: f32, bed_start: f32, bed_end: f32) {
-        let n = 48;
-        self.snap.thermal.extruder_history.clear();
-        self.snap.thermal.bed_history.clear();
-        for i in 0..n {
-            let t = i as f32 / (n - 1) as f32;
-            let wave = (t * 14.0).sin() * 0.4;
-            self.snap
-                .thermal
-                .extruder_history
-                .push(ext_start + (ext_end - ext_start) * t + wave);
-            self.snap
-                .thermal
-                .bed_history
-                .push(bed_start + (bed_end - bed_start) * t + wave * 0.4);
-        }
     }
 
     fn find_file(&self, file_id: &str) -> Option<GcodeFile> {
@@ -847,19 +827,10 @@ impl PrinterBackend for SimulatedBackend {
             }
         }
 
-        // 8. Sample thermal graph + diagnostics every ~0.8s
+        // 8. Sample diagnostics every ~0.8s
         self.sample_accum_sec += dt_sec;
         if self.sample_accum_sec >= 0.8 {
             self.sample_accum_sec = 0.0;
-            self.snap.thermal.extruder_history.push(self.snap.thermal.extruder_current);
-            if self.snap.thermal.extruder_history.len() > 48 {
-                self.snap.thermal.extruder_history.remove(0);
-            }
-            self.snap.thermal.bed_history.push(self.snap.thermal.bed_current);
-            if self.snap.thermal.bed_history.len() > 48 {
-                self.snap.thermal.bed_history.remove(0);
-            }
-
             let base_cpu = if self.snap.state == PrinterState::Printing { 24 } else { 10 };
             let jitter = ((self.sim_clock_sec * 1.7).sin() * 3.0) as i32;
             self.snap.diagnostics.cpu_load_pct = (base_cpu + jitter).clamp(4, 95) as u8;
@@ -899,7 +870,6 @@ impl PrinterBackend for SimulatedBackend {
                 self.snap.thermal.extruder_current = 26.8;
                 self.snap.thermal.bed_current = 24.9;
                 self.snap.fans.part_fan_percent = 0;
-                self.seed_history(26.5, 26.8, 24.7, 24.9);
                 self.push_log(LogLevel::Info, LogSource::System, "Scenario: Ready");
             }
             Scenario::Heating => {
@@ -911,7 +881,6 @@ impl PrinterBackend for SimulatedBackend {
                 self.snap.thermal.bed_current = 46.2;
                 self.snap.thermal.extruder_power = 0.92;
                 self.snap.thermal.bed_power = 0.78;
-                self.seed_history(32.0, 148.5, 25.0, 46.2);
                 self.push_log(LogLevel::Info, LogSource::Klipper, "Scenario: Heating PLA (210/60°C)");
             }
             Scenario::Printing => {
@@ -944,7 +913,6 @@ impl PrinterBackend for SimulatedBackend {
                     flow_factor: 100,
                     material: "PLA".into(),
                 });
-                self.seed_history(198.0, 205.2, 57.5, 60.1);
                 self.push_log(LogLevel::Info, LogSource::Klipper, "Scenario: Printing 3DBenchy (42.5%)");
             }
             Scenario::Paused => {
@@ -980,7 +948,6 @@ impl PrinterBackend for SimulatedBackend {
                     flow_factor: 100,
                     material: "PLA".into(),
                 });
-                self.seed_history(205.0, 64.0, 60.0, 42.0);
                 self.set_banner(LogLevel::Info, "Печать завершена", "Print Finished", "3DBenchy_PLA_020.gcode");
             }
             Scenario::Cancelled => {
@@ -1002,7 +969,6 @@ impl PrinterBackend for SimulatedBackend {
                     flow_factor: 100,
                     material: "PETG".into(),
                 });
-                self.seed_history(235.0, 112.0, 80.0, 51.0);
                 self.set_banner(LogLevel::Warn, "Печать отменена", "Print Cancelled", "Heaters disabled");
             }
             Scenario::Error => {

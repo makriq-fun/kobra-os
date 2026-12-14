@@ -12,7 +12,6 @@ slint::include_modules!();
 struct SyncCache {
     lang: Option<Language>,
     qr_url: String,
-    thermal_sig: (usize, i32, i32, i32, i32),
     mesh_sig: (bool, Option<u8>, i32, i32),
     job_thumb_name: String,
     featured_key: String,
@@ -247,27 +246,6 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_bed_cur(format!("{:.0}", snap.thermal.bed_current).into());
     ui.set_bed_tgt(format!("{:.0}", snap.thermal.bed_target).into());
     ui.set_bed_power(snap.thermal.bed_power);
-    let ext_last = (snap.thermal.extruder_history.last().copied().unwrap_or(0.0) * 2.0) as i32;
-    let bed_last = (snap.thermal.bed_history.last().copied().unwrap_or(0.0) * 2.0) as i32;
-    let thermal_sig = (
-        snap.thermal.extruder_history.len(),
-        ext_last,
-        bed_last,
-        snap.thermal.extruder_target as i32,
-        snap.thermal.bed_target as i32,
-    );
-    if force_lists || cache.thermal_sig != thermal_sig {
-        cache.thermal_sig = thermal_sig;
-        ui.set_thermal_chart(render_thermal_chart(
-            &snap.thermal.extruder_history,
-            &snap.thermal.bed_history,
-            snap.thermal.extruder_target,
-            snap.thermal.bed_target,
-            244,
-            42,
-            VisualTheme::AtelierDark,
-        ));
-    }
     ui.set_part_fan_pct(snap.fans.part_fan_percent as i32);
     ui.set_hotend_fan_on(snap.fans.hotend_fan_on);
     ui.set_board_fan_on(snap.fans.board_fan_on);

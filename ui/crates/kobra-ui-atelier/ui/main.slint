@@ -129,7 +129,6 @@ export component AtelierWindow inherits Window {
     in property <string> bed-cur: "25";
     in property <string> bed-tgt: "0";
     in property <float> bed-power: 0.0;
-    in property <image> thermal-chart;
     in property <int> part-fan-pct: 0;
     in property <bool> hotend-fan-on: false;
     in property <bool> board-fan-on: false;
@@ -598,7 +597,6 @@ export component AtelierWindow inherits Window {
                         motion-locked: root.state-code == 3 || root.state-code == 4;
                         ext-cur: root.ext-cur; ext-tgt: root.ext-tgt;
                         bed-cur: root.bed-cur; bed-tgt: root.bed-tgt;
-                        thermal-chart: root.thermal-chart;
                         part-fan-pct: root.part-fan-pct; hotend-fan-on: root.hotend-fan-on;
                         board-fan-on: root.board-fan-on; can-extrude: root.can-extrude;
                         filament-state-code: root.filament-state-code;

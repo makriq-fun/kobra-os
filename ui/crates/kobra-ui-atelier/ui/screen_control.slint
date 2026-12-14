@@ -14,6 +14,27 @@ component AxisReadout inherits Rectangle {
     }
 }
 
+// One automatic fan: name on the left, an on/off pill on the right.
+component FanStatus inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> is-ru;
+    spacing: 8px;
+    Text { text: root.label; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    Rectangle {
+        width: 64px; height: 22px; border-radius: 11px;
+        background: root.on ? AtelierTheme.accent-soft : AtelierTheme.well;
+        HorizontalLayout {
+            alignment: center; spacing: 5px;
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.on ? AtelierTheme.accent : AtelierTheme.ink-subtle; } }
+            Text {
+                text: root.on ? (root.is-ru ? "вкл" : "on") : (root.is-ru ? "выкл" : "off");
+                font-size: 12px; font-weight: 700; color: root.on ? AtelierTheme.accent : AtelierTheme.ink-subtle; vertical-alignment: center;
+            }
+        }
+    }
+}
+
 component JogKey inherits TactileButton {
     font-size: 18px;
 }
@@ -33,7 +54,6 @@ export component AtelierControlScreen inherits Rectangle {
     in property <string> ext-tgt;
     in property <string> bed-cur;
     in property <string> bed-tgt;
-    in property <image> thermal-chart;
     in property <int> part-fan-pct;
     in property <bool> hotend-fan-on;
     in property <bool> board-fan-on;
@@ -188,25 +208,19 @@ export component AtelierControlScreen inherits Rectangle {
                 minus-label: "−25"; plus-label: "+25";
                 decrement => { root.delta-fan(-25); } increment => { root.delta-fan(25); }
             }
+            // Automatic fans: read-only, Klipper switches them by temperature.
             AtelierCard {
-                vertical-stretch: 1;
+                height: 72px;
                 VerticalLayout {
-                    padding: 10px; spacing: 6px;
-                    HorizontalLayout {
-                        height: 16px; spacing: 10px;
-                        Text { text: "● " + root.lbl-nozzle; font-size: 11px; font-weight: 600; color: AtelierTheme.hot; }
-                        Text { text: "● " + root.lbl-bed; font-size: 11px; font-weight: 600; color: AtelierTheme.cobalt; horizontal-stretch: 1; }
-                        Text {
-                            text: (root.is-ru ? "Хотенд " : "Hotend ") + (root.hotend-fan-on ? "●" : "○") + (root.is-ru ? "  Плата " : "  Board ") + (root.board-fan-on ? "●" : "○");
-                            font-size: 11px; color: AtelierTheme.ink-muted;
-                        }
-                    }
-                    Image { source: root.thermal-chart; image-fit: fill; vertical-stretch: 1; min-height: 0px; }
+                    padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 6px;
+                    FanStatus { label: root.is-ru ? "Вентилятор хотенда" : "Hotend fan"; on: root.hotend-fan-on; is-ru: root.is-ru; }
+                    FanStatus { label: root.is-ru ? "Вентилятор платы" : "Board fan"; on: root.board-fan-on; is-ru: root.is-ru; }
                 }
             }
+            Rectangle { vertical-stretch: 1; }
             TactileButton {
                 label: root.lbl-cooldown; icon: @image-url("../../../assets/icons/snow.svg"); has-icon: true;
-                height: 50px; secondary-accent: true; font-size: 15px; clicked => { root.cooldown(); }
+                height: 52px; secondary-accent: true; font-size: 15px; clicked => { root.cooldown(); }
             }
         }
 

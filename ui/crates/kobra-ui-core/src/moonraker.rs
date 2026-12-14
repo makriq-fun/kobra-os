@@ -57,8 +57,6 @@ impl MoonrakerBackend {
                     bed_current: 0.0,
                     bed_target: 0.0,
                     bed_power: 0.0,
-                    extruder_history: vec![25.0; 2],
-                    bed_history: vec![25.0; 2],
                 },
                 fans: FanState {
                     part_fan_percent: 0,
@@ -1400,26 +1398,6 @@ fn moonraker_worker(
                 }
             }
         }
-        // Populate thermal chart history immediately from Moonraker temperature store.
-        if let Some(tstore) = http_get_json(&host, port, "/server/temperature_store") {
-            if let Some(r) = tstore.get("result") {
-                if let Ok(mut s) = snap.lock() {
-                    if let Some(arr) = r.get("extruder").and_then(|e| e.get("temperatures")).and_then(|v| v.as_array()) {
-                        let vals: Vec<f32> = arr.iter().rev().take(60).rev().filter_map(|v| v.as_f64().map(|x| x as f32)).collect();
-                        if vals.len() >= 2 {
-                            s.thermal.extruder_history = vals;
-                        }
-                    }
-                    if let Some(arr) = r.get("heater_bed").and_then(|e| e.get("temperatures")).and_then(|v| v.as_array()) {
-                        let vals: Vec<f32> = arr.iter().rev().take(60).rev().filter_map(|v| v.as_f64().map(|x| x as f32)).collect();
-                        if vals.len() >= 2 {
-                            s.thermal.bed_history = vals;
-                        }
-                    }
-                }
-            }
-        }
-
         // Discover macros and LIS2DW resonance_tester capability.
         if let Some(olist) = http_get_json(&host, port, "/printer/objects/list") {
             if let Some(objs) = olist.get("result").and_then(|r| r.get("objects")).and_then(|o| o.as_array()) {
@@ -1482,7 +1460,6 @@ fn moonraker_worker(
             s.history = initial_hist;
         }
 
-        let mut last_temp_sample = Instant::now();
         let mut last_ping = Instant::now();
         let mut files_dirty = false;
         let mut history_dirty = false;
@@ -1620,23 +1597,6 @@ fn moonraker_worker(
                 Err(()) => {
                     // WebSocket disconnected -> reconnect outer loop.
                     break;
-                }
-            }
-
-            // Append temperature chart sample every 2s.
-            if last_temp_sample.elapsed() >= Duration::from_secs(2) {
-                last_temp_sample = Instant::now();
-                if let Ok(mut s) = snap.lock() {
-                    let ext = s.thermal.extruder_current;
-                    let bed = s.thermal.bed_current;
-                    s.thermal.extruder_history.push(ext);
-                    if s.thermal.extruder_history.len() > 60 {
-                        s.thermal.extruder_history.remove(0);
-                    }
-                    s.thermal.bed_history.push(bed);
-                    if s.thermal.bed_history.len() > 60 {
-                        s.thermal.bed_history.remove(0);
-                    }
                 }
             }
 
