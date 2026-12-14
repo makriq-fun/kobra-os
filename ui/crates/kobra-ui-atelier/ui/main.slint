@@ -460,6 +460,34 @@ export component AtelierWindow inherits Window {
                         danger: true; clicked => { root.confirm-kind = 0; root.wifi-pwd-open = false; root.emergency-stop(); }
                     }
                 }
+                // Notifications cover the status text, never the job card, the
+                // transport buttons or the emergency stop to the right.
+                Rectangle {
+                    property <bool> show-toast: root.has-banner && root.state-code != 7 && root.state-code != 8 && root.state-code != 9;
+                    property <color> level-color: root.banner-level == 2 ? AtelierTheme.crimson : root.banner-level == 1 ? AtelierTheme.amber : AtelierTheme.emerald;
+                    x: 4px;
+                    y: self.show-toast ? 2px : -40px;
+                    opacity: self.show-toast ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
+                    width: status-bar.width - 99px;
+                    height: 36px;
+                    border-radius: 10px;
+                    background: AtelierTheme.toast-bg;
+                    clip: true;
+                    animate y { duration: root.animations-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    animate opacity { duration: root.animations-enabled ? 180ms : 0ms; easing: ease-out; }
+                    TouchArea { enabled: parent.show-toast; clicked => { root.clear-banner(); } }
+                    Rectangle { x: 0px; width: 4px; height: 100%; background: parent.level-color; }
+                    HorizontalLayout {
+                        padding-left: 11px; padding-right: 8px; spacing: 6px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 0px;
+                            Text { text: root.banner-title; font-size: 13px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
+                            if root.banner-detail != "" : Text { text: root.banner-detail; font-size: 11px; color: AtelierTheme.ink-muted; overflow: elide; }
+                        }
+                        Text { text: "✕"; font-size: 12px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
+                    }
+                }
             }
 
             Rectangle {
@@ -699,34 +727,6 @@ export component AtelierWindow inherits Window {
                         request-switch-stock => { root.user-touch(); root.confirm-kind = 5; }
                         request-usb-update => { root.user-touch(); root.confirm-kind = 6; }
                         clear-logs => { root.user-touch(); root.clear-logs(); }
-                    }
-                }
-
-                // Notifications leave the transport controls and emergency stop accessible.
-                Rectangle {
-                    property <bool> show-toast: root.has-banner && root.state-code != 7 && root.state-code != 8 && root.state-code != 9;
-                    property <color> level-color: root.banner-level == 2 ? AtelierTheme.crimson : root.banner-level == 1 ? AtelierTheme.amber : AtelierTheme.emerald;
-                    x: 8px;
-                    y: self.show-toast ? 8px : -60px;
-                    opacity: self.show-toast ? 1.0 : 0.0;
-                    visible: self.opacity > 0.01;
-                    width: parent.width - 16px;
-                    height: 52px;
-                    border-radius: 12px;
-                    background: AtelierTheme.toast-bg;
-                    clip: true;
-                    animate y { duration: root.animations-enabled ? 220ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                    animate opacity { duration: root.animations-enabled ? 180ms : 0ms; easing: ease-out; }
-                    TouchArea { enabled: parent.show-toast; clicked => { root.clear-banner(); } }
-                    Rectangle { x: 0px; width: 5px; height: 100%; background: parent.level-color; }
-                    HorizontalLayout {
-                        padding-left: 14px; padding-right: 12px; spacing: 8px;
-                        VerticalLayout {
-                            horizontal-stretch: 1; alignment: center; spacing: 1px;
-                            Text { text: root.banner-title; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; overflow: elide; }
-                            Text { text: root.banner-detail; font-family: AtelierTheme.font-mono; font-size: 11px; color: AtelierTheme.ink-muted; overflow: elide; }
-                        }
-                        Text { text: "✕"; font-size: 13px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
                     }
                 }
             }
