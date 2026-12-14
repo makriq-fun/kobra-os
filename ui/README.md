@@ -54,7 +54,7 @@
 |---|---|---|---|
 | ![Home](screenshots/atelier/01_home_ready_ru.png) | ![Heating](screenshots/atelier/03_home_heating_en.png) | ![Printing](screenshots/atelier/02_home_printing_ru.png) | ![Files](screenshots/atelier/04_files_ru.png) |
 
-| Пульт: оси | Меню | Карта стола 5×5 | Сеть и Mainsail QR |
+| Пульт: нагрев и профили | Меню | Карта стола 5×5 | Сеть |
 |---|---|---|---|
 | ![Control](screenshots/atelier/05_control_ru.png) | ![Menu](screenshots/atelier/13_menu_ru.png) | ![Mesh](screenshots/atelier/06_calibrate_mesh_ru.png) | ![WiFi QR](screenshots/atelier/07_system_wifi_ru.png) |
 
@@ -62,9 +62,9 @@
 |---|---|---|---|
 | ![Файл](screenshots/atelier/10_file_details_ru.png) | ![Клавиатура](screenshots/atelier/11_wifi_keyboard_ru.png) | ![Скорость и Z](screenshots/atelier/12_print_tune_ru.png) | ![Diag](screenshots/atelier/08_system_diag_ru.png) |
 
-| Аварийная остановка |
-|---|
-| ![СТОП](screenshots/atelier/09_estop_ru.png) |
+| Аварийная остановка | QR-код Mainsail |
+|---|---|
+| ![СТОП](screenshots/atelier/09_estop_ru.png) | ![QR](screenshots/atelier/14_mainsail_qr_ru.png) |
 
 ---
 

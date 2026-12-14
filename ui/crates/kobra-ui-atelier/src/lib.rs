@@ -1456,7 +1456,6 @@ mod touch_tests {
         tap(37., 450.);
         assert_eq!(ui.get_state_code(), 3);
         tap(47., 267.);
-        preview("tune.png");
         tap(230., 324.);
         assert_eq!(ui.get_job_speed_pct(), 110);
         // Holding + repeats the step after 450 ms; releasing adds nothing extra.
@@ -1472,6 +1471,7 @@ mod touch_tests {
         assert!((130..=160).contains(&held), "speed after hold: {held}");
         tap(14., 324.);
         assert_eq!(ui.get_job_speed_pct(), held - 10);
+        preview("tune.png");
         tap(80., 387.);
         assert_eq!(ui.get_state_code(), 4);
         ui.invoke_clear_banner();
