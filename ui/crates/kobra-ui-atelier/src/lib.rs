@@ -1363,6 +1363,12 @@ mod touch_tests {
         assert_eq!(ui.get_menu_page(), -1);
         tap(70., 106.);
         assert_eq!(ui.get_menu_page(), 0);
+        // Saving restarts Klipper, so the page asks first; "No" sends nothing.
+        tap(200., 391.);
+        assert_eq!(ui.get_confirm_kind(), 7);
+        preview("save.png");
+        tap(75., 430.);
+        assert_eq!(ui.get_confirm_kind(), 0);
         tap(32., 72.);
         assert_eq!(ui.get_menu_page(), -1);
 

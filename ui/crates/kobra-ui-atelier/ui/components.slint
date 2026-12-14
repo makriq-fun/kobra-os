@@ -309,6 +309,8 @@ export component ConfirmDialog inherits Rectangle {
     in property <string> body;
     in property <string> yes-label;
     in property <string> no-label;
+    // File names have no spaces to break at; ordinary sentences wrap by word.
+    in property <bool> break-anywhere: false;
     in property <bool> danger: true;
     callback confirmed();
     callback dismissed();
@@ -345,7 +347,7 @@ export component ConfirmDialog inherits Rectangle {
                 text: root.body;
                 font-size: 14px;
                 color: AtelierTheme.ink-muted;
-                wrap: char-wrap;
+                wrap: root.break-anywhere ? TextWrap.char-wrap : TextWrap.word-wrap;
                 overflow: elide;
                 vertical-stretch: 1;
             }

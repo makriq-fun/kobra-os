@@ -102,6 +102,9 @@ export component AtelierWindow inherits Window {
             root.sim-drawer-open = false;
         } else if root.confirm-kind == 1 && root.state-code != 3 && root.state-code != 4 {
             root.confirm-kind = 0;
+        } else if root.confirm-kind == 7 && (root.state-code == 3 || root.state-code == 4) {
+            // SAVE_CONFIG restarts Klipper; never offer it once a job is running.
+            root.confirm-kind = 0;
         }
     }
     in property <string> state-label: "Готов";
@@ -601,16 +604,14 @@ export component AtelierWindow inherits Window {
                         visible: root.menu-page < 0;
                         is-ru: root.is-ru;
                         lbl-mesh: root.l-mesh; lbl-pid: root.l-pid; lbl-shaper: root.l-shaper;
-                        lbl-save-config: root.l-save-config; lbl-macros: root.l-macros; lbl-diag: root.l-diag;
+                        lbl-macros: root.l-macros; lbl-diag: root.l-diag;
                         mesh-loaded: root.mesh-loaded; mesh-range: root.mesh-range;
                         z-offset-str: root.z-offset-str; pa-str: root.pa-str;
                         shaper-x-freq: root.shaper-x-freq; shaper-y-freq: root.shaper-y-freq;
                         unsaved-changes: root.unsaved-changes;
-                        can-save: root.state-code != 3 && root.state-code != 4 && !root.mesh-probing && !root.pid-running && !root.shaper-running;
                         wifi-connected: root.wifi-connected; wifi-ssid: root.wifi-ssid; ip-address: root.ip-address;
                         brightness-pct: root.brightness-pct; macro-count: root.macros.length; slot-str: root.slot-str;
                         open(p) => { root.user-touch(); root.menu-page = p; }
-                        save-config => { root.user-touch(); root.save-config(); }
                     }
 
                     AtelierCalibrateScreen {
@@ -649,7 +650,8 @@ export component AtelierWindow inherits Window {
                         adjust-shaper-y-freq(d) => { root.user-touch(); root.adjust-shaper-y-freq(d); }
                         start-shaper-auto => { root.user-touch(); root.start-shaper-auto(); }
                         set-stepper-mode(axis, stealth) => { root.user-touch(); root.set-stepper-mode(axis, stealth); }
-                        save-config => { root.user-touch(); root.save-config(); }
+                        // SAVE_CONFIG restarts Klipper: always ask first.
+                        save-config => { root.user-touch(); root.confirm-kind = 7; }
                     }
 
                     AtelierSystemScreen {
@@ -841,20 +843,24 @@ export component AtelierWindow inherits Window {
         ConfirmDialog {
             y: 40px; width: 100%; height: parent.height - 40px;
             open: root.confirm-kind != 0 && root.state-code > 0 && root.state-code < 7;
-            danger: root.confirm-kind != 6;
+            danger: root.confirm-kind != 6 && root.confirm-kind != 7;
+            break-anywhere: root.confirm-kind == 2;
             title: root.confirm-kind == 1 ? root.l-confirm-cancel-t
                 : root.confirm-kind == 2 ? root.l-confirm-delete-t
                 : root.confirm-kind == 4 ? (root.is-ru ? "Откатить прошивку?" : "Rollback firmware?")
                 : root.confirm-kind == 5 ? (root.is-ru ? "Загрузить заводскую?" : "Boot stock firmware?")
                 : root.confirm-kind == 6 ? (root.is-ru ? "Обновить с USB?" : "Update from USB?")
+                : root.confirm-kind == 7 ? (root.is-ru ? "Сохранить настройки?" : "Save settings?")
                 : root.l-reboot + "?";
             body: root.confirm-kind == 1 ? root.l-confirm-cancel-b
                 : root.confirm-kind == 2 ? root.pending-delete-name
                 : root.confirm-kind == 4 ? (root.is-ru ? "Переключить на предыдущий слот и перезагрузить." : "Switch to previous A/B slot and reboot.")
                 : root.confirm-kind == 5 ? (root.is-ru ? "Перезагрузить в заводскую прошивку Anycubic (данные сохранятся)." : "Reboot into stock Anycubic firmware (user data preserved).")
                 : root.confirm-kind == 6 ? (root.is-ru ? "Установить пакет с USB в резервный слот и перезагрузить." : "Install USB package into inactive slot and reboot.")
+                : root.confirm-kind == 7 ? (root.is-ru ? "Klipper запишет калибровку в printer.cfg и перезапустится. Это займёт несколько секунд." : "Klipper writes the calibration to printer.cfg and restarts. This takes a few seconds.")
                 : (root.is-ru ? "Плата R528 будет перезапущена." : "The R528 board will restart.");
             yes-label: root.confirm-kind == 2 ? root.l-delete
+                : root.confirm-kind == 7 ? root.l-save-config
                 : root.confirm-kind == 1 ? (root.is-ru ? "Отменить печать" : "Cancel print") : root.l-yes;
             no-label: root.l-no;
             confirmed => {
@@ -864,6 +870,7 @@ export component AtelierWindow inherits Window {
                 else if root.confirm-kind == 4 { root.rollback-slot(); }
                 else if root.confirm-kind == 5 { root.switch-to-stock(); }
                 else if root.confirm-kind == 6 { root.usb-update(); }
+                else if root.confirm-kind == 7 { root.save-config(); }
                 root.confirm-kind = 0;
             }
             dismissed => { root.confirm-kind = 0; }
