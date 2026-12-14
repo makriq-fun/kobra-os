@@ -1,7 +1,7 @@
 pub mod fbdev;
 
 use kobra_ui_core::*;
-use slint::{Image, ModelRc, SharedString, VecModel};
+use slint::{Color, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,6 +24,8 @@ struct SyncCache {
     macros_key: String,
     logs_key: String,
     stealth_modes: Option<[bool; 4]>,
+    /// Large preview of the file open on the details page, pushed once ready.
+    detail: Option<(String, Preview, bool)>,
 }
 
 fn state_to_code(s: PrinterState) -> i32 {
@@ -181,6 +183,8 @@ fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemDat
             }.into(),
             temps_str: format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into(),
             modified: f.modified.clone().into(),
+            swatch: f.preview.as_ref().and_then(Preview::colour).map_or(Color::default(), |[r, g, b]| Color::from_rgb_u8(r, g, b)),
+            has_swatch: f.preview.as_ref().and_then(Preview::colour).is_some(),
             thumbnail: if f.thumbnail == ThumbnailKind::Empty && !f.preview.as_ref().is_some_and(Preview::ready) {
                 empty_plate.get_or_insert_with(|| render_thumbnail(ThumbnailKind::Empty, VisualTheme::AtelierDark, 96)).clone()
             } else {
@@ -289,6 +293,15 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
 
     let (mmin, mmax, mrange) = snap.calibration.mesh_stats();
 
+    if let Some((id, preview, pushed)) = cache.detail.as_mut() {
+        if !*pushed && preview.ready() {
+            *pushed = true;
+            if let Some(pixels) = preview.pixels() {
+                ui.set_detail_image(Image::from_rgba8(pixels));
+                ui.set_detail_image_id(id.as_str().into());
+            }
+        }
+    }
     let internal_changed = previews_changed(&snap.internal_files, &mut cache.internal_previews);
     let usb_changed = previews_changed(&snap.usb_files, &mut cache.usb_previews);
     // Active Print
@@ -692,6 +705,21 @@ fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<
         }
     };
 
+    {
+        let c = ctrl.clone();
+        let cache = cache.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_detail_changed(move |id: SharedString| {
+            let Some(u) = ui_weak.upgrade() else { return };
+            u.set_detail_image_id(SharedString::new());
+            let snap = c.borrow().snapshot();
+            let preview = snap.internal_files.iter().chain(&snap.usb_files)
+                .find(|f| f.id == id.as_str())
+                .and_then(|f| f.preview.as_ref()?.detail());
+            // Dropping the previous request cancels it if it has not started.
+            cache.borrow_mut().detail = preview.map(|p| (id.to_string(), p, false));
+        });
+    }
     {
         let c = ctrl.clone();
         ui.on_user_touch(move || c.borrow_mut().notify_touch());
@@ -1315,7 +1343,17 @@ mod touch_tests {
     fn portrait_controls_dispatch_the_expected_actions() {
         let window = HeadlessPlatform::install();
         let ui = AtelierWindow::new().unwrap();
-        let ctrl = Rc::new(RefCell::new(AppController::new_simulated(&LaunchOptions::default())));
+        // A real G-code on the simulated USB stick exercises the toolpath previews.
+        let usb = std::env::temp_dir().join(format!("atelier-touch-{}", std::process::id()));
+        std::fs::create_dir_all(&usb).unwrap();
+        let mut cube = String::from("G90\nM83\n; filament_colour = #F2754E\n");
+        for layer in 0..40 {
+            let z = 0.2 + layer as f32 * 0.2;
+            cube += &format!("G1 Z{z}\nG0 X100 Y100\nG1 X120 E1\nG1 Y120 E1\nG1 X100 E1\nG1 Y100 E1\n");
+        }
+        std::fs::write(usb.join("cube.gcode"), cube).unwrap();
+        let opts = LaunchOptions { usb_dir: Some(usb.clone()), ..LaunchOptions::default() };
+        let ctrl = Rc::new(RefCell::new(AppController::new_simulated(&opts)));
         let cache = Rc::new(RefCell::new(SyncCache::default()));
         ui.set_animations_enabled(false);
         wire_callbacks(&ui, ctrl.clone(), cache.clone());
@@ -1347,6 +1385,22 @@ mod touch_tests {
         tap(75., 430.);
         assert_eq!(ui.get_confirm_kind(), 0);
         assert_eq!(ctrl.borrow().snapshot().internal_files.len(), 4);
+
+        // Opening a file asks the worker for a 150 px render ahead of list thumbnails.
+        let id = ctrl.borrow().snapshot().usb_files[0].id.clone();
+        ui.set_files_subtab(1);
+        tap(90., 170.);
+        let started = std::time::Instant::now();
+        while ui.get_detail_image_id().is_empty() && started.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+            sync_snapshot(&ui, &ctrl.borrow().snapshot(), &mut cache.borrow_mut(), false);
+        }
+        assert_eq!(ui.get_detail_image_id().as_str(), id);
+        assert_eq!(ui.get_detail_image().size().width, 150);
+        preview("usb-detail.png");
+        tap(42., 82.);
+        assert!(ui.get_detail_image_id().is_empty());
+        ui.set_files_subtab(0);
 
         tap(42., 82.);
         tap(90., 190.);
@@ -1409,5 +1463,6 @@ mod touch_tests {
         tap(231., 20.);
         assert_eq!(ui.get_state_code(), 8);
         assert_eq!(ui.get_confirm_kind(), 0);
+        let _ = std::fs::remove_dir_all(&usb);
     }
 }

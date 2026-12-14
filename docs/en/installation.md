@@ -69,6 +69,7 @@ Always update on an idle printer (not printing).
 - `kobra-boot status` — shows active/backup slots, boot mode, and running services.
 - `/tmp/kobra-boot.log` — boot decision reason and USB check result for the current boot.
 - `/mnt/UDISK/kobra-os/data/logs/` — logs for supervisor, Klipper, Moonraker, and `dsp_bridge`.
+- `/mnt/UDISK/kobra-os/data/cache/previews/` — rendered G-code previews (at most 400 PNG files, usually 2–4 MiB, about 12 MiB at worst). Safe to delete: the UI renders them again.
 - `/tmp/kobra-klipper/atelier-perf.json` — Atelier UI frame count and render time metrics.
 - `nix run .#ui-atelier` — run the Atelier Dark desktop simulator on a host PC.
 

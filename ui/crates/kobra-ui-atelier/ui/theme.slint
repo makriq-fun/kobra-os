@@ -60,6 +60,9 @@ export struct FileItemData {
     temps-str: string,
     modified: string,
     thumbnail: image,
+    // Filament colour recorded by the slicer; shown as a swatch, never on the preview.
+    swatch: color,
+    has-swatch: bool,
 }
 
 export struct HistoryItemData {

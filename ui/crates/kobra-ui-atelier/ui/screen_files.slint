@@ -1,15 +1,29 @@
 import { AtelierTheme, FileItemData, HistoryItemData } from "theme.slint";
 import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill } from "components.slint";
 
+// Filament swatch: a ring keeps black and dark filament visible on the dark UI.
+component Swatch inherits Rectangle {
+    in property <color> tint;
+    width: 10px; height: 10px; border-radius: 5px;
+    background: root.tint;
+    border-width: 1px; border-color: AtelierTheme.border-strong;
+}
+
 component MaterialChip inherits Rectangle {
     in property <string> text;
+    in property <color> swatch;
+    in property <bool> has-swatch;
     height: 20px;
-    width: label.preferred-width + 12px;
+    horizontal-stretch: 0;
     border-radius: 6px;
     background: AtelierTheme.accent-soft;
-    label := Text {
-        text: root.text; font-size: 11px; font-weight: 700; color: AtelierTheme.accent;
-        horizontal-alignment: center; vertical-alignment: center;
+    HorizontalLayout {
+        padding-left: root.has-swatch ? 5px : 6px; padding-right: 6px; spacing: 4px; alignment: start;
+        if root.has-swatch : VerticalLayout { alignment: center; Swatch { tint: root.swatch; } }
+        if root.text != "" : Text {
+            text: root.text; font-size: 11px; font-weight: 700; color: AtelierTheme.accent;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -17,9 +31,15 @@ component DetailFact inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     in property <color> tint: AtelierTheme.ink;
+    in property <color> swatch;
+    in property <bool> has-swatch;
     spacing: 0px;
     Text { text: root.label; font-size: 11px; color: AtelierTheme.ink-subtle; }
-    Text { text: root.value; font-size: 14px; font-weight: 700; color: root.tint; overflow: elide; }
+    HorizontalLayout {
+        spacing: 5px;
+        if root.has-swatch : VerticalLayout { alignment: center; Swatch { tint: root.swatch; } }
+        Text { text: root.value; font-size: 14px; font-weight: 700; color: root.tint; overflow: elide; horizontal-stretch: 1; }
+    }
 }
 
 export component AtelierFilesScreen inherits Rectangle {
@@ -28,7 +48,11 @@ export component AtelierFilesScreen inherits Rectangle {
     property <string> selected-id;
     property <bool> has-selection: root.selected-index >= 0 && root.selected-index < root.active-files.length
         && root.active-files[root.selected-index].id == root.selected-id;
-    changed source-tab => { root.selected-index = -1; }
+    changed source-tab => { root.selected-index = -1; root.detail-changed(""); }
+    // Crisp 150 px render of the opened file; the list thumbnail shows until it arrives.
+    in property <image> detail-image;
+    in property <string> detail-image-id;
+    callback detail-changed(string);
     in property <bool> usb-mounted;
     in property <bool> can-start;
 
@@ -107,7 +131,7 @@ export component AtelierFilesScreen inherits Rectangle {
                         height: 68px;
                         background: touch.pressed ? AtelierTheme.surface-alt : AtelierTheme.surface;
                         touch := TouchArea {
-                            clicked => { root.selected-id = file.id; root.selected-index = idx; }
+                            clicked => { root.selected-id = file.id; root.selected-index = idx; root.detail-changed(file.id); }
                         }
                         HorizontalLayout {
                             padding: 8px; padding-right: 6px; spacing: 10px;
@@ -120,7 +144,9 @@ export component AtelierFilesScreen inherits Rectangle {
                                 Text { text: file.name; font-size: 14px; font-weight: 600; color: AtelierTheme.ink; overflow: elide; }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    if file.material != "" && file.material != "—" : MaterialChip { text: file.material; }
+                                    if (file.material != "" && file.material != "—") || file.has-swatch : MaterialChip {
+                                        text: file.material == "—" ? "" : file.material; swatch: file.swatch; has-swatch: file.has-swatch;
+                                    }
                                     Text { text: file.est-time == "—" ? file.size-str : file.est-time; font-size: 12px; color: AtelierTheme.ink-muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 }
                             }
@@ -143,7 +169,7 @@ export component AtelierFilesScreen inherits Rectangle {
                             height: 44px; spacing: 8px;
                             TactileButton {
                                 width: 44px; icon: @image-url("../../../assets/icons/back.svg"); has-icon: true; icon-size: 22px;
-                                clicked => { root.selected-index = -1; }
+                                clicked => { root.selected-index = -1; root.detail-changed(""); }
                             }
                             Text {
                                 text: detail.file.name; font-size: 14px; font-weight: 700; color: AtelierTheme.ink;
@@ -152,12 +178,15 @@ export component AtelierFilesScreen inherits Rectangle {
                         }
                         Rectangle {
                             height: 150px;
-                            Image { source: detail.file.thumbnail; width: 150px; height: 150px; image-fit: contain; }
+                            Image {
+                                source: root.detail-image-id == root.selected-id ? root.detail-image : detail.file.thumbnail;
+                                width: 150px; height: 150px; image-fit: contain;
+                            }
                         }
                         HorizontalLayout {
                             spacing: 8px;
                             DetailFact { label: root.is-ru ? "Время" : "Time"; value: detail.file.est-time; horizontal-stretch: 1; }
-                            DetailFact { label: root.is-ru ? "Материал" : "Material"; value: detail.file.material; tint: AtelierTheme.accent; horizontal-stretch: 1; }
+                            DetailFact { label: root.is-ru ? "Материал" : "Material"; value: detail.file.material; tint: AtelierTheme.accent; swatch: detail.file.swatch; has-swatch: detail.file.has-swatch; horizontal-stretch: 1; }
                             DetailFact { label: root.is-ru ? "Нагрев" : "Temps"; value: detail.file.temps-str; tint: AtelierTheme.hot; horizontal-stretch: 1; }
                         }
                         Text { text: detail.file.layers-str + "  ·  " + detail.file.filament-str + "  ·  " + detail.file.size-str; font-size: 12px; color: AtelierTheme.ink-muted; wrap: word-wrap; }

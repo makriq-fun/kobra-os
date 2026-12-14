@@ -69,6 +69,7 @@
 - `kobra-boot status` — активный/резервный слоты, режим загрузки и запущенные службы.
 - `/tmp/kobra-boot.log` — причина выбора системы и результат проверки USB в текущем сеансе.
 - `/mnt/UDISK/kobra-os/data/logs/` — журналы супервизора, Klipper, Moonraker и `dsp_bridge`.
+- `/mnt/UDISK/kobra-os/data/cache/previews/` — готовые миниатюры G-code (не больше 400 PNG, обычно 2–4 МиБ, в худшем случае около 12 МиБ). Каталог можно удалить: UI построит миниатюры заново.
 - `/tmp/kobra-klipper/atelier-perf.json` — число кадров за окно наблюдения и время отрисовки UI.
 - `nix run .#ui-atelier` — запуск интерактивного симулятора Atelier Dark на ПК.
 

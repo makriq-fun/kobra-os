@@ -322,6 +322,9 @@ export component AtelierWindow inherits Window {
     callback pause-resume();
     callback cancel-print();
     callback start-print(string);
+    callback detail-changed(string);
+    in property <image> detail-image;
+    in property <string> detail-image-id;
     callback delete-file(string);
     callback reprint(string);
     callback eject-usb();
@@ -545,6 +548,8 @@ export component AtelierWindow inherits Window {
                         lbl-internal: root.l-internal; lbl-usb: root.l-usb; lbl-history: root.l-history;
                         lbl-no-usb: root.l-no-usb; lbl-eject-usb: root.l-eject-usb;
                         lbl-print: root.l-print; lbl-delete: root.l-delete; lbl-reprint: root.l-reprint;
+                        detail-image: root.detail-image; detail-image-id: root.detail-image-id;
+                        detail-changed(id) => { root.detail-changed(id); }
                         start-print(id) => { root.user-touch(); root.start-print(id); root.active-nav = 0; }
                         request-delete(id, name) => {
                             root.user-touch();
