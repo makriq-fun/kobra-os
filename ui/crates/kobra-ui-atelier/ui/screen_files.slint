@@ -89,7 +89,7 @@ export component AtelierFilesScreen inherits Rectangle {
         if root.source-tab == 1 && root.usb-mounted && !root.has-selection : HorizontalLayout {
             height: 40px; spacing: 8px;
             Image { source: @image-url("../../../assets/icons/usb.svg"); width: 18px; height: 18px; y: 11px; colorize: AtelierTheme.cobalt; }
-            Text { text: (root.is-ru ? "Флешка · файлов: " : "USB drive · files: ") + root.usb-files.length; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { text: (root.is-ru ? "Файлов: " : "Files: ") + root.usb-files.length; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
             TactileButton { label: root.lbl-eject-usb; quiet: true; font-size: 13px; width: 104px; clicked => { root.eject-usb(); } }
         }
 
