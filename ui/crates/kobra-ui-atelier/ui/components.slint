@@ -37,6 +37,11 @@ export component TactileButton inherits Rectangle {
     in property <length> icon-size: 18px;
     in property <length> radius: 10px;
     in property <bool> vertical: false;
+    // Hold to repeat, for setpoints only (never jogs or Z babysteps): a tap is one
+    // step; after 450 ms of holding, steps repeat every 160 ms, then every 100 ms.
+    // The rate stays low enough that Klipper sees at most ten commands a second.
+    in property <bool> repeat: false;
+    property <int> repeats: 0;
     callback clicked();
 
     border-radius: root.radius;
@@ -59,7 +64,15 @@ export component TactileButton inherits Rectangle {
 
     ta := TouchArea {
         enabled: root.enabled;
-        clicked => { root.clicked(); }
+        // After a held repeat the release must not add one more step.
+        clicked => { if root.repeats == 0 { root.clicked(); } root.repeats = 0; }
+        changed pressed => { if self.pressed { root.repeats = 0; } }
+    }
+
+    Timer {
+        running: root.repeat && root.enabled && ta.pressed;
+        interval: root.repeats == 0 ? 450ms : root.repeats < 8 ? 160ms : 100ms;
+        triggered => { root.repeats += 1; root.clicked(); }
     }
 
     if !root.vertical : HorizontalLayout {
@@ -176,6 +189,8 @@ export component StepperRow inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> minus-label: "−";
     in property <string> plus-label: "+";
+    // Setpoint rows repeat while held; turn off for anything that moves hardware.
+    in property <bool> repeat: true;
     callback decrement();
     callback increment();
 
@@ -214,7 +229,7 @@ export component StepperRow inherits Rectangle {
             label: root.minus-label;
             width: 52px;
             font-size: root.minus-label == "−" ? 22px : 13px;
-            enabled: root.enabled;
+            enabled: root.enabled; repeat: root.repeat;
             clicked => { root.decrement(); }
         }
 
@@ -222,7 +237,7 @@ export component StepperRow inherits Rectangle {
             label: root.plus-label;
             width: 52px;
             font-size: root.plus-label == "+" ? 22px : 13px;
-            enabled: root.enabled;
+            enabled: root.enabled; repeat: root.repeat;
             clicked => { root.increment(); }
         }
     }

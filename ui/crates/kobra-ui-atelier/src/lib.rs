@@ -1455,6 +1455,19 @@ mod touch_tests {
         preview("tune.png");
         tap(230., 324.);
         assert_eq!(ui.get_job_speed_pct(), 110);
+        // Holding + repeats the step after 450 ms; releasing adds nothing extra.
+        let (position, button) = (LogicalPosition::new(230., 324.), PointerEventButton::Left);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            slint::platform::update_timers_and_animations();
+        }
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        slint::platform::update_timers_and_animations();
+        let held = ui.get_job_speed_pct();
+        assert!((130..=160).contains(&held), "speed after hold: {held}");
+        tap(14., 324.);
+        assert_eq!(ui.get_job_speed_pct(), held - 10);
         tap(80., 387.);
         assert_eq!(ui.get_state_code(), 4);
         ui.invoke_clear_banner();
