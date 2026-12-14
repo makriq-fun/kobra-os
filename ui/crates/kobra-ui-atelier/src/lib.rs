@@ -552,7 +552,8 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_mainsail_url(url.clone().into());
     if cache.qr_url != url {
         cache.qr_url = url.clone();
-        ui.set_qr_image(render_qr_code(&url, 104, [14, 16, 20], [244, 246, 250]));
+        // Shown at 200x200 in the network page QR view.
+        ui.set_qr_image(render_qr_code(&url, 200, [14, 16, 20], [244, 246, 250]));
     }
     let w_key: String = snap
         .network
@@ -1408,6 +1409,11 @@ mod touch_tests {
         tap(140., 20.);
         assert_eq!(ui.get_active_nav(), 3);
         assert_eq!(ui.get_menu_page(), 10);
+        // The QR code opens over the page and any tap closes it again.
+        tap(212., 387.);
+        preview("qr.png");
+        assert!(!ui.get_wifi_pwd_open());
+        tap(136., 200.);
         tap(96., 230.);
         assert!(ui.get_wifi_pwd_open());
         let password = Rc::new(RefCell::new(String::new()));

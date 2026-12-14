@@ -330,10 +330,14 @@ pub fn render_qr_code(url: &str, size: u32, fg: [u8; 3], bg: [u8; 3]) -> Image {
     let h = size as usize;
     let mut raw = vec![0u8; w * h * 4];
 
+    // Whole pixels per module keep every module the same width, which phone
+    // cameras decode more reliably than a stretched code.
+    let cell = (w / total).max(1);
+    let offset = w.saturating_sub(cell * total) / 2;
     for y in 0..h {
-        let my = y * total / h;
+        let my = y.wrapping_sub(offset) / cell;
         for x in 0..w {
-            let mx = x * total / w;
+            let mx = x.wrapping_sub(offset) / cell;
             let is_dark = if mx >= quiet && mx < quiet + modules && my >= quiet && my < quiet + modules {
                 code[(mx - quiet, my - quiet)] == qrcode::Color::Dark
             } else {
