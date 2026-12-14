@@ -178,18 +178,23 @@ fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemDat
             name: f.name.clone().into(),
             material: file_material(f).into(),
             est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, language).into() },
-            size_str: format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" }).into(),
-            filament_str: if ru {
-                format!("{:.1} г ({:.1} м)", f.filament_g, f.filament_m)
+            // Unknown facts stay empty: USB and calibration files have no metadata.
+            size_str: if f.size_mb >= 1.0 {
+                format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" })
             } else {
-                format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m)
+                format!("{:.0} {}", (f.size_mb * 1024.0).max(1.0), if ru { "КБ" } else { "KB" })
             }.into(),
-            layers_str: if ru {
-                format!("Слоёв {} • {:.2} мм", f.total_layers, f.layer_height_mm)
-            } else {
-                format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm)
+            filament_str: match (f.filament_g > 0.0, ru) {
+                (false, _) => String::new(),
+                (true, true) => format!("{:.1} г ({:.1} м)", f.filament_g, f.filament_m),
+                (true, false) => format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m),
             }.into(),
-            temps_str: format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into(),
+            layers_str: match (f.total_layers > 0, ru) {
+                (false, _) => String::new(),
+                (true, true) => format!("Слоёв {} • {:.2} мм", f.total_layers, f.layer_height_mm),
+                (true, false) => format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm),
+            }.into(),
+            temps_str: if f.nozzle_temp == 0 { "—".into() } else { format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into() },
             modified: f.modified.clone().into(),
             swatch: f.preview.as_ref().and_then(Preview::colour).map_or(Color::default(), |[r, g, b]| Color::from_rgb_u8(r, g, b)),
             has_swatch: f.preview.as_ref().and_then(Preview::colour).is_some(),
@@ -1333,10 +1338,17 @@ mod touch_tests {
         // A real G-code on the simulated USB stick exercises the toolpath previews.
         let usb = std::env::temp_dir().join(format!("atelier-touch-{}", std::process::id()));
         std::fs::create_dir_all(&usb).unwrap();
-        let mut cube = String::from("G90\nM83\n; filament_colour = #F2754E\n");
+        let mut cube = String::from("G90\nM83\n; filament_colour = #F2754E\n; filament_type = PETG\n");
         for layer in 0..40 {
             let z = 0.2 + layer as f32 * 0.2;
             cube += &format!("G1 Z{z}\nG0 X100 Y100\nG1 X120 E1\nG1 Y120 E1\nG1 X100 E1\nG1 Y100 E1\n");
+            // Solid bottom and top layers, like a slicer would print.
+            if layer < 3 || layer >= 37 {
+                for row in 0..25 {
+                    let y = 100.4 + row as f32 * 0.8;
+                    cube += &format!("G0 X100.4 Y{y}\nG1 X119.6 E0.5\n");
+                }
+            }
         }
         std::fs::write(usb.join("cube.gcode"), cube).unwrap();
         let opts = LaunchOptions { usb_dir: Some(usb.clone()), ..LaunchOptions::default() };

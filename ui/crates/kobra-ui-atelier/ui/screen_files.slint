@@ -189,7 +189,10 @@ export component AtelierFilesScreen inherits Rectangle {
                             DetailFact { label: root.is-ru ? "Материал" : "Material"; value: detail.file.material == "" ? "—" : detail.file.material; tint: AtelierTheme.accent; swatch: detail.file.swatch; has-swatch: detail.file.has-swatch; horizontal-stretch: 1; }
                             DetailFact { label: root.is-ru ? "Нагрев" : "Temps"; value: detail.file.temps-str; tint: AtelierTheme.hot; horizontal-stretch: 1; }
                         }
-                        Text { text: detail.file.layers-str + "  ·  " + detail.file.filament-str + "  ·  " + detail.file.size-str; font-size: 12px; color: AtelierTheme.ink-muted; wrap: word-wrap; }
+                        Text {
+                            text: (detail.file.layers-str != "" ? detail.file.layers-str + "  ·  " : "") + (detail.file.filament-str != "" ? detail.file.filament-str + "  ·  " : "") + detail.file.size-str;
+                            font-size: 12px; color: AtelierTheme.ink-muted; wrap: word-wrap;
+                        }
                     }
                 }
                 HorizontalLayout {
