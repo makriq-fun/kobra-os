@@ -51,7 +51,7 @@ Supported hardware revision: **Anycubic Kobra 2 Pro**, board **Trigorilla Spe A 
 
 Always update on an idle printer (not printing).
 
-- **From Atelier UI:** copy `kobra-fw-update.tar.gz` and `kobra-fw-update.sha256` to the root of a FAT32 / exFAT / ext4 USB drive, insert it, and tap **System → Diagnostics → Update from USB**.
+- **From Atelier UI:** copy `kobra-fw-update.tar.gz` and `kobra-fw-update.sha256` to the root of a FAT32 / exFAT / ext4 USB drive, insert it, and tap **Menu → System → Update**.
 - **Offline at power-on:** add an empty `KOBRA_AUTO_UPDATE` file alongside the archive and checksum, then power on. The same archive SHA-256 will not be re-applied after a rollback even if the marker remains.
 - **How A/B slots work:** updates unpack to an isolated staging directory, verify manifests, write to eMMC, and activate the inactive slot as a trial. Once Klipper and Moonraker report ready, `kobra-supervisor` confirms the slot. The previous slot stays available via `kobra-boot rollback`.
 - **Persistent user data:** printer configuration, bed mesh, Wi-Fi credentials, G-code files, print history, and Atelier settings are stored separately in `/mnt/UDISK/kobra-os/data`.
@@ -69,6 +69,7 @@ Always update on an idle printer (not printing).
 - `kobra-boot status` — shows active/backup slots, boot mode, and running services.
 - `/tmp/kobra-boot.log` — boot decision reason and USB check result for the current boot.
 - `/mnt/UDISK/kobra-os/data/logs/` — logs for supervisor, Klipper, Moonraker, and `dsp_bridge`.
+- `/mnt/UDISK/kobra-os/data/cache/previews/` — rendered G-code previews (at most 400 PNG files, usually 2–4 MiB, about 12 MiB at worst). Safe to delete: the UI renders them again.
 - `/tmp/kobra-klipper/atelier-perf.json` — Atelier UI frame count and render time metrics.
 - `nix run .#ui-atelier` — run the Atelier Dark desktop simulator on a host PC.
 
@@ -76,7 +77,7 @@ Always update on an idle printer (not printing).
 
 ## 5. X-Axis Input Shaper Calibration
 
-With an empty build plate and heaters off, launch **Sweep** in Atelier or run via the Mainsail console:
+With an empty build plate and heaters off, launch **Menu → Shaper → Measure X+Y** in Atelier or run via the Mainsail console:
 
 ```gcode
 G28

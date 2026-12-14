@@ -172,6 +172,8 @@ pub struct AppController {
 impl AppController {
     pub fn new(opts: &LaunchOptions) -> Self {
         if let Some(ref url) = opts.moonraker_url {
+            // Previews survive restarts; the simulator keeps them in RAM only.
+            crate::preview::set_cache_dir(opts.data_dir.join("cache/previews"));
             let paths = R528Paths {
                 data_dir: opts.data_dir.clone(),
                 supervisor_sock: opts.supervisor_sock.clone(),

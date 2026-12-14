@@ -1,8 +1,21 @@
 import { AtelierTheme } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
+
+// Building blocks of Atelier Graphite.
+//
+// Screen facts that shape every component (see ui/README.md):
+// * 272×480 portrait, ~124 PPI: 44 px ≈ 9 mm, the smallest comfortable target on a
+//   resistive panel. Primary actions are 48–56 px tall.
+// * Single-touch resistive input has no hover and drifts by a few pixels, so
+//   neighbouring targets keep at least 6 px of dead space and destructive actions
+//   never sit next to frequent ones.
+// * The TN panel loses contrast off-axis: we rely on solid fills and large
+//   luminance steps, not on thin borders or subtle tints.
+// * Slint SoftwareRenderer: no blur or shadows, only flat fills and small radii.
 
 export component AtelierCard inherits Rectangle {
     background: AtelierTheme.surface;
-    border-radius: 12px;
+    border-radius: AtelierTheme.radius;
     border-width: 0px;
     border-color: AtelierTheme.border;
     clip: true;
@@ -14,43 +27,69 @@ export component TactileButton inherits Rectangle {
     in property <bool> has-icon: false;
     in property <bool> primary: false;
     in property <bool> danger: false;
+    // Bed-blue secondary action.
     in property <bool> secondary-accent: false;
+    // Outlined, for actions that must look lighter than their neighbours.
+    in property <bool> quiet: false;
+    // Text tint for quiet/tonal buttons (e.g. a red "Cancel" that is not a red slab).
+    in property <color> tint: transparent;
     in property <bool> enabled: true;
-    in property <length> font-size: 13px;
-    in property <length> radius: 9px;
+    in property <length> font-size: 14px;
+    in property <length> icon-size: 18px;
+    in property <length> radius: 10px;
+    in property <bool> vertical: false;
+    // Hold to repeat, for setpoints only (never jogs or Z babysteps): a tap is one
+    // step; after 450 ms of holding, steps repeat every 160 ms, then every 100 ms.
+    // The rate stays low enough that Klipper sees at most ten commands a second.
+    in property <bool> repeat: false;
+    property <int> repeats: 0;
     callback clicked();
 
     border-radius: root.radius;
     property <color> foreground: !root.enabled ? AtelierTheme.ink-subtle
         : root.danger ? #FFFFFF
-        : root.primary || root.secondary-accent ? AtelierTheme.on-accent : AtelierTheme.ink;
-    background: !root.enabled ? AtelierTheme.well
-        : ta.pressed ? (root.danger ? AtelierTheme.crimson-press : root.primary ? AtelierTheme.accent-press : root.secondary-accent ? AtelierTheme.cobalt-press : AtelierTheme.well)
+        : root.primary ? AtelierTheme.on-accent
+        : root.secondary-accent ? #06192B
+        : root.tint != transparent ? root.tint
+        : AtelierTheme.ink;
+    background: !root.enabled ? (root.quiet ? transparent : AtelierTheme.well)
+        : ta.pressed ? (root.danger ? AtelierTheme.crimson-press : root.primary ? AtelierTheme.accent-press
+            : root.secondary-accent ? AtelierTheme.cobalt-press : AtelierTheme.surface-hi)
         : root.danger ? AtelierTheme.crimson
         : root.primary ? AtelierTheme.accent
         : root.secondary-accent ? AtelierTheme.cobalt
+        : root.quiet ? transparent
         : AtelierTheme.surface-alt;
+    border-width: root.quiet ? 1.5px : 0px;
+    border-color: root.enabled ? AtelierTheme.border-strong : AtelierTheme.border;
 
     ta := TouchArea {
         enabled: root.enabled;
-        clicked => { root.clicked(); }
+        // After a held repeat the release must not add one more step.
+        clicked => { if root.repeats == 0 { root.clicked(); } root.repeats = 0; }
+        changed pressed => { if self.pressed { root.repeats = 0; } }
     }
 
-    HorizontalLayout {
-        y: ta.pressed ? 1.5px : 0px;
+    Timer {
+        running: root.repeat && root.enabled && ta.pressed;
+        interval: root.repeats == 0 ? 450ms : root.repeats < 8 ? 160ms : 100ms;
+        triggered => { root.repeats += 1; root.clicked(); }
+    }
+
+    if !root.vertical : HorizontalLayout {
+        y: ta.pressed ? 1px : 0px;
         height: parent.height;
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 5px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
         alignment: center;
-        animate y { duration: 75ms; easing: ease-out; }
 
         if root.has-icon : VerticalLayout {
             alignment: center;
             Image {
                 source: root.icon;
-                width: 17px;
-                height: 17px;
+                width: root.icon-size;
+                height: root.icon-size;
                 colorize: root.foreground;
             }
         }
@@ -66,23 +105,53 @@ export component TactileButton inherits Rectangle {
             overflow: elide;
         }
     }
+
+    if root.vertical : VerticalLayout {
+        y: ta.pressed ? 1px : 0px;
+        height: parent.height;
+        alignment: center;
+        spacing: 3px;
+        if root.has-icon : HorizontalLayout {
+            alignment: center;
+            Image { source: root.icon; width: root.icon-size; height: root.icon-size; colorize: root.foreground; }
+        }
+        if root.label != "" : Text {
+            text: root.label;
+            font-family: AtelierTheme.font-sans;
+            font-size: root.font-size;
+            font-weight: 600;
+            color: root.foreground;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// A segmented control: put SegmentedPill items inside a SegmentTrack.
+export component SegmentTrack inherits Rectangle {
+    background: AtelierTheme.well;
+    border-radius: 12px;
+    height: 40px;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        @children
+    }
 }
 
 export component SegmentedPill inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
-    in property <length> font-size: 12px;
+    in property <length> font-size: 13px;
+    // Disabled pills keep the selection readable but dim it and ignore taps.
+    in property <bool> enabled: true;
     callback clicked();
 
-    height: 36px;
     border-radius: 9px;
-    background: ta.pressed ? AtelierTheme.well : root.active ? AtelierTheme.accent-soft : AtelierTheme.surface;
-    if root.active : Rectangle {
-        x: (parent.width - self.width) / 2; y: parent.height - 3px;
-        width: 24px; height: 3px; border-radius: 1.5px; background: AtelierTheme.accent;
-    }
+    background: root.active ? (root.enabled ? AtelierTheme.surface-hi : AtelierTheme.surface) : ta.pressed ? AtelierTheme.surface : transparent;
 
     ta := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 
@@ -90,13 +159,30 @@ export component SegmentedPill inherits Rectangle {
         text: root.label;
         font-family: AtelierTheme.font-sans;
         font-size: root.font-size;
-        font-weight: 600;
-        color: root.active ? AtelierTheme.accent : AtelierTheme.ink-muted;
+        font-weight: root.active ? 700 : 500;
+        color: !root.enabled ? AtelierTheme.ink-subtle : root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
-        width: parent.width - 4px;
-        x: 2px;
+        width: parent.width - 6px;
+        x: 3px;
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: AtelierTheme.accent;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: AtelierTheme.well;
+    clip: true;
+    Rectangle {
+        x: 0px;
+        width: max(parent.height, parent.width * clamp(root.value, 0, 1));
+        visible: root.value > 0.001;
+        height: 100%;
+        border-radius: parent.height / 2;
+        background: root.tint;
     }
 }
 
@@ -105,52 +191,57 @@ export component StepperRow inherits Rectangle {
     in property <string> value-text;
     in property <color> accent-color: AtelierTheme.ink;
     in property <bool> enabled: true;
+    in property <string> minus-label: "−";
+    in property <string> plus-label: "+";
+    // Setpoint rows repeat while held; turn off for anything that moves hardware.
+    in property <bool> repeat: true;
     callback decrement();
     callback increment();
 
-    height: 44px;
+    height: 52px;
     background: AtelierTheme.surface;
-    border-radius: 10px;
+    border-radius: AtelierTheme.radius;
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 3px;
-        padding-top: 2px;
-        padding-bottom: 2px;
-        spacing: 5px;
-        Text {
-            text: root.label;
-            font-family: AtelierTheme.font-sans;
-            font-size: 13px;
-            font-weight: 600;
-            color: AtelierTheme.ink-muted;
-            vertical-alignment: center;
+        padding-left: 12px;
+        padding-right: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 6px;
+        VerticalLayout {
             horizontal-stretch: 1;
-            overflow: elide;
-        }
-
-        Text {
-            text: root.value-text;
-            font-family: AtelierTheme.font-mono;
-            font-size: 13px;
-            font-weight: 700;
-            color: root.accent-color;
-            vertical-alignment: center;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.label;
+                font-size: 12px;
+                font-weight: 600;
+                color: AtelierTheme.ink-muted;
+                overflow: elide;
+            }
+            Text {
+                text: root.value-text;
+                font-family: AtelierTheme.font-mono;
+                font-size: 16px;
+                font-weight: 700;
+                color: root.enabled ? root.accent-color : AtelierTheme.ink-subtle;
+                overflow: elide;
+            }
         }
 
         TactileButton {
-            label: "−";
-            width: 44px;
-            font-size: 18px;
-            enabled: root.enabled;
+            label: root.minus-label;
+            width: 52px;
+            font-size: root.minus-label == "−" ? 22px : 13px;
+            enabled: root.enabled; repeat: root.repeat;
             clicked => { root.decrement(); }
         }
 
         TactileButton {
-            label: "+";
-            width: 44px;
-            font-size: 18px;
-            enabled: root.enabled;
+            label: root.plus-label;
+            width: 52px;
+            font-size: root.plus-label == "+" ? 22px : 13px;
+            enabled: root.enabled; repeat: root.repeat;
             clicked => { root.increment(); }
         }
     }
@@ -161,10 +252,10 @@ export component TactileSwitch inherits Rectangle {
     in property <bool> enabled: true;
     callback toggled();
 
-    width: 52px;
-    height: 30px;
-    border-radius: 15px;
-    background: !root.enabled ? AtelierTheme.well : (root.checked ? AtelierTheme.accent : AtelierTheme.border-strong);
+    width: 54px;
+    height: 32px;
+    border-radius: 16px;
+    background: !root.enabled ? AtelierTheme.well : (root.checked ? AtelierTheme.accent : AtelierTheme.surface-hi);
     animate background { duration: 130ms; easing: ease-out; }
 
     ta := TouchArea {
@@ -173,13 +264,61 @@ export component TactileSwitch inherits Rectangle {
     }
 
     Rectangle {
-        width: 24px;
-        height: 24px;
+        width: 26px;
+        height: 26px;
         y: 3px;
         x: root.checked ? 25px : 3px;
-        border-radius: 12px;
+        border-radius: 13px;
         background: root.checked ? AtelierTheme.on-accent : AtelierTheme.ink;
         animate x { duration: 130ms; easing: ease-out; }
+    }
+}
+
+// Small uppercase caption above a group.
+export component SectionLabel inherits Text {
+    font-family: AtelierTheme.font-sans;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: AtelierTheme.ink-subtle;
+    vertical-alignment: center;
+    height: 18px;
+}
+
+// Title bar of a page opened from the menu.
+export component PageHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> trailing;
+    in property <color> trailing-color: AtelierTheme.accent;
+    callback back();
+
+    height: 44px;
+    HorizontalLayout {
+        spacing: 10px;
+        TactileButton {
+            width: 44px;
+            has-icon: true;
+            icon: @image-url("../../../assets/icons/back.svg");
+            icon-size: 22px;
+            clicked => { root.back(); }
+        }
+        Text {
+            text: root.title;
+            font-size: 17px;
+            font-weight: 700;
+            color: AtelierTheme.ink;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.trailing != "" : Text {
+            text: root.trailing;
+            font-family: AtelierTheme.font-mono;
+            font-size: 12px;
+            font-weight: 700;
+            color: root.trailing-color;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -189,31 +328,35 @@ export component ConfirmDialog inherits Rectangle {
     in property <string> body;
     in property <string> yes-label;
     in property <string> no-label;
+    // File names have no spaces to break at; ordinary sentences wrap by word.
+    in property <bool> break-anywhere: false;
     in property <bool> danger: true;
     callback confirmed();
     callback dismissed();
 
     visible: root.open;
-    background: #080A0EC8;
+    background: #05070ADD;
 
     TouchArea { enabled: root.open; }
 
-    AtelierCard {
-        width: 244px;
-        height: 204px;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        border-color: AtelierTheme.border-strong;
-
+    // Bottom sheet: the safe choice ("No") sits on the left, away from the confirming button.
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        height: 214px;
+        y: parent.height - self.height - 8px;
+        background: AtelierTheme.surface;
+        border-radius: 16px;
+        border-width: 1.5px;
+        border-color: root.danger ? AtelierTheme.crimson : AtelierTheme.border-strong;
 
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
+            padding: 16px;
+            spacing: 10px;
 
             Text {
                 text: root.title;
-                font-family: AtelierTheme.font-sans;
-                font-size: 17px;
+                font-size: 19px;
                 font-weight: 700;
                 color: AtelierTheme.ink;
                 wrap: word-wrap;
@@ -221,25 +364,27 @@ export component ConfirmDialog inherits Rectangle {
 
             Text {
                 text: root.body;
-                font-family: AtelierTheme.font-sans;
-                font-size: 13px;
+                font-size: 14px;
                 color: AtelierTheme.ink-muted;
-                wrap: char-wrap; overflow: elide;
+                wrap: root.break-anywhere ? TextWrap.char-wrap : TextWrap.word-wrap;
+                overflow: elide;
                 vertical-stretch: 1;
             }
 
             HorizontalLayout {
-                spacing: 8px;
-                height: 46px;
+                spacing: 10px;
+                height: 52px;
 
                 TactileButton {
                     label: root.no-label;
+                    font-size: 15px;
                     horizontal-stretch: 1;
                     clicked => { root.dismissed(); }
                 }
 
                 TactileButton {
                     label: root.yes-label;
+                    font-size: 15px;
                     danger: root.danger;
                     primary: !root.danger;
                     horizontal-stretch: 1;
@@ -250,9 +395,27 @@ export component ConfirmDialog inherits Rectangle {
     }
 }
 
+component KeyCap inherits Rectangle {
+    in property <string> label;
+    in property <length> font-size: 17px;
+    in property <bool> special: false;
+    callback clicked();
+    border-radius: 8px;
+    background: ta.pressed ? AtelierTheme.accent : root.special ? AtelierTheme.surface : AtelierTheme.surface-alt;
+    ta := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        text: root.label;
+        font-family: AtelierTheme.font-mono;
+        font-size: root.font-size;
+        font-weight: 700;
+        color: ta.pressed ? AtelierTheme.on-accent : AtelierTheme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component PasswordKeyboardDialog inherits Rectangle {
     in property <bool> open;
-    in property <bool> is-ru;
     in property <string> title;
     in property <string> ssid;
     in property <string> connect-label;
@@ -278,28 +441,33 @@ export component PasswordKeyboardDialog inherits Rectangle {
     TouchArea {}
     VerticalLayout {
         padding: 8px; spacing: 6px;
-        Text { text: root.ssid; color: AtelierTheme.ink; font-size: 15px; font-weight: 700; overflow: elide; }
         HorizontalLayout {
-            spacing: 5px; height: 38px;
+            height: 20px; spacing: 6px;
+            VerticalLayout { alignment: center; Image { source: @image-url("../../../assets/icons/wifi.svg"); width: 16px; height: 16px; colorize: AtelierTheme.accent; } }
+            Text { text: root.ssid; color: AtelierTheme.ink; font-size: 15px; font-weight: 700; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            spacing: 6px; height: 42px;
             Rectangle {
-                horizontal-stretch: 1; background: AtelierTheme.surface; border-radius: 8px; clip: true;
-                if root.password-text == "" : Text { text: root.title; x: 8px; font-size: 12px; color: AtelierTheme.ink-muted; vertical-alignment: center; }
+                horizontal-stretch: 1; background: AtelierTheme.well; border-radius: 10px; clip: true;
+                border-width: 1.5px; border-color: AtelierTheme.border-strong;
+                if root.password-text == "" : Text { text: root.title; x: 10px; font-size: 13px; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
                 TextInput {
-                    x: 6px; width: parent.width - 12px; text: root.password-text;
+                    x: 8px; width: parent.width - 16px; text: root.password-text;
                     read-only: true; enabled: false; color: AtelierTheme.ink;
                     input-type: root.reveal ? InputType.text : InputType.password;
-                    font-size: 14px; font-family: AtelierTheme.font-mono;
+                    font-size: 15px; font-family: AtelierTheme.font-mono;
                     horizontal-alignment: right; vertical-alignment: center;
                 }
             }
             TactileButton {
-                width: 76px; font-size: 12px;
-                label: root.reveal ? (root.is-ru ? "Скрыть" : "Hide") : (root.is-ru ? "Показать" : "Show");
+                width: 80px; font-size: 12px;
+                label: root.reveal ? AtelierStrings.pwd-hide : AtelierStrings.pwd-show;
                 clicked => { root.activity(); root.reveal = !root.reveal; }
             }
         }
-        HorizontalLayout {
-            height: 36px; spacing: 4px;
+        SegmentTrack {
+            height: 38px;
             for name[i] in ["abc", "ABC", "123 #"] : SegmentedPill {
                 label: name; horizontal-stretch: 1; active: root.page == i;
                 clicked => { root.activity(); root.page = i; }
@@ -309,22 +477,22 @@ export component PasswordKeyboardDialog inherits Rectangle {
             vertical-stretch: 1; spacing: 4px;
             for row in (root.page == 2 ? root.symbols : root.letters) : HorizontalLayout {
                 vertical-stretch: 1; spacing: 4px;
-                for ch in row : TactileButton {
-                    label: root.page == 1 ? ch.to-uppercase() : ch; font-size: 16px; horizontal-stretch: 1;
+                for ch in row : KeyCap {
+                    label: root.page == 1 ? ch.to-uppercase() : ch; horizontal-stretch: 1;
                     clicked => { root.activity(); root.password-text += self.label; }
                 }
             }
         }
         HorizontalLayout {
-            height: 40px; spacing: 5px;
-            TactileButton { label: root.is-ru ? "Пробел" : "Space"; horizontal-stretch: 1; clicked => { root.activity(); root.password-text += " "; } }
-            TactileButton { label: "←"; font-size: 18px; width: 62px; clicked => { root.activity(); root.password-text = root.erase(root.password-text); } }
-            TactileButton { label: root.is-ru ? "Очистить" : "Clear"; width: 82px; clicked => { root.activity(); root.password-text = ""; } }
+            height: 42px; spacing: 4px;
+            KeyCap { label: AtelierStrings.key-space; font-size: 13px; horizontal-stretch: 1; clicked => { root.activity(); root.password-text += " "; } }
+            KeyCap { label: "←"; special: true; width: 62px; clicked => { root.activity(); root.password-text = root.erase(root.password-text); } }
+            KeyCap { label: AtelierStrings.key-clear; special: true; font-size: 13px; width: 70px; clicked => { root.activity(); root.password-text = ""; } }
         }
         HorizontalLayout {
-            spacing: 6px; height: 44px;
-            TactileButton { label: root.cancel-label; width: 94px; clicked => { root.dismissed(); } }
-            TactileButton { label: root.connect-label; primary: true; horizontal-stretch: 1; clicked => { root.submit(root.password-text); } }
+            spacing: 8px; height: 50px;
+            TactileButton { label: root.cancel-label; width: 96px; clicked => { root.dismissed(); } }
+            TactileButton { label: root.connect-label; primary: true; font-size: 15px; horizontal-stretch: 1; clicked => { root.submit(root.password-text); } }
         }
     }
 }
@@ -343,7 +511,7 @@ export component SimDrawerOverlay inherits Rectangle {
 
     visible: self.opacity > 0.01;
     opacity: root.open ? 1.0 : 0.0;
-    background: #080A0ED4;
+    background: #05070AD8;
     animate opacity { duration: 180ms; easing: ease-out; }
 
     TouchArea { enabled: root.open; clicked => { root.close-drawer(); } }
@@ -361,53 +529,52 @@ export component SimDrawerOverlay inherits Rectangle {
             spacing: 6px;
 
             HorizontalLayout {
-                height: 26px;
+                height: 28px;
                 Text {
                     text: root.title;
-                    font-family: AtelierTheme.font-sans;
                     font-size: 13px;
                     font-weight: 700;
                     color: AtelierTheme.ink;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
-                TactileButton { label: "✕"; width: 28px; height: 26px; clicked => { root.close-drawer(); } }
+                TactileButton { label: "✕"; width: 32px; height: 28px; clicked => { root.close-drawer(); } }
             }
 
             HorizontalLayout {
                 spacing: 5px; height: 36px;
-                TactileButton { label: "F1 Init"; horizontal-stretch: 1; clicked => { root.pick-scenario("init"); } }
-                TactileButton { label: "F2 Ready"; horizontal-stretch: 1; clicked => { root.pick-scenario("ready"); } }
+                TactileButton { label: "F1 Init"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("init"); } }
+                TactileButton { label: "F2 Ready"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("ready"); } }
             }
             HorizontalLayout {
                 spacing: 5px; height: 36px;
-                TactileButton { label: "F3 Heating"; horizontal-stretch: 1; clicked => { root.pick-scenario("heating"); } }
-                TactileButton { label: "F4 Printing"; primary: true; horizontal-stretch: 1; clicked => { root.pick-scenario("printing"); } }
+                TactileButton { label: "F3 Heating"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("heating"); } }
+                TactileButton { label: "F4 Printing"; font-size: 12px; primary: true; horizontal-stretch: 1; clicked => { root.pick-scenario("printing"); } }
             }
             HorizontalLayout {
                 spacing: 5px; height: 36px;
-                TactileButton { label: "F5 Paused"; horizontal-stretch: 1; clicked => { root.pick-scenario("paused"); } }
-                TactileButton { label: "F6 Complete"; horizontal-stretch: 1; clicked => { root.pick-scenario("complete"); } }
+                TactileButton { label: "F5 Paused"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("paused"); } }
+                TactileButton { label: "F6 Complete"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("complete"); } }
             }
             HorizontalLayout {
                 spacing: 5px; height: 36px;
-                TactileButton { label: "Cancelled"; horizontal-stretch: 1; clicked => { root.pick-scenario("cancelled"); } }
-                TactileButton { label: "F7 Error"; danger: true; horizontal-stretch: 1; clicked => { root.pick-scenario("error"); } }
+                TactileButton { label: "Cancelled"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("cancelled"); } }
+                TactileButton { label: "F7 Error"; font-size: 12px; danger: true; horizontal-stretch: 1; clicked => { root.pick-scenario("error"); } }
             }
             HorizontalLayout {
                 spacing: 5px; height: 36px;
-                TactileButton { label: "F8 E-STOP"; danger: true; horizontal-stretch: 1; clicked => { root.pick-scenario("estop"); } }
-                TactileButton { label: "F9 Offline"; horizontal-stretch: 1; clicked => { root.pick-scenario("disconnected"); } }
+                TactileButton { label: "F8 E-STOP"; font-size: 12px; danger: true; horizontal-stretch: 1; clicked => { root.pick-scenario("estop"); } }
+                TactileButton { label: "F9 Offline"; font-size: 12px; horizontal-stretch: 1; clicked => { root.pick-scenario("disconnected"); } }
             }
             TactileButton {
-                height: 34px;
+                height: 34px; font-size: 12px;
                 label: root.usb-mounted ? "F10 USB Flash: ON" : "F10 USB Flash: OFF";
                 secondary-accent: root.usb-mounted;
                 clicked => { root.toggle-usb(); }
             }
             TactileButton {
                 height: 36px;
-                font-size: 10px;
+                font-size: 11px;
                 label: "F11 Accel:" + (root.accel-supported ? "ON" : "OFF") + " • Buzzer:" + (root.buzzer-supported ? "ON" : "OFF");
                 clicked => { root.cycle-hw(); }
             }

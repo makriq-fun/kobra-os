@@ -1,7 +1,7 @@
 pub mod fbdev;
 
 use kobra_ui_core::*;
-use slint::{Image, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -12,7 +12,6 @@ slint::include_modules!();
 struct SyncCache {
     lang: Option<Language>,
     qr_url: String,
-    thermal_sig: (usize, i32, i32, i32, i32),
     mesh_sig: (bool, Option<u8>, i32, i32),
     job_thumb_name: String,
     featured_key: String,
@@ -24,6 +23,8 @@ struct SyncCache {
     macros_key: String,
     logs_key: String,
     stealth_modes: Option<[bool; 4]>,
+    /// Large preview of the file open on the details page, pushed once ready.
+    detail: Option<(String, Preview, bool)>,
 }
 
 fn state_to_code(s: PrinterState) -> i32 {
@@ -43,96 +44,161 @@ fn state_to_code(s: PrinterState) -> i32 {
 
 fn sync_strings(ui: &AtelierWindow, lang: Language) {
     let s = Strings::for_lang(lang);
-    ui.set_is_ru(lang == Language::Ru);
-    ui.set_l_nav_home(s.nav_home.into());
-    ui.set_l_nav_files(s.nav_files.into());
-    ui.set_l_nav_control(s.nav_control.into());
-    ui.set_l_nav_calib(s.nav_calibrate.into());
-    ui.set_l_nav_system(s.nav_system.into());
-    ui.set_l_estop_short(s.estop_short.into());
-    ui.set_l_nozzle(s.nozzle.into());
-    ui.set_l_bed(s.bed.into());
-    ui.set_l_fan(s.fan_part.into());
-    ui.set_l_speed(s.speed.into());
-    ui.set_l_flow(s.flow.into());
-    ui.set_l_zoff(s.z_offset.into());
-    ui.set_l_pause(s.pause.into());
-    ui.set_l_resume(s.resume.into());
-    ui.set_l_cancel(s.cancel.into());
-    ui.set_l_print(s.start_print.into());
-    ui.set_l_delete(s.delete.into());
-    ui.set_l_reprint(s.reprint.into());
-    ui.set_l_cooldown(s.cooldown.into());
-    ui.set_l_preheat(s.preheat.into());
-    ui.set_l_elapsed(s.elapsed.into());
-    ui.set_l_remaining(s.remaining.into());
-    ui.set_l_layer(s.layer.into());
-    ui.set_l_internal(s.internal_storage.into());
-    ui.set_l_usb(s.usb_storage.into());
-    ui.set_l_history(s.history.into());
-    ui.set_l_no_usb(s.no_usb.into());
-    ui.set_l_eject_usb(s.eject_usb.into());
-    ui.set_l_axes(s.axes.into());
-    ui.set_l_filament(s.nav_filament.into());
-    ui.set_l_profiles(s.profiles.into());
-    ui.set_l_home_all(s.home_all.into());
-    ui.set_l_home_xy(s.home_xy.into());
-    ui.set_l_home_z(s.home_z.into());
-    ui.set_l_motors_off(s.motors_off.into());
-    ui.set_l_load(s.load_filament.into());
-    ui.set_l_unload(s.unload_filament.into());
-    ui.set_l_extrude(s.extrude.into());
-    ui.set_l_retract(s.retract.into());
-    ui.set_l_cold_warn(s.cold_extrude_warn.into());
-    ui.set_l_save(s.save.into());
-    ui.set_l_mesh(s.bed_mesh.into());
-    ui.set_l_pid(s.pid_tune.into());
-    ui.set_l_shaper(s.input_shaper.into());
-    ui.set_l_probe_mesh(s.calibrate_mesh.into());
-    ui.set_l_clear(s.clear.into());
-    ui.set_l_range(s.mesh_range.into());
-    ui.set_l_save_config(s.save_config.into());
-    ui.set_l_unsaved(s.unsaved.into());
-    ui.set_l_pid_hotend(s.pid_hotend.into());
-    ui.set_l_pid_bed(s.pid_bed.into());
-    ui.set_l_shaper_auto(s.shaper_auto.into());
-    ui.set_l_shaper_missing(s.shaper_accel_missing.into());
-    ui.set_l_wifi(s.wifi.into());
-    ui.set_l_settings(s.settings.into());
-    ui.set_l_macros(s.macros.into());
-    ui.set_l_diag(s.diagnostics.into());
-    ui.set_l_scan(s.wifi_scan.into());
-    ui.set_l_disconnect(s.wifi_disconnect.into());
-    ui.set_l_scan_qr(s.scan_for_mainsail.into());
-    ui.set_l_enter_pwd(s.enter_password.into());
-    ui.set_l_connect(s.wifi_connect.into());
-    ui.set_l_brightness(s.brightness.into());
-    ui.set_l_timeout(s.screen_timeout.into());
-    ui.set_l_sleep_now(s.sleep_now.into());
-    ui.set_l_tap_wake(s.tap_to_wake.into());
-    ui.set_l_sound(s.sound_alerts.into());
-    ui.set_l_hw_unsupported(s.hw_unsupported.into());
-    ui.set_l_lang(s.language_label.into());
-    ui.set_l_never(s.never.into());
-    ui.set_l_min(s.min_unit.into());
-    ui.set_l_restart_klipper(s.restart_klipper.into());
-    ui.set_l_restart_moonraker(s.restart_moonraker.into());
-    ui.set_l_reboot(s.reboot_soc.into());
-    ui.set_l_retry(s.retry.into());
-    ui.set_l_all(s.all.into());
-    ui.set_l_errors(s.errors_only.into());
-    ui.set_l_confirm_cancel_t(s.confirm_cancel_title.into());
-    ui.set_l_confirm_cancel_b(s.confirm_cancel_body.into());
-    ui.set_l_confirm_delete_t(s.confirm_delete_title.into());
-    ui.set_l_yes(s.confirm_yes.into());
-    ui.set_l_no(s.confirm_no.into());
-    ui.set_l_estop_title(s.estop_title.into());
-    ui.set_l_estop_desc(s.estop_desc.into());
-    ui.set_l_offline_title(s.disconnected_title.into());
-    ui.set_l_offline_desc(s.disconnected_desc.into());
-    ui.set_l_init_title(s.init_title.into());
-    ui.set_l_sim_title(s.sim_drawer_title.into());
-    ui.set_l_sim_recovery(s.sim_recovery.into());
+    let g = ui.global::<AtelierStrings>();
+    g.set_is_ru(lang == Language::Ru);
+
+    g.set_nav_home(s.nav_home.into());
+    g.set_nav_files(s.nav_files.into());
+    g.set_nav_control(s.nav_control.into());
+    g.set_nav_menu(s.nav_menu.into());
+    g.set_nav_filament(s.nav_filament.into());
+    g.set_estop_short(s.estop_short.into());
+    g.set_wifi_offline_short(s.wifi_offline_short.into());
+
+    g.set_nozzle(s.nozzle.into());
+    g.set_bed(s.bed.into());
+    g.set_fan_part(s.fan_part.into());
+    g.set_speed(s.speed.into());
+    g.set_flow(s.flow.into());
+    g.set_z_offset(s.z_offset.into());
+    g.set_cooldown(s.cooldown.into());
+    g.set_preheat(s.preheat.into());
+    g.set_heater_off(s.heater_off.into());
+    g.set_step_prefix(s.step_prefix.into());
+    g.set_latest_file(s.latest_file.into());
+    g.set_ready_to_print(s.ready_to_print.into());
+    g.set_choose_gcode(s.choose_gcode.into());
+    g.set_open_files(s.open_files.into());
+
+    g.set_start_print(s.start_print.into());
+    g.set_pause(s.pause.into());
+    g.set_resume(s.resume.into());
+    g.set_cancel(s.cancel.into());
+    g.set_reprint(s.reprint.into());
+    g.set_delete(s.delete.into());
+    g.set_elapsed(s.elapsed.into());
+    g.set_remaining(s.remaining.into());
+    g.set_layer(s.layer.into());
+    g.set_internal_storage(s.internal_storage.into());
+    g.set_usb_storage(s.usb_storage.into());
+    g.set_history(s.history.into());
+    g.set_no_usb(s.no_usb.into());
+    g.set_eject_usb(s.eject_usb.into());
+    g.set_files_count_prefix(s.files_count_prefix.into());
+    g.set_no_history(s.no_history.into());
+    g.set_no_files(s.no_files.into());
+    g.set_fact_time(s.fact_time.into());
+    g.set_fact_material(s.fact_material.into());
+    g.set_fact_temps(s.fact_temps.into());
+    g.set_printer_busy(s.printer_busy.into());
+    g.set_unit_mm(s.unit_mm.into());
+    g.set_unit_hz(s.unit_hz.into());
+
+    g.set_axes(s.axes.into());
+    g.set_tab_heat(s.tab_heat.into());
+    g.set_profile_prefix(s.profile_prefix.into());
+    g.set_motion_locked(s.motion_locked.into());
+    g.set_motors_short(s.motors_short.into());
+    g.set_extruder_ready(s.extruder_ready.into());
+    g.set_load_filament(s.load_filament.into());
+    g.set_unload_filament(s.unload_filament.into());
+    g.set_extrude(s.extrude.into());
+    g.set_retract(s.retract.into());
+    g.set_cold_extrude_warn(s.cold_extrude_warn.into());
+    g.set_manual_feed_hint(s.manual_feed_hint.into());
+
+    g.set_section_calibration(s.section_calibration.into());
+    g.set_section_system(s.section_system.into());
+    g.set_unsaved_upper(s.unsaved_upper.into());
+    g.set_unsaved_badge(s.unsaved_badge.into());
+    g.set_bed_mesh(s.bed_mesh.into());
+    g.set_no_mesh_short(s.no_mesh_short.into());
+    g.set_no_mesh_loaded(s.no_mesh_loaded.into());
+    g.set_calibrate_mesh(s.calibrate_mesh.into());
+    g.set_mesh_range(s.mesh_range.into());
+    g.set_menu_z_pa(s.menu_z_pa.into());
+    g.set_z_and_pa_title(s.z_and_pa_title.into());
+    g.set_pid_tune(s.pid_tune.into());
+    g.set_menu_pid_detail(s.menu_pid_detail.into());
+    g.set_pid_hotend(s.pid_hotend.into());
+    g.set_pid_bed(s.pid_bed.into());
+    g.set_pid_start(s.pid_start.into());
+    g.set_input_shaper(s.input_shaper.into());
+    g.set_frequency(s.frequency.into());
+    g.set_shaper_auto(s.shaper_auto.into());
+    g.set_shaper_accel_missing(s.shaper_accel_missing.into());
+    g.set_shaper_measure(s.shaper_measure.into());
+    g.set_menu_tmc_detail(s.menu_tmc_detail.into());
+    g.set_tmc_drivers_title(s.tmc_drivers_title.into());
+    g.set_tmc_unavailable(s.tmc_unavailable.into());
+    g.set_tmc_locked_hint(s.tmc_locked_hint.into());
+    g.set_tmc_hint(s.tmc_hint.into());
+    g.set_save_config(s.save_config.into());
+
+    g.set_network(s.network.into());
+    g.set_menu_wifi_offline(s.menu_wifi_offline.into());
+    g.set_display(s.display.into());
+    g.set_display_and_sound(s.display_and_sound.into());
+    g.set_macros(s.macros.into());
+    g.set_diagnostics(s.diagnostics.into());
+    g.set_menu_diag_detail(s.menu_diag_detail.into());
+    g.set_log_singular(s.log_singular.into());
+    g.set_wifi_scan(s.wifi_scan.into());
+    g.set_wifi_disconnect(s.wifi_disconnect.into());
+    g.set_wifi_is_off(s.wifi_is_off.into());
+    g.set_wifi_none_found(s.wifi_none_found.into());
+    g.set_scan_for_mainsail(s.scan_for_mainsail.into());
+    g.set_tap_to_close(s.tap_to_close.into());
+    g.set_enter_password(s.enter_password.into());
+    g.set_wifi_connect(s.wifi_connect.into());
+    g.set_pwd_hide(s.pwd_hide.into());
+    g.set_pwd_show(s.pwd_show.into());
+    g.set_key_space(s.key_space.into());
+    g.set_key_clear(s.key_clear.into());
+    g.set_brightness(s.brightness.into());
+    g.set_screen_timeout(s.screen_timeout.into());
+    g.set_sleep_now(s.sleep_now.into());
+    g.set_tap_to_wake(s.tap_to_wake.into());
+    g.set_sound_alerts(s.sound_alerts.into());
+    g.set_buzzer_pwm4(s.buzzer_pwm4.into());
+    g.set_hw_unsupported(s.hw_unsupported.into());
+    g.set_language_label(s.language_label.into());
+    g.set_never(s.never.into());
+    g.set_min_unit(s.min_unit.into());
+    g.set_restart_klipper(s.restart_klipper.into());
+    g.set_restart_moonraker(s.restart_moonraker.into());
+    g.set_reboot_soc(s.reboot_soc.into());
+    g.set_slot_update(s.slot_update.into());
+    g.set_slot_rollback(s.slot_rollback.into());
+    g.set_slot_stock(s.slot_stock.into());
+    g.set_retry(s.retry.into());
+    g.set_clear(s.clear.into());
+    g.set_all(s.all.into());
+    g.set_errors_only(s.errors_only.into());
+
+    g.set_confirm_cancel_title(s.confirm_cancel_title.into());
+    g.set_confirm_cancel_body(s.confirm_cancel_body.into());
+    g.set_confirm_cancel_yes(s.confirm_cancel_yes.into());
+    g.set_confirm_delete_title(s.confirm_delete_title.into());
+    g.set_confirm_rollback_title(s.confirm_rollback_title.into());
+    g.set_confirm_rollback_body(s.confirm_rollback_body.into());
+    g.set_confirm_stock_title(s.confirm_stock_title.into());
+    g.set_confirm_stock_body(s.confirm_stock_body.into());
+    g.set_confirm_update_title(s.confirm_update_title.into());
+    g.set_confirm_update_body(s.confirm_update_body.into());
+    g.set_confirm_save_title(s.confirm_save_title.into());
+    g.set_confirm_save_body(s.confirm_save_body.into());
+    g.set_confirm_reboot_body(s.confirm_reboot_body.into());
+    g.set_confirm_yes(s.confirm_yes.into());
+    g.set_confirm_no(s.confirm_no.into());
+    g.set_klipper_error(s.klipper_error.into());
+    g.set_estop_title(s.estop_title.into());
+    g.set_estop_desc(s.estop_desc.into());
+    g.set_disconnected_title(s.disconnected_title.into());
+    g.set_disconnected_desc(s.disconnected_desc.into());
+    g.set_init_title(s.init_title.into());
+    g.set_sim_drawer_title(s.sim_drawer_title.into());
+    g.set_sim_recovery(s.sim_recovery.into());
 }
 
 fn file_thumbnail_image(f: &GcodeFile, size: u32) -> Image {
@@ -140,6 +206,15 @@ fn file_thumbnail_image(f: &GcodeFile, size: u32) -> Image {
         return Image::from_rgba8(pixels);
     }
     render_thumbnail(f.thumbnail, VisualTheme::AtelierDark, size)
+}
+
+/// Material from the file list, or from the G-code itself once the preview
+/// worker has read it; empty when neither knows.
+fn file_material(f: &GcodeFile) -> String {
+    if !f.material.is_empty() {
+        return f.material.clone();
+    }
+    f.preview.as_ref().and_then(Preview::material).unwrap_or_default()
 }
 
 fn duration_label(seconds: u32, language: Language) -> String {
@@ -158,29 +233,35 @@ fn duration_label(seconds: u32, language: Language) -> String {
     }
 }
 
-fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemData> {
-    let ru = language == Language::Ru;
+fn to_file_items(files: &[GcodeFile], strings: &Strings) -> ModelRc<FileItemData> {
     let mut empty_plate = None;
     let items: Vec<FileItemData> = files
         .iter()
         .map(|f| FileItemData {
             id: f.id.clone().into(),
             name: f.name.clone().into(),
-            material: f.material.clone().into(),
-            est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, language).into() },
-            size_str: format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" }).into(),
-            filament_str: if ru {
-                format!("{:.1} г ({:.1} м)", f.filament_g, f.filament_m)
+            material: file_material(f).into(),
+            est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, strings.lang).into() },
+            // Unknown facts stay empty: USB and calibration files have no metadata.
+            size_str: if f.size_mb >= 1.0 {
+                format!("{:.1} {}", f.size_mb, strings.unit_mb)
             } else {
-                format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m)
+                format!("{:.0} {}", (f.size_mb * 1024.0).max(1.0), strings.unit_kb)
             }.into(),
-            layers_str: if ru {
-                format!("Слоёв {} • {:.2} мм", f.total_layers, f.layer_height_mm)
+            filament_str: if f.filament_g > 0.0 {
+                format!("{:.1} {} ({:.1} {})", f.filament_g, strings.unit_g, f.filament_m, strings.unit_m)
             } else {
-                format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm)
+                String::new()
             }.into(),
-            temps_str: format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into(),
+            layers_str: if f.total_layers > 0 {
+                strings.format_layers(f.total_layers, f.layer_height_mm)
+            } else {
+                String::new()
+            }.into(),
+            temps_str: if f.nozzle_temp == 0 { "—".into() } else { format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into() },
             modified: f.modified.clone().into(),
+            swatch: f.preview.as_ref().and_then(Preview::colour).map_or(Color::default(), |[r, g, b]| Color::from_rgb_u8(r, g, b)),
+            has_swatch: f.preview.as_ref().and_then(Preview::colour).is_some(),
             thumbnail: if f.thumbnail == ThumbnailKind::Empty && !f.preview.as_ref().is_some_and(Preview::ready) {
                 empty_plate.get_or_insert_with(|| render_thumbnail(ThumbnailKind::Empty, VisualTheme::AtelierDark, 96)).clone()
             } else {
@@ -243,27 +324,6 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_bed_cur(format!("{:.0}", snap.thermal.bed_current).into());
     ui.set_bed_tgt(format!("{:.0}", snap.thermal.bed_target).into());
     ui.set_bed_power(snap.thermal.bed_power);
-    let ext_last = (snap.thermal.extruder_history.last().copied().unwrap_or(0.0) * 2.0) as i32;
-    let bed_last = (snap.thermal.bed_history.last().copied().unwrap_or(0.0) * 2.0) as i32;
-    let thermal_sig = (
-        snap.thermal.extruder_history.len(),
-        ext_last,
-        bed_last,
-        snap.thermal.extruder_target as i32,
-        snap.thermal.bed_target as i32,
-    );
-    if force_lists || cache.thermal_sig != thermal_sig {
-        cache.thermal_sig = thermal_sig;
-        ui.set_thermal_chart(render_thermal_chart(
-            &snap.thermal.extruder_history,
-            &snap.thermal.bed_history,
-            snap.thermal.extruder_target,
-            snap.thermal.bed_target,
-            244,
-            42,
-            VisualTheme::AtelierDark,
-        ));
-    }
     ui.set_part_fan_pct(snap.fans.part_fan_percent as i32);
     ui.set_hotend_fan_on(snap.fans.hotend_fan_on);
     ui.set_board_fan_on(snap.fans.board_fan_on);
@@ -289,6 +349,15 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
 
     let (mmin, mmax, mrange) = snap.calibration.mesh_stats();
 
+    if let Some((id, preview, pushed)) = cache.detail.as_mut() {
+        if !*pushed && preview.ready() {
+            *pushed = true;
+            if let Some(pixels) = preview.pixels() {
+                ui.set_detail_image(Image::from_rgba8(pixels));
+                ui.set_detail_image_id(id.as_str().into());
+            }
+        }
+    }
     let internal_changed = previews_changed(&snap.internal_files, &mut cache.internal_previews);
     let usb_changed = previews_changed(&snap.usb_files, &mut cache.usb_previews);
     // Active Print
@@ -318,16 +387,14 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     if let Some(first) = snap.internal_files.first() {
         ui.set_featured_id(first.id.clone().into());
         ui.set_featured_name(first.name.strip_suffix(".gcode").unwrap_or(&first.name).into());
-        ui.set_featured_meta(
-            format!(
-                "{} • {} • {:.0} {}",
-                first.material,
-                duration_label(first.est_time_sec, snap.settings.language),
-                first.filament_g,
-                if snap.settings.language == Language::Ru { "г" } else { "g" }
-            )
-            .into(),
-        );
+        // Only what is known: calibration files have no time or weight metadata.
+        let meta = [
+            file_material(first),
+            if first.est_time_sec > 0 { duration_label(first.est_time_sec, snap.settings.language) } else { String::new() },
+            if first.filament_g > 0.0 { format!("{:.0} {}", first.filament_g, strings.unit_g) } else { String::new() },
+        ];
+        let meta: Vec<_> = meta.into_iter().filter(|part| !part.is_empty()).collect();
+        ui.set_featured_meta(meta.join(" • ").into());
         if force_lists || internal_changed || cache.featured_key != first.id {
             cache.featured_key = first.id.clone();
             ui.set_featured_thumb(file_thumbnail_image(first, 96));
@@ -343,10 +410,10 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     // Files & History (refresh only on structural changes to eliminate idle CPU!)
     ui.set_usb_mounted(snap.usb_mounted);
     if force_lists || language_changed || internal_changed {
-        ui.set_internal_files(to_file_items(&snap.internal_files, snap.settings.language));
+        ui.set_internal_files(to_file_items(&snap.internal_files, &strings));
     }
     if force_lists || language_changed || usb_changed {
-        ui.set_usb_files(to_file_items(&snap.usb_files, snap.settings.language));
+        ui.set_usb_files(to_file_items(&snap.usb_files, &strings));
     }
 
     let h_key = format!(
@@ -369,7 +436,7 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
                     JobOutcome::Error => 2,
                 },
                 duration: duration_label(h.duration_sec, snap.settings.language).into(),
-                filament: format!("{:.1} {}", h.filament_g, if snap.settings.language == Language::Ru { "г" } else { "g" }).into(),
+                filament: format!("{:.1} {}", h.filament_g, strings.unit_g).into(),
                 material: h.material.clone().into(),
                 date_str: h.date_str.clone().into(),
             })
@@ -512,14 +579,13 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
         let modes = cache.stealth_modes.map(Vec::from).unwrap_or_default();
         ui.set_stealth_modes(ModelRc::new(VecModel::from(modes)));
     }
-    let ru = snap.settings.language == Language::Ru;
     let (progress, status) = match snap.calibration.shaper_stage.as_str() {
-        "preparing" => (5, if ru { "Подготовка" } else { "Preparing" }),
-        "measure_x" => (15, if ru { "Измерение X" } else { "Measuring X" }),
-        "fit_x" => (43, if ru { "Расчёт X" } else { "Fitting X" }),
-        "measure_y" => (55, if ru { "Измерение Y" } else { "Measuring Y" }),
-        "fit_y" => (88, if ru { "Расчёт Y" } else { "Fitting Y" }),
-        "complete" => (100, if ru { "X и Y настроены. Сохраните параметры." } else { "X and Y tuned. Save the settings." }),
+        "preparing" => (5, strings.shaper_stage_label("preparing").unwrap_or("")),
+        "measure_x" => (15, strings.shaper_stage_label("measure_x").unwrap_or("")),
+        "fit_x" => (43, strings.shaper_stage_label("fit_x").unwrap_or("")),
+        "measure_y" => (55, strings.shaper_stage_label("measure_y").unwrap_or("")),
+        "fit_y" => (88, strings.shaper_stage_label("fit_y").unwrap_or("")),
+        "complete" => (100, strings.shaper_stage_label("complete").unwrap_or("")),
         "error" => (0, snap.calibration.shaper_error.as_str()),
         _ => (0, ""),
     };
@@ -561,7 +627,8 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_mainsail_url(url.clone().into());
     if cache.qr_url != url {
         cache.qr_url = url.clone();
-        ui.set_qr_image(render_qr_code(&url, 120, [14, 16, 20], [244, 246, 250]));
+        // Shown at 200x200 in the network page QR view.
+        ui.set_qr_image(render_qr_code(&url, 200, [14, 16, 20], [244, 246, 250]));
     }
     let w_key: String = snap
         .network
@@ -692,6 +759,21 @@ fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<
         }
     };
 
+    {
+        let c = ctrl.clone();
+        let cache = cache.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_detail_changed(move |id: SharedString| {
+            let Some(u) = ui_weak.upgrade() else { return };
+            u.set_detail_image_id(SharedString::new());
+            let snap = c.borrow().snapshot();
+            let preview = snap.internal_files.iter().chain(&snap.usb_files)
+                .find(|f| f.id == id.as_str())
+                .and_then(|f| f.preview.as_ref()?.detail());
+            // Dropping the previous request cancels it if it has not started.
+            cache.borrow_mut().detail = preview.map(|p| (id.to_string(), p, false));
+        });
+    }
     {
         let c = ctrl.clone();
         ui.on_user_touch(move || c.borrow_mut().notify_touch());
@@ -1143,19 +1225,29 @@ fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<
     }
 }
 
+/// Screen group used by `--subtab`: 0..2 are tabs, 3 the calibration pages and
+/// 4 the system pages of the menu (the old fourth and fifth tabs).
+fn screen_group(ui: &AtelierWindow) -> i32 {
+    match (ui.get_active_nav(), ui.get_menu_page()) {
+        (3, p) if p >= 10 => 4,
+        (n, _) => n,
+    }
+}
+
 fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
     if let Some(ref scr) = opts.screen {
         match scr.as_str() {
             "home" | "studio" => ui.set_active_nav(0),
             "files" => ui.set_active_nav(1),
             "control" | "motion" | "filament" => ui.set_active_nav(2),
-            "calibrate" | "calib" | "mesh" => ui.set_active_nav(3),
-            "system" | "wifi" | "settings" | "diag" | "macros" => ui.set_active_nav(4),
+            "menu" => { ui.set_active_nav(3); ui.set_menu_page(-1); }
+            "calibrate" | "calib" | "mesh" => { ui.set_active_nav(3); ui.set_menu_page(0); }
+            "system" | "wifi" | "settings" | "diag" | "macros" => { ui.set_active_nav(3); ui.set_menu_page(10); }
             _ => {}
         }
     }
     if let Some(ref sub) = opts.subtab {
-        let idx = sub.parse::<i32>().ok().or_else(|| match (ui.get_active_nav(), sub.as_str()) {
+        let idx = sub.parse::<i32>().ok().or_else(|| match (screen_group(ui), sub.as_str()) {
             (1, "internal" | "local") => Some(0),
             (1, "usb") => Some(1),
             (1, "history") => Some(2),
@@ -1176,11 +1268,11 @@ fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
             _ => None,
         });
         if let Some(idx) = idx {
-            match ui.get_active_nav() {
+            match screen_group(ui) {
                 1 => ui.set_files_subtab(idx),
                 2 => ui.set_control_subtab(idx),
-                3 => ui.set_calib_subtab(idx),
-                4 => ui.set_system_subtab(idx),
+                3 => ui.set_menu_page(idx),
+                4 => ui.set_menu_page(10 + idx),
                 _ => {}
             }
         }
@@ -1259,7 +1351,7 @@ pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
             move |delta| {
                 if let Some(u) = ui_swipe.upgrade() {
                     let cur = u.get_active_nav();
-                    let next = (cur + delta).clamp(0, 4);
+                    let next = (cur + delta).clamp(0, 3);
                     if next != cur {
                         ctrl_swipe.borrow_mut().notify_touch();
                         u.set_active_nav(next);
@@ -1305,7 +1397,24 @@ mod touch_tests {
     fn portrait_controls_dispatch_the_expected_actions() {
         let window = HeadlessPlatform::install();
         let ui = AtelierWindow::new().unwrap();
-        let ctrl = Rc::new(RefCell::new(AppController::new_simulated(&LaunchOptions::default())));
+        // A real G-code on the simulated USB stick exercises the toolpath previews.
+        let usb = std::env::temp_dir().join(format!("atelier-touch-{}", std::process::id()));
+        std::fs::create_dir_all(&usb).unwrap();
+        let mut cube = String::from("G90\nM83\n; filament_colour = #F2754E\n; filament_type = PETG\n");
+        for layer in 0..40 {
+            let z = 0.2 + layer as f32 * 0.2;
+            cube += &format!("G1 Z{z}\nG0 X100 Y100\nG1 X120 E1\nG1 Y120 E1\nG1 X100 E1\nG1 Y100 E1\n");
+            // Solid bottom and top layers, like a slicer would print.
+            if layer < 3 || layer >= 37 {
+                for row in 0..25 {
+                    let y = 100.4 + row as f32 * 0.8;
+                    cube += &format!("G0 X100.4 Y{y}\nG1 X119.6 E0.5\n");
+                }
+            }
+        }
+        std::fs::write(usb.join("cube.gcode"), cube).unwrap();
+        let opts = LaunchOptions { usb_dir: Some(usb.clone()), ..LaunchOptions::default() };
+        let ctrl = Rc::new(RefCell::new(AppController::new_simulated(&opts)));
         let cache = Rc::new(RefCell::new(SyncCache::default()));
         ui.set_animations_enabled(false);
         wire_callbacks(&ui, ctrl.clone(), cache.clone());
@@ -1325,61 +1434,114 @@ mod touch_tests {
             }
         };
 
-        tap(80., 450.);
+        // Layout: 40 px status bar, 384 px workspace (10 px gutter), 56 px dock with four tabs.
+        tap(103., 450.);
         assert_eq!(ui.get_active_nav(), 1);
         tap(90., 190.);
         preview("detail.png");
-        tap(240., 116.);
+        tap(37., 387.);
         assert_eq!(ui.get_confirm_kind(), 2);
         assert_eq!(ui.get_pending_delete_name().as_str(), ctrl.borrow().snapshot().internal_files[1].name);
         preview("confirm.png");
-        tap(75., 327.);
+        tap(75., 430.);
         assert_eq!(ui.get_confirm_kind(), 0);
         assert_eq!(ctrl.borrow().snapshot().internal_files.len(), 4);
 
-        tap(80., 116.);
+        // Opening a file asks the worker for a 150 px render ahead of list thumbnails.
+        let id = ctrl.borrow().snapshot().usb_files[0].id.clone();
+        ui.set_files_subtab(1);
+        tap(90., 170.);
+        let started = std::time::Instant::now();
+        while ui.get_detail_image_id().is_empty() && started.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+            sync_snapshot(&ui, &ctrl.borrow().snapshot(), &mut cache.borrow_mut(), false);
+        }
+        assert_eq!(ui.get_detail_image_id().as_str(), id);
+        assert_eq!(ui.get_detail_image().size().width, 150);
+        preview("usb-detail.png");
+        tap(42., 82.);
+        assert!(ui.get_detail_image_id().is_empty());
+        ui.set_files_subtab(0);
+
+        tap(42., 82.);
         tap(90., 190.);
         preview("reopened.png");
-        tap(120., 380.);
+        tap(160., 387.);
         assert_eq!(ui.get_active_nav(), 0);
         assert_eq!(ui.get_job_name().as_str(), "Voron_Cube_PETG.gcode");
         ui.invoke_pick_scenario("ready".into());
         ui.invoke_clear_banner();
 
+        // The menu tab opens the hub; a tile opens a page; the header goes back.
+        tap(235., 450.);
+        assert_eq!(ui.get_active_nav(), 3);
+        assert_eq!(ui.get_menu_page(), -1);
+        tap(70., 106.);
+        assert_eq!(ui.get_menu_page(), 0);
+        // Saving restarts Klipper, so the page asks first; "No" sends nothing.
+        tap(200., 391.);
+        assert_eq!(ui.get_confirm_kind(), 7);
+        preview("save.png");
+        tap(75., 430.);
+        assert_eq!(ui.get_confirm_kind(), 0);
+        tap(32., 72.);
+        assert_eq!(ui.get_menu_page(), -1);
+
+        // The address in the status bar opens the network page.
         tap(140., 20.);
-        assert_eq!(ui.get_active_nav(), 4);
-        tap(96., 201.);
+        assert_eq!(ui.get_active_nav(), 3);
+        assert_eq!(ui.get_menu_page(), 10);
+        // The QR code opens over the page and any tap closes it again.
+        tap(212., 387.);
+        preview("qr.png");
+        assert!(!ui.get_wifi_pwd_open());
+        tap(136., 200.);
+        tap(96., 230.);
         assert!(ui.get_wifi_pwd_open());
         let password = Rc::new(RefCell::new(String::new()));
         let output = password.clone();
         ui.on_connect_wifi(move |_, pwd| *output.borrow_mut() = pwd.to_string());
         preview("keyboard.png");
-        tap(24., 192.);
-        tap(130., 133.);
-        tap(61., 192.);
-        tap(220., 133.);
+        tap(24., 190.);
+        tap(130., 141.);
+        tap(61., 190.);
+        tap(220., 141.);
         preview("symbols.png");
         tap(24., 180.);
-        tap(142., 405.);
+        tap(159., 395.);
         tap(61., 180.);
-        tap(193., 450.);
+        tap(190., 447.);
         assert_eq!(password.borrow().as_str(), "aB2");
         assert!(!ui.get_wifi_pwd_open());
 
         ui.invoke_pick_scenario("printing".into());
-        tap(24., 450.);
+        tap(37., 450.);
         assert_eq!(ui.get_state_code(), 3);
-        tap(191., 195.);
-        preview("tune.png");
-        tap(240., 241.);
+        tap(47., 267.);
+        tap(230., 324.);
         assert_eq!(ui.get_job_speed_pct(), 110);
-        tap(83., 386.);
+        // Holding + repeats the step after 450 ms; releasing adds nothing extra.
+        let (position, button) = (LogicalPosition::new(230., 324.), PointerEventButton::Left);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            slint::platform::update_timers_and_animations();
+        }
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        slint::platform::update_timers_and_animations();
+        let held = ui.get_job_speed_pct();
+        assert!((130..=160).contains(&held), "speed after hold: {held}");
+        tap(14., 324.);
+        assert_eq!(ui.get_job_speed_pct(), held - 10);
+        preview("tune.png");
+        tap(80., 387.);
         assert_eq!(ui.get_state_code(), 4);
         ui.invoke_clear_banner();
-        tap(215., 386.);
+        tap(212., 387.);
         assert_eq!(ui.get_confirm_kind(), 1);
         tap(231., 20.);
         assert_eq!(ui.get_state_code(), 8);
         assert_eq!(ui.get_confirm_kind(), 0);
+        let _ = std::fs::remove_dir_all(&usb);
     }
 }

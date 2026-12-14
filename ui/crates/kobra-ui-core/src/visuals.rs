@@ -199,7 +199,7 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
 
     let (bg_top, bg_bot, grid_col) = match theme {
         VisualTheme::AtelierLight => ([241, 236, 226], [229, 221, 208], [186, 177, 162, 110]),
-        VisualTheme::AtelierDark => ([28, 43, 57], [10, 18, 27], [80, 128, 154, 145]),
+        VisualTheme::AtelierDark => ([38, 45, 55], [22, 27, 34], [74, 86, 100, 140]),
         VisualTheme::TelemetryDark => ([16, 24, 34], [10, 15, 22], [44, 72, 102, 120]),
         VisualTheme::KineticDark => ([30, 33, 50], [20, 22, 34], [76, 82, 118, 110]),
     };
@@ -330,10 +330,14 @@ pub fn render_qr_code(url: &str, size: u32, fg: [u8; 3], bg: [u8; 3]) -> Image {
     let h = size as usize;
     let mut raw = vec![0u8; w * h * 4];
 
+    // Whole pixels per module keep every module the same width, which phone
+    // cameras decode more reliably than a stretched code.
+    let cell = (w / total).max(1);
+    let offset = w.saturating_sub(cell * total) / 2;
     for y in 0..h {
-        let my = y * total / h;
+        let my = y.wrapping_sub(offset) / cell;
         for x in 0..w {
-            let mx = x * total / w;
+            let mx = x.wrapping_sub(offset) / cell;
             let is_dark = if mx >= quiet && mx < quiet + modules && my >= quiet && my < quiet + modules {
                 code[(mx - quiet, my - quiet)] == qrcode::Color::Dark
             } else {
@@ -377,7 +381,7 @@ pub fn render_bed_mesh_heatmap(
 
     let empty_bg = match theme {
         VisualTheme::AtelierLight => [234, 228, 217],
-        VisualTheme::AtelierDark => [25, 36, 49],
+        VisualTheme::AtelierDark => [26, 31, 38],
         VisualTheme::TelemetryDark => [15, 22, 32],
         VisualTheme::KineticDark => [28, 31, 46],
     };
@@ -430,7 +434,7 @@ pub fn render_bed_mesh_heatmap(
         }
     }
     let (c_low, c_mid, c_high) = match theme {
-        VisualTheme::AtelierDark => ([61, 136, 233], [41, 203, 183], [255, 151, 80]),
+        VisualTheme::AtelierDark => ([99, 185, 255], [82, 224, 155], [255, 139, 74]),
         _ => ([52, 134, 242], [46, 211, 140], [255, 107, 53]),
     };
 
@@ -491,107 +495,6 @@ pub fn render_bed_mesh_heatmap(
             fill_rect(&mut raw, w, h, gx - r_px, gy - r_px, r_px * 2 + 1, r_px * 2 + 1, dot_col);
         }
     }
-
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
-    buffer.make_mut_bytes().copy_from_slice(&raw);
-    Image::from_rgba8(buffer)
-}
-
-/// Live dual-channel temperature history chart (Extruder + Bed + target reference lines).
-pub fn render_thermal_chart(
-    ext_hist: &[f32],
-    bed_hist: &[f32],
-    ext_target: f32,
-    bed_target: f32,
-    width: u32,
-    height: u32,
-    theme: VisualTheme,
-) -> Image {
-    let w = width as usize;
-    let h = height as usize;
-    let mut raw = vec![0u8; w * h * 4];
-
-    let (bg, grid_col, ext_col, bed_col) = match theme {
-        VisualTheme::AtelierLight => (
-            [250, 247, 242],
-            [222, 214, 200, 160],
-            [232, 84, 30, 255],
-            [37, 99, 235, 255],
-        ),
-        VisualTheme::AtelierDark => (
-            [25, 36, 49],
-            [52, 72, 90, 160],
-            [255, 164, 105, 255],
-            [129, 189, 255, 255],
-        ),
-        VisualTheme::TelemetryDark => (
-            [13, 19, 28],
-            [32, 46, 64, 180],
-            [255, 149, 0, 255],
-            [0, 212, 255, 255],
-        ),
-        VisualTheme::KineticDark => (
-            [24, 26, 38],
-            [48, 52, 74, 170],
-            [255, 107, 74, 255],
-            [20, 184, 166, 255],
-        ),
-    };
-
-    for y in 0..h {
-        for x in 0..w {
-            let idx = (y * w + x) * 4;
-            raw[idx] = bg[0];
-            raw[idx + 1] = bg[1];
-            raw[idx + 2] = bg[2];
-            raw[idx + 3] = 255;
-        }
-    }
-
-    let max_temp = 260.0f32;
-    let pad_x = 4.0f32;
-    let pad_y = 5.0f32;
-    let plot_w = (w as f32 - pad_x * 2.0).max(1.0);
-    let plot_h = (h as f32 - pad_y * 2.0).max(1.0);
-
-    let y_for = |t: f32| -> f32 { pad_y + plot_h * (1.0 - (t / max_temp).clamp(0.0, 1.0)) };
-
-    // Horizontal reference grid lines (50, 100, 150, 200, 250 C)
-    for step in [50.0, 100.0, 150.0, 200.0, 250.0] {
-        let gy = y_for(step);
-        draw_line_aa(&mut raw, w, h, pad_x, gy, pad_x + plot_w, gy, 0.8, grid_col);
-    }
-
-    // Target dashed lines
-    for (target, col) in [(ext_target, ext_col), (bed_target, bed_col)] {
-        if target > 1.0 {
-            let ty = y_for(target);
-            let mut x = pad_x;
-            while x < pad_x + plot_w {
-                let x2 = (x + 5.0).min(pad_x + plot_w);
-                draw_line_aa(&mut raw, w, h, x, ty, x2, ty, 1.0, [col[0], col[1], col[2], 125]);
-                x += 9.0;
-            }
-        }
-    }
-
-    // Curves
-    let draw_series = |raw: &mut [u8], data: &[f32], col: [u8; 4]| {
-        if data.len() < 2 {
-            return;
-        }
-        let n = data.len();
-        for i in 0..(n - 1) {
-            let x0 = pad_x + (i as f32 / (n - 1) as f32) * plot_w;
-            let y0 = y_for(data[i]);
-            let x1 = pad_x + ((i + 1) as f32 / (n - 1) as f32) * plot_w;
-            let y1 = y_for(data[i + 1]);
-            draw_line_aa(raw, w, h, x0, y0, x1, y1, 1.8, col);
-        }
-    };
-
-    draw_series(&mut raw, bed_hist, bed_col);
-    draw_series(&mut raw, ext_hist, ext_col);
 
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     buffer.make_mut_bytes().copy_from_slice(&raw);

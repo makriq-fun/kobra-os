@@ -173,8 +173,6 @@ pub struct ThermalState {
     pub bed_current: f32,
     pub bed_target: f32,
     pub bed_power: f32,
-    pub extruder_history: Vec<f32>,
-    pub bed_history: Vec<f32>,
 }
 
 #[derive(Debug, Clone)]
