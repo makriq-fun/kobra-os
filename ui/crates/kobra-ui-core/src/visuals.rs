@@ -199,7 +199,7 @@ pub fn render_thumbnail(kind: ThumbnailKind, theme: VisualTheme, size: u32) -> I
 
     let (bg_top, bg_bot, grid_col) = match theme {
         VisualTheme::AtelierLight => ([241, 236, 226], [229, 221, 208], [186, 177, 162, 110]),
-        VisualTheme::AtelierDark => ([28, 43, 57], [10, 18, 27], [80, 128, 154, 145]),
+        VisualTheme::AtelierDark => ([38, 45, 55], [22, 27, 34], [74, 86, 100, 140]),
         VisualTheme::TelemetryDark => ([16, 24, 34], [10, 15, 22], [44, 72, 102, 120]),
         VisualTheme::KineticDark => ([30, 33, 50], [20, 22, 34], [76, 82, 118, 110]),
     };
@@ -377,7 +377,7 @@ pub fn render_bed_mesh_heatmap(
 
     let empty_bg = match theme {
         VisualTheme::AtelierLight => [234, 228, 217],
-        VisualTheme::AtelierDark => [25, 36, 49],
+        VisualTheme::AtelierDark => [26, 31, 38],
         VisualTheme::TelemetryDark => [15, 22, 32],
         VisualTheme::KineticDark => [28, 31, 46],
     };
@@ -430,7 +430,7 @@ pub fn render_bed_mesh_heatmap(
         }
     }
     let (c_low, c_mid, c_high) = match theme {
-        VisualTheme::AtelierDark => ([61, 136, 233], [41, 203, 183], [255, 151, 80]),
+        VisualTheme::AtelierDark => ([99, 185, 255], [82, 224, 155], [255, 139, 74]),
         _ => ([52, 134, 242], [46, 211, 140], [255, 107, 53]),
     };
 
@@ -519,10 +519,10 @@ pub fn render_thermal_chart(
             [37, 99, 235, 255],
         ),
         VisualTheme::AtelierDark => (
-            [25, 36, 49],
-            [52, 72, 90, 160],
-            [255, 164, 105, 255],
-            [129, 189, 255, 255],
+            [26, 31, 38],
+            [46, 54, 64, 160],
+            [255, 139, 74, 255],
+            [99, 185, 255, 255],
         ),
         VisualTheme::TelemetryDark => (
             [13, 19, 28],

@@ -561,7 +561,7 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     ui.set_mainsail_url(url.clone().into());
     if cache.qr_url != url {
         cache.qr_url = url.clone();
-        ui.set_qr_image(render_qr_code(&url, 120, [14, 16, 20], [244, 246, 250]));
+        ui.set_qr_image(render_qr_code(&url, 104, [14, 16, 20], [244, 246, 250]));
     }
     let w_key: String = snap
         .network
@@ -1143,19 +1143,29 @@ fn wire_callbacks(ui: &AtelierWindow, ctrl: SharedController, cache: Rc<RefCell<
     }
 }
 
+/// Screen group used by `--subtab`: 0..2 are tabs, 3 the calibration pages and
+/// 4 the system pages of the menu (the old fourth and fifth tabs).
+fn screen_group(ui: &AtelierWindow) -> i32 {
+    match (ui.get_active_nav(), ui.get_menu_page()) {
+        (3, p) if p >= 10 => 4,
+        (n, _) => n,
+    }
+}
+
 fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
     if let Some(ref scr) = opts.screen {
         match scr.as_str() {
             "home" | "studio" => ui.set_active_nav(0),
             "files" => ui.set_active_nav(1),
             "control" | "motion" | "filament" => ui.set_active_nav(2),
-            "calibrate" | "calib" | "mesh" => ui.set_active_nav(3),
-            "system" | "wifi" | "settings" | "diag" | "macros" => ui.set_active_nav(4),
+            "menu" => { ui.set_active_nav(3); ui.set_menu_page(-1); }
+            "calibrate" | "calib" | "mesh" => { ui.set_active_nav(3); ui.set_menu_page(0); }
+            "system" | "wifi" | "settings" | "diag" | "macros" => { ui.set_active_nav(3); ui.set_menu_page(10); }
             _ => {}
         }
     }
     if let Some(ref sub) = opts.subtab {
-        let idx = sub.parse::<i32>().ok().or_else(|| match (ui.get_active_nav(), sub.as_str()) {
+        let idx = sub.parse::<i32>().ok().or_else(|| match (screen_group(ui), sub.as_str()) {
             (1, "internal" | "local") => Some(0),
             (1, "usb") => Some(1),
             (1, "history") => Some(2),
@@ -1176,11 +1186,11 @@ fn apply_initial_screen(ui: &AtelierWindow, opts: &LaunchOptions) {
             _ => None,
         });
         if let Some(idx) = idx {
-            match ui.get_active_nav() {
+            match screen_group(ui) {
                 1 => ui.set_files_subtab(idx),
                 2 => ui.set_control_subtab(idx),
-                3 => ui.set_calib_subtab(idx),
-                4 => ui.set_system_subtab(idx),
+                3 => ui.set_menu_page(idx),
+                4 => ui.set_menu_page(10 + idx),
                 _ => {}
             }
         }
@@ -1259,7 +1269,7 @@ pub fn run(opts: LaunchOptions) -> Result<(), Box<dyn std::error::Error>> {
             move |delta| {
                 if let Some(u) = ui_swipe.upgrade() {
                     let cur = u.get_active_nav();
-                    let next = (cur + delta).clamp(0, 4);
+                    let next = (cur + delta).clamp(0, 3);
                     if next != cur {
                         ctrl_swipe.borrow_mut().notify_touch();
                         u.set_active_nav(next);
@@ -1325,58 +1335,70 @@ mod touch_tests {
             }
         };
 
-        tap(80., 450.);
+        // Layout: 40 px status bar, 384 px workspace (10 px gutter), 56 px dock with four tabs.
+        tap(103., 450.);
         assert_eq!(ui.get_active_nav(), 1);
         tap(90., 190.);
         preview("detail.png");
-        tap(240., 116.);
+        tap(37., 387.);
         assert_eq!(ui.get_confirm_kind(), 2);
         assert_eq!(ui.get_pending_delete_name().as_str(), ctrl.borrow().snapshot().internal_files[1].name);
         preview("confirm.png");
-        tap(75., 327.);
+        tap(75., 430.);
         assert_eq!(ui.get_confirm_kind(), 0);
         assert_eq!(ctrl.borrow().snapshot().internal_files.len(), 4);
 
-        tap(80., 116.);
+        tap(42., 82.);
         tap(90., 190.);
         preview("reopened.png");
-        tap(120., 380.);
+        tap(160., 387.);
         assert_eq!(ui.get_active_nav(), 0);
         assert_eq!(ui.get_job_name().as_str(), "Voron_Cube_PETG.gcode");
         ui.invoke_pick_scenario("ready".into());
         ui.invoke_clear_banner();
 
+        // The menu tab opens the hub; a tile opens a page; the header goes back.
+        tap(235., 450.);
+        assert_eq!(ui.get_active_nav(), 3);
+        assert_eq!(ui.get_menu_page(), -1);
+        tap(70., 106.);
+        assert_eq!(ui.get_menu_page(), 0);
+        tap(32., 72.);
+        assert_eq!(ui.get_menu_page(), -1);
+
+        // The address in the status bar opens the network page.
         tap(140., 20.);
-        assert_eq!(ui.get_active_nav(), 4);
-        tap(96., 201.);
+        assert_eq!(ui.get_active_nav(), 3);
+        assert_eq!(ui.get_menu_page(), 10);
+        tap(96., 230.);
         assert!(ui.get_wifi_pwd_open());
         let password = Rc::new(RefCell::new(String::new()));
         let output = password.clone();
         ui.on_connect_wifi(move |_, pwd| *output.borrow_mut() = pwd.to_string());
         preview("keyboard.png");
-        tap(24., 192.);
-        tap(130., 133.);
-        tap(61., 192.);
-        tap(220., 133.);
+        tap(24., 190.);
+        tap(130., 141.);
+        tap(61., 190.);
+        tap(220., 141.);
         preview("symbols.png");
         tap(24., 180.);
-        tap(142., 405.);
+        tap(159., 395.);
         tap(61., 180.);
-        tap(193., 450.);
+        tap(190., 447.);
         assert_eq!(password.borrow().as_str(), "aB2");
         assert!(!ui.get_wifi_pwd_open());
 
         ui.invoke_pick_scenario("printing".into());
-        tap(24., 450.);
+        tap(37., 450.);
         assert_eq!(ui.get_state_code(), 3);
-        tap(191., 195.);
+        tap(47., 267.);
         preview("tune.png");
-        tap(240., 241.);
+        tap(230., 324.);
         assert_eq!(ui.get_job_speed_pct(), 110);
-        tap(83., 386.);
+        tap(80., 387.);
         assert_eq!(ui.get_state_code(), 4);
         ui.invoke_clear_banner();
-        tap(215., 386.);
+        tap(212., 387.);
         assert_eq!(ui.get_confirm_kind(), 1);
         tap(231., 20.);
         assert_eq!(ui.get_state_code(), 8);

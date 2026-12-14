@@ -10,33 +10,43 @@ export global AtelierTheme {
     out property <string> font-mono: "JetBrains Mono";
     // Ensures EmbedForSoftwareRenderer pre-rasterizes full Cyrillic & technical symbols
     // used by dynamic Rust strings (i18n, Klipper errors, filenames, Wi-Fi SSIDs).
-    out property <string> _embedded-glyphs: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°×•—–…←→↑↓±²³µ✓✕№«»";
+    out property <string> _embedded-glyphs: "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя°×•—–…←→↑↓±²³µ✓✕№«»Δ·●○";
 
-    // The primary fill always takes dark text. Orange and blue identify heaters.
-    out property <color> bg: #0B1017;
-    out property <color> rail: #131B25;
-    out property <color> surface: #192431;
-    out property <color> surface-alt: #2B3B4D;
-    out property <color> well: #101922;
-    out property <color> border: #314354;
-    out property <color> border-strong: #506579;
+    // Atelier Graphite. Tuned for the 4.3" TN panel: solid fills, strong luminance steps,
+    // no hairlines below 1px and no low-contrast grey-on-grey text. Chartreuse marks the
+    // primary action, orange is always the nozzle, blue is always the bed.
+    out property <color> bg: #0C0F13;
+    out property <color> rail: #12161B;
+    out property <color> surface: #1A1F26;
+    out property <color> surface-alt: #262D36;
+    out property <color> surface-hi: #343D48;
+    out property <color> well: #10141A;
+    out property <color> border: #2E3640;
+    out property <color> border-strong: #4A5562;
 
-    out property <color> ink: #F5F9FF;
-    out property <color> ink-muted: #BECDDE;
-    out property <color> ink-subtle: #99ACC2;
-    out property <color> accent: #52EDCE;
-    out property <color> accent-press: #31BEAB;
-    out property <color> accent-soft: #173F41;
-    out property <color> on-accent: #042422;
-    out property <color> hot: #FFA469;
-    out property <color> cobalt: #81BDFF;
-    out property <color> cobalt-press: #589CE7;
-    out property <color> emerald: #67E9B0;
-    out property <color> amber: #FFCF67;
-    out property <color> crimson: #D33148;
-    out property <color> crimson-press: #AE2037;
-    out property <color> crimson-border: #FF8590;
-    out property <color> toast-bg: #263649;
+    out property <color> ink: #F3F6F8;
+    out property <color> ink-muted: #B2BCC7;
+    out property <color> ink-subtle: #808C99;
+    out property <color> accent: #C9F04A;
+    out property <color> accent-press: #A6CB2C;
+    out property <color> accent-soft: #283214;
+    out property <color> on-accent: #121707;
+    out property <color> hot: #FF8B4A;
+    out property <color> hot-soft: #3A2418;
+    out property <color> cobalt: #63B9FF;
+    out property <color> cobalt-press: #3F97E0;
+    out property <color> cobalt-soft: #172A3B;
+    out property <color> emerald: #52E09B;
+    out property <color> amber: #FFC54D;
+    out property <color> amber-soft: #3A2F14;
+    out property <color> crimson: #E1354D;
+    out property <color> crimson-press: #B52238;
+    out property <color> crimson-border: #FF8C98;
+    out property <color> crimson-soft: #3B161D;
+    out property <color> toast-bg: #262D36;
+
+    out property <length> radius: 12px;
+    out property <length> gutter: 10px;
 }
 
 export struct FileItemData {

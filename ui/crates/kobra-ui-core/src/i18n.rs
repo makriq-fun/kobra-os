@@ -195,7 +195,7 @@ impl Strings {
             lang: Language::Ru,
             nav_home: "Обзор",
             nav_files: "Файлы",
-            nav_control: "Управл.",
+            nav_control: "Пульт",
             nav_filament: "Пластик",
             nav_calibrate: "Калибр.",
             nav_system: "Система",

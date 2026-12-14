@@ -1,5 +1,22 @@
 import { AtelierTheme, ProfileItemData } from "theme.slint";
-import { AtelierCard, TactileButton, SegmentedPill, StepperRow } from "components.slint";
+import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill, StepperRow, ProgressBar } from "components.slint";
+
+component AxisReadout inherits Rectangle {
+    in property <string> axis;
+    in property <string> value;
+    in property <bool> homed;
+    border-radius: 10px;
+    background: AtelierTheme.surface;
+    HorizontalLayout {
+        alignment: center; spacing: 6px;
+        Text { text: root.axis; font-size: 12px; font-weight: 700; color: AtelierTheme.ink-subtle; vertical-alignment: center; }
+        Text { text: root.value; font-family: AtelierTheme.font-mono; font-size: 15px; font-weight: 700; color: root.homed ? AtelierTheme.ink : AtelierTheme.amber; vertical-alignment: center; }
+    }
+}
+
+component JogKey inherits TactileButton {
+    font-size: 18px;
+}
 
 export component AtelierControlScreen inherits Rectangle {
     in-out property <int> sub-tab: 0; // 0=Axes, 1=Filament, 2=Profiles, 3=Heat
@@ -16,6 +33,7 @@ export component AtelierControlScreen inherits Rectangle {
     in property <string> ext-tgt;
     in property <string> bed-cur;
     in property <string> bed-tgt;
+    in property <image> thermal-chart;
     in property <int> part-fan-pct;
     in property <bool> hotend-fan-on;
     in property <bool> board-fan-on;
@@ -70,129 +88,153 @@ export component AtelierControlScreen inherits Rectangle {
     background: transparent;
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 7px;
+        padding: AtelierTheme.gutter;
+        spacing: 8px;
 
-        HorizontalLayout {
-            spacing: 4px; height: 36px;
-            SegmentedPill { label: root.lbl-axes; active: root.sub-tab == 0; width: 46px; clicked => { root.sub-tab = 0; } }
-            SegmentedPill { label: root.is-ru ? "Нагрев" : "Heat"; active: root.sub-tab == 3; width: 56px; clicked => { root.sub-tab = 3; } }
-            SegmentedPill { label: root.lbl-filament; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
-            SegmentedPill { label: root.lbl-profiles; active: root.sub-tab == 2; horizontal-stretch: 1; clicked => { root.sub-tab = 2; } }
+        SegmentTrack {
+            SegmentedPill { label: root.lbl-axes; font-size: 12px; active: root.sub-tab == 0; horizontal-stretch: 1; clicked => { root.sub-tab = 0; } }
+            SegmentedPill { label: root.is-ru ? "Нагрев" : "Heat"; font-size: 12px; active: root.sub-tab == 3; horizontal-stretch: 1; clicked => { root.sub-tab = 3; } }
+            SegmentedPill { label: root.lbl-filament; font-size: 12px; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
+            SegmentedPill { label: root.lbl-profiles; font-size: 12px; active: root.sub-tab == 2; horizontal-stretch: 1; clicked => { root.sub-tab = 2; } }
         }
 
+        // ------------------------------------------------------------- axes
         if root.sub-tab == 0 : VerticalLayout {
-            vertical-stretch: 1; spacing: 7px;
-            AtelierCard {
-                height: 44px;
-                HorizontalLayout {
-                    padding: 6px;
-                    for axis in ["X " + root.pos-x, "Y " + root.pos-y, "Z " + root.pos-z] : Text {
-                        text: axis; font-family: AtelierTheme.font-mono; font-size: 13px; font-weight: 700;
-                        color: root.homed-xyz ? AtelierTheme.ink : AtelierTheme.amber;
-                        vertical-alignment: center; horizontal-alignment: center;
-                    }
+            vertical-stretch: 1; spacing: 8px;
+            HorizontalLayout {
+                height: 40px; spacing: 6px;
+                AxisReadout { axis: "X"; value: root.pos-x; homed: root.homed-xyz; horizontal-stretch: 1; }
+                AxisReadout { axis: "Y"; value: root.pos-y; homed: root.homed-xyz; horizontal-stretch: 1; }
+                AxisReadout { axis: "Z"; value: root.pos-z; homed: root.homed-xyz; horizontal-stretch: 1; }
+            }
+            if root.motion-locked : Rectangle {
+                height: 40px; border-radius: 10px; background: AtelierTheme.amber-soft;
+                Text {
+                    text: root.is-ru ? "Оси заблокированы во время печати" : "Motion locked while printing";
+                    color: AtelierTheme.amber; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
                 }
             }
-            HorizontalLayout {
-                height: 36px; spacing: 4px;
+            if !root.motion-locked : SegmentTrack {
                 for step[i] in ["0.1", "1", "10", "50"] : SegmentedPill {
                     label: step + (root.is-ru ? " мм" : " mm"); active: root.step-idx == i;
                     horizontal-stretch: 1; clicked => { root.step-idx = i; }
                 }
             }
+            // XY cross with home-all in the centre; the lower corners hold the rarer
+            // actions so the arrows keep their full size. Z lives in its own column.
             HorizontalLayout {
                 vertical-stretch: 1; spacing: 10px;
                 VerticalLayout {
-                    horizontal-stretch: 1; spacing: 5px;
+                    horizontal-stretch: 1; spacing: 6px;
                     HorizontalLayout {
-                        alignment: center; vertical-stretch: 1;
-                        TactileButton { label: "Y+"; font-size: 17px; width: 58px; enabled: !root.motion-locked; clicked => { root.jog("Y", root.current-step); } }
+                        spacing: 6px; vertical-stretch: 1;
+                        Rectangle { horizontal-stretch: 1; }
+                        JogKey { label: "Y+"; horizontal-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Y", root.current-step); } }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                     HorizontalLayout {
-                        spacing: 5px; vertical-stretch: 1;
-                        TactileButton { label: "X−"; font-size: 17px; width: 58px; enabled: !root.motion-locked; clicked => { root.jog("X", -root.current-step); } }
+                        spacing: 6px; vertical-stretch: 1;
+                        JogKey { label: "X−"; horizontal-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("X", -root.current-step); } }
                         TactileButton {
-                            icon: @image-url("../../../assets/icons/home.svg"); has-icon: true;
-                            label: "XYZ"; font-size: 11px; width: 58px; enabled: !root.motion-locked; primary: true;
+                            icon: @image-url("../../../assets/icons/home.svg"); has-icon: true; icon-size: 20px; vertical: true;
+                            label: "XYZ"; font-size: 11px; horizontal-stretch: 1; enabled: !root.motion-locked; primary: true;
                             clicked => { root.home-all(); }
                         }
-                        TactileButton { label: "X+"; font-size: 17px; width: 58px; enabled: !root.motion-locked; clicked => { root.jog("X", root.current-step); } }
+                        JogKey { label: "X+"; horizontal-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("X", root.current-step); } }
                     }
                     HorizontalLayout {
-                        alignment: center; vertical-stretch: 1;
-                        TactileButton { label: "Y−"; font-size: 17px; width: 58px; enabled: !root.motion-locked; clicked => { root.jog("Y", -root.current-step); } }
+                        spacing: 6px; vertical-stretch: 1;
+                        TactileButton {
+                            icon: @image-url("../../../assets/icons/home.svg"); has-icon: true; icon-size: 16px; vertical: true;
+                            label: "XY"; font-size: 11px; quiet: true; horizontal-stretch: 1; enabled: !root.motion-locked;
+                            clicked => { root.home-xy(); }
+                        }
+                        JogKey { label: "Y−"; horizontal-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Y", -root.current-step); } }
+                        TactileButton {
+                            icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; icon-size: 16px; vertical: true;
+                            label: root.is-ru ? "Моторы" : "Motors"; font-size: 10px; quiet: true; horizontal-stretch: 1;
+                            enabled: root.motors-on && !root.motion-locked;
+                            clicked => { root.motors-off(); }
+                        }
                     }
                 }
                 VerticalLayout {
-                    width: 62px; spacing: 5px;
-                    TactileButton { label: "Z+"; font-size: 17px; secondary-accent: true; vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Z", root.current-step); } }
-                    TactileButton { label: "Z"; has-icon: true; icon: @image-url("../../../assets/icons/home.svg"); vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.home-z(); } }
-                    TactileButton { label: "Z−"; font-size: 17px; secondary-accent: true; vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Z", -root.current-step); } }
+                    width: 64px; spacing: 6px;
+                    JogKey { label: "Z+"; secondary-accent: true; vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Z", root.current-step); } }
+                    TactileButton {
+                        label: "Z"; has-icon: true; icon: @image-url("../../../assets/icons/home.svg"); icon-size: 16px; vertical: true; font-size: 11px;
+                        vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.home-z(); }
+                    }
+                    JogKey { label: "Z−"; secondary-accent: true; vertical-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Z", -root.current-step); } }
                 }
-            }
-            if root.motion-locked : Text {
-                height: 44px; text: root.is-ru ? "Оси заблокированы во время печати" : "Motion locked during printing";
-                color: AtelierTheme.amber; font-size: 13px; horizontal-alignment: center; vertical-alignment: center;
-            }
-            if !root.motion-locked : HorizontalLayout {
-                spacing: 6px; height: 44px;
-                TactileButton { label: root.lbl-home-xy; width: 100px; clicked => { root.home-xy(); } }
-                TactileButton { label: root.is-ru ? "Отключить моторы" : "Disable motors"; horizontal-stretch: 1; enabled: root.motors-on; clicked => { root.motors-off(); } }
             }
         }
 
+        // ------------------------------------------------------------- heat
         if root.sub-tab == 3 : VerticalLayout {
             spacing: 8px; vertical-stretch: 1;
             StepperRow {
-                height: 52px; label: root.lbl-nozzle; value-text: root.ext-cur + " / " + root.ext-tgt + "°"; accent-color: AtelierTheme.hot;
+                label: root.lbl-nozzle; value-text: root.ext-cur + " → " + root.ext-tgt + "°"; accent-color: AtelierTheme.hot;
+                minus-label: "−10"; plus-label: "+10";
                 decrement => { root.delta-extruder(-10); } increment => { root.delta-extruder(10); }
             }
             StepperRow {
-                height: 52px; label: root.lbl-bed; value-text: root.bed-cur + " / " + root.bed-tgt + "°"; accent-color: AtelierTheme.cobalt;
+                label: root.lbl-bed; value-text: root.bed-cur + " → " + root.bed-tgt + "°"; accent-color: AtelierTheme.cobalt;
+                minus-label: "−5"; plus-label: "+5";
                 decrement => { root.delta-bed(-5); } increment => { root.delta-bed(5); }
             }
             StepperRow {
-                height: 52px; label: root.lbl-fan; value-text: root.part-fan-pct + "%";
+                label: root.lbl-fan; value-text: root.part-fan-pct + "%";
+                minus-label: "−25"; plus-label: "+25";
                 decrement => { root.delta-fan(-25); } increment => { root.delta-fan(25); }
             }
             AtelierCard {
                 vertical-stretch: 1;
-                HorizontalLayout {
-                    padding: 12px; spacing: 12px;
-                    VerticalLayout {
-                        alignment: center;
-                        Image { source: @image-url("../../../assets/icons/fan.svg"); width: 28px; height: 36px; colorize: AtelierTheme.cobalt; }
+                VerticalLayout {
+                    padding: 10px; spacing: 6px;
+                    HorizontalLayout {
+                        height: 16px; spacing: 10px;
+                        Text { text: "● " + root.lbl-nozzle; font-size: 11px; font-weight: 600; color: AtelierTheme.hot; }
+                        Text { text: "● " + root.lbl-bed; font-size: 11px; font-weight: 600; color: AtelierTheme.cobalt; horizontal-stretch: 1; }
+                        Text {
+                            text: (root.is-ru ? "Хотенд " : "Hotend ") + (root.hotend-fan-on ? "●" : "○") + (root.is-ru ? "  Плата " : "  Board ") + (root.board-fan-on ? "●" : "○");
+                            font-size: 11px; color: AtelierTheme.ink-muted;
+                        }
                     }
-                    VerticalLayout {
-                        alignment: center; spacing: 5px;
-                        Text { text: (root.is-ru ? "Хотенд   " : "Hotend   ") + (root.hotend-fan-on ? "ON" : "OFF"); font-size: 14px; color: AtelierTheme.ink; }
-                        Text { text: (root.is-ru ? "Плата     " : "Board     ") + (root.board-fan-on ? "ON" : "OFF"); font-size: 14px; color: AtelierTheme.ink; }
-                    }
+                    Image { source: root.thermal-chart; image-fit: fill; vertical-stretch: 1; min-height: 0px; }
                 }
             }
-            TactileButton { label: root.lbl-cooldown; height: 46px; secondary-accent: true; clicked => { root.cooldown(); } }
+            TactileButton {
+                label: root.lbl-cooldown; icon: @image-url("../../../assets/icons/snow.svg"); has-icon: true;
+                height: 50px; secondary-accent: true; font-size: 15px; clicked => { root.cooldown(); }
+            }
         }
 
-        // =====================================================================
-        // TAB 1: PORTRAIT FILAMENT STUDIO
-        // =====================================================================
+        // --------------------------------------------------------- filament
         if root.sub-tab == 1 : VerticalLayout {
             vertical-stretch: 1;
-            spacing: 7px;
+            spacing: 8px;
 
             AtelierCard {
-                height: 84px;
+                height: 100px;
                 VerticalLayout {
-                    padding: 9px;
-                    spacing: 6px;
+                    padding: 10px;
+                    spacing: 8px;
                     HorizontalLayout {
-                        Text { text: root.lbl-nozzle + ": " + root.ext-cur + "° / " + root.ext-tgt + "°C"; font-family: AtelierTheme.font-mono; font-size: 13px; font-weight: 700; color: AtelierTheme.hot; horizontal-stretch: 1; }
-                        Text { text: root.can-extrude ? "≥170° OK" : "<170°C"; font-family: AtelierTheme.font-mono; font-size: 10px; font-weight: 700; color: root.can-extrude ? AtelierTheme.emerald : AtelierTheme.amber; vertical-alignment: center; }
+                        spacing: 6px;
+                        Image { source: @image-url("../../../assets/icons/nozzle.svg"); width: 18px; height: 18px; y: 4px; colorize: AtelierTheme.hot; }
+                        Text { text: root.ext-cur + "° → " + root.ext-tgt + "°"; font-family: AtelierTheme.font-mono; font-size: 17px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        Rectangle {
+                            width: 74px; height: 24px; border-radius: 12px;
+                            background: root.can-extrude ? #173A2A : AtelierTheme.amber-soft;
+                            Text {
+                                text: root.can-extrude ? (root.is-ru ? "готово" : "ready") : "< 170°";
+                                font-size: 11px; font-weight: 700; color: root.can-extrude ? AtelierTheme.emerald : AtelierTheme.amber;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
                     }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        height: 36px;
+                    SegmentTrack {
                         for prof[idx] in root.profiles : SegmentedPill {
                             label: prof.name;
                             active: idx == root.active-profile-idx;
@@ -207,57 +249,42 @@ export component AtelierControlScreen inherits Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
                     padding: 16px;
-                    spacing: 12px;
+                    spacing: 14px;
                     alignment: center;
-                    Text { text: root.filament-status-text; font-family: AtelierTheme.font-sans; font-size: 13px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
-                    Rectangle {
-                        height: 10px; border-radius: 5px; background: AtelierTheme.well; clip: true;
-                        Rectangle { x: 0px; width: parent.width * (root.filament-progress / 100.0); height: 100%; border-radius: 5px; background: AtelierTheme.accent; animate width { duration: 180ms; } }
-                    }
-                    TactileButton { label: root.lbl-cancel; danger: true; height: 38px; clicked => { root.filament-cancel(); } }
+                    Text { text: root.filament-status-text; font-size: 15px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                    ProgressBar { height: 10px; value: root.filament-progress / 100.0; }
+                    TactileButton { label: root.lbl-cancel; quiet: true; tint: AtelierTheme.crimson-border; height: 48px; clicked => { root.filament-cancel(); } }
                 }
             }
 
             if root.filament-state-code == 0 : VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 7px;
-
-                AtelierCard {
-                    height: 106px;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
-                        TactileButton { label: root.lbl-load; icon: @image-url("../../../assets/icons/filament.svg"); has-icon: true; primary: true; vertical-stretch: 1; font-size: 13px; clicked => { root.filament-load(); } }
-                        TactileButton { label: root.lbl-unload; secondary-accent: true; vertical-stretch: 1; font-size: 13px; clicked => { root.filament-unload(); } }
-                    }
+                spacing: 8px;
+                TactileButton { label: root.lbl-load; icon: @image-url("../../../assets/icons/filament.svg"); has-icon: true; primary: true; height: 54px; font-size: 16px; clicked => { root.filament-load(); } }
+                TactileButton { label: root.lbl-unload; height: 50px; font-size: 15px; clicked => { root.filament-unload(); } }
+                Rectangle { vertical-stretch: 1; }
+                feed-hint := Text {
+                    text: !root.can-extrude ? root.lbl-cold-warn : (root.is-ru ? "РУЧНАЯ ПОДАЧА · 25 ММ" : "MANUAL FEED · 25 MM");
+                    font-size: 11px; font-weight: 700; color: root.can-extrude ? AtelierTheme.ink-subtle : AtelierTheme.amber;
+                    horizontal-alignment: center;
                 }
-
-                AtelierCard {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
-                        if !root.can-extrude : Text { text: root.lbl-cold-warn; font-size: 12px; color: AtelierTheme.amber; horizontal-alignment: center; }
-                        TactileButton { label: root.lbl-extrude + " +25 mm"; enabled: root.can-extrude; vertical-stretch: 1; clicked => { root.manual-extrude(25.0); } }
-                        TactileButton { label: root.lbl-retract + " −25 mm"; enabled: root.can-extrude; vertical-stretch: 1; clicked => { root.manual-extrude(-25.0); } }
-                    }
+                HorizontalLayout {
+                    spacing: 8px; height: 50px;
+                    TactileButton { label: "↑ " + root.lbl-retract; enabled: root.can-extrude; horizontal-stretch: 1; clicked => { root.manual-extrude(-25.0); } }
+                    TactileButton { label: "↓ " + root.lbl-extrude; enabled: root.can-extrude; horizontal-stretch: 1; clicked => { root.manual-extrude(25.0); } }
                 }
             }
         }
 
-        // =====================================================================
-        // TAB 2: PORTRAIT EDITABLE MATERIAL PROFILES
-        // =====================================================================
+        // --------------------------------------------------------- profiles
         if root.sub-tab == 2 : VerticalLayout {
             vertical-stretch: 1;
-            spacing: 7px;
+            spacing: 6px;
 
-            HorizontalLayout {
-                spacing: 5px;
-                height: 42px;
-                for prof[idx] in root.profiles : TactileButton {
+            SegmentTrack {
+                for prof[idx] in root.profiles : SegmentedPill {
                     label: prof.name;
-                    primary: idx == root.active-profile-idx;
+                    active: idx == root.active-profile-idx;
                     horizontal-stretch: 1;
                     clicked => { root.select-profile(idx); }
                 }
@@ -265,9 +292,10 @@ export component AtelierControlScreen inherits Rectangle {
 
             if root.active-profile-idx < root.profiles.length : VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 7px;
+                spacing: 6px;
 
                 StepperRow {
+                    height: 48px;
                     label: root.lbl-nozzle;
                     value-text: root.profiles[root.active-profile-idx].nozzle-temp + " °C";
                     accent-color: AtelierTheme.hot;
@@ -275,6 +303,7 @@ export component AtelierControlScreen inherits Rectangle {
                     increment => { root.edit-profile-delta(root.active-profile-idx, "nozzle", 5); }
                 }
                 StepperRow {
+                    height: 48px;
                     label: root.lbl-bed;
                     value-text: root.profiles[root.active-profile-idx].bed-temp + " °C";
                     accent-color: AtelierTheme.cobalt;
@@ -282,13 +311,15 @@ export component AtelierControlScreen inherits Rectangle {
                     increment => { root.edit-profile-delta(root.active-profile-idx, "bed", 5); }
                 }
                 StepperRow {
+                    height: 48px;
                     label: root.lbl-fan;
                     value-text: root.profiles[root.active-profile-idx].fan-pct + " %";
                     decrement => { root.edit-profile-delta(root.active-profile-idx, "fan", -10); }
                     increment => { root.edit-profile-delta(root.active-profile-idx, "fan", 10); }
                 }
                 StepperRow {
-                    label: "PA";
+                    height: 48px;
+                    label: "Pressure Advance";
                     value-text: root.profiles[root.active-profile-idx].pa-str;
                     decrement => { root.edit-profile-delta(root.active-profile-idx, "pa", -5); }
                     increment => { root.edit-profile-delta(root.active-profile-idx, "pa", 5); }
@@ -298,9 +329,10 @@ export component AtelierControlScreen inherits Rectangle {
 
                 TactileButton {
                     label: root.lbl-preheat + " " + root.profiles[root.active-profile-idx].name;
+                    icon: @image-url("../../../assets/icons/thermo.svg"); has-icon: true;
                     primary: true;
-                    height: 46px;
-                    font-size: 13px;
+                    height: 52px;
+                    font-size: 15px;
                     clicked => { root.apply-profile(root.active-profile-idx); }
                 }
             }

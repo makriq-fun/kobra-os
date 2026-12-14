@@ -1,0 +1,150 @@
+import { AtelierTheme } from "theme.slint";
+import { SectionLabel } from "components.slint";
+
+component MenuTile inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <image> icon;
+    in property <color> tint: AtelierTheme.ink-muted;
+    in property <bool> highlight: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    preferred-width: 100px;
+    border-radius: AtelierTheme.radius;
+    background: root.highlight ? (ta.pressed ? AtelierTheme.accent-press : AtelierTheme.accent)
+        : ta.pressed ? AtelierTheme.surface-alt : AtelierTheme.surface;
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px; padding-right: 6px; spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon; width: 22px; height: 22px;
+                colorize: root.highlight ? AtelierTheme.on-accent : !root.enabled ? AtelierTheme.ink-subtle : root.tint;
+            }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 1px; horizontal-stretch: 1;
+            Text {
+                text: root.title; font-size: 13px; font-weight: 700; overflow: elide;
+                color: root.highlight ? AtelierTheme.on-accent : root.enabled ? AtelierTheme.ink : AtelierTheme.ink-subtle;
+            }
+            Text {
+                text: root.detail; font-size: 11px; overflow: elide;
+                color: root.highlight ? AtelierTheme.on-accent : AtelierTheme.ink-subtle;
+            }
+        }
+    }
+}
+
+// Hub of the fourth tab. Calibration and system pages open from here, each with a
+// full-height page instead of the cramped five-way sub-tab strips of the old layout.
+export component AtelierMenuScreen inherits Rectangle {
+    in property <bool> is-ru;
+    in property <string> lbl-mesh;
+    in property <string> lbl-pid;
+    in property <string> lbl-shaper;
+    in property <string> lbl-save-config;
+    in property <string> lbl-macros;
+    in property <string> lbl-diag;
+
+    in property <bool> mesh-loaded;
+    in property <string> mesh-range;
+    in property <string> z-offset-str;
+    in property <string> pa-str;
+    in property <string> shaper-x-freq;
+    in property <string> shaper-y-freq;
+    in property <bool> unsaved-changes;
+    in property <bool> can-save;
+    in property <bool> wifi-connected;
+    in property <string> wifi-ssid;
+    in property <string> ip-address;
+    in property <int> brightness-pct;
+    in property <int> macro-count;
+    in property <string> slot-str;
+
+    callback open(int);
+    callback save-config();
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: AtelierTheme.gutter;
+        spacing: 6px;
+
+        SectionLabel { text: root.is-ru ? "КАЛИБРОВКА" : "CALIBRATION"; }
+        HorizontalLayout {
+            spacing: 8px; height: 58px;
+            MenuTile {
+                title: root.lbl-mesh; icon: @image-url("../../../assets/icons/calibrate.svg"); tint: AtelierTheme.emerald;
+                detail: root.mesh-loaded ? "Δ " + root.mesh-range : (root.is-ru ? "нет карты" : "no mesh");
+                horizontal-stretch: 1; clicked => { root.open(0); }
+            }
+            MenuTile {
+                title: root.is-ru ? "Z и PA" : "Z & PA"; icon: @image-url("../../../assets/icons/zoffset.svg"); tint: AtelierTheme.emerald;
+                detail: "Z " + root.z-offset-str;
+                horizontal-stretch: 1; clicked => { root.open(1); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 58px;
+            MenuTile {
+                title: root.lbl-pid; icon: @image-url("../../../assets/icons/thermo.svg"); tint: AtelierTheme.hot;
+                detail: root.is-ru ? "сопло · стол" : "nozzle · bed";
+                horizontal-stretch: 1; clicked => { root.open(2); }
+            }
+            MenuTile {
+                title: root.lbl-shaper; icon: @image-url("../../../assets/icons/wave.svg"); tint: AtelierTheme.cobalt;
+                detail: root.shaper-x-freq + "/" + root.shaper-y-freq;
+                horizontal-stretch: 1; clicked => { root.open(3); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 58px;
+            MenuTile {
+                title: "TMC2209"; icon: @image-url("../../../assets/icons/chip.svg"); tint: AtelierTheme.cobalt;
+                detail: root.is-ru ? "моторы" : "motors";
+                horizontal-stretch: 1; clicked => { root.open(4); }
+            }
+            MenuTile {
+                title: root.is-ru ? "Сохранить" : "Save";
+                detail: root.unsaved-changes ? (root.is-ru ? "есть правки" : "pending") : (root.is-ru ? "сохранено" : "saved");
+                icon: @image-url("../../../assets/icons/check.svg");
+                highlight: root.unsaved-changes && root.can-save; enabled: root.can-save;
+                horizontal-stretch: 1; clicked => { root.save-config(); }
+            }
+        }
+
+        Rectangle { height: 2px; }
+        SectionLabel { text: root.is-ru ? "СИСТЕМА" : "SYSTEM"; }
+        HorizontalLayout {
+            spacing: 8px; height: 58px;
+            MenuTile {
+                title: root.is-ru ? "Сеть" : "Network"; icon: @image-url("../../../assets/icons/wifi.svg");
+                tint: root.wifi-connected ? AtelierTheme.accent : AtelierTheme.ink-subtle;
+                detail: root.wifi-connected ? root.ip-address : (root.is-ru ? "не подключено" : "offline");
+                horizontal-stretch: 1; clicked => { root.open(10); }
+            }
+            MenuTile {
+                title: root.is-ru ? "Экран" : "Display"; icon: @image-url("../../../assets/icons/sun.svg"); tint: AtelierTheme.amber;
+                detail: root.brightness-pct + "%";
+                horizontal-stretch: 1; clicked => { root.open(11); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 58px;
+            MenuTile {
+                title: root.lbl-macros; icon: @image-url("../../../assets/icons/macros.svg");
+                detail: root.macro-count + " G-code";
+                horizontal-stretch: 1; clicked => { root.open(12); }
+            }
+            MenuTile {
+                title: root.lbl-diag; icon: @image-url("../../../assets/icons/system.svg");
+                detail: root.is-ru ? "журнал · A/B" : "log · A/B";
+                horizontal-stretch: 1; clicked => { root.open(13); }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
