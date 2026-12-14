@@ -1170,7 +1170,8 @@ fn fetch_files_and_metadata(
         let mut est_time = 0u32;
         let mut filament_g = 0.0f32;
         let mut filament_m = 0.0f32;
-        let mut material = "PLA".to_string();
+        // Unknown stays empty; the UI then shows `filament_type` from the G-code.
+        let mut material = String::new();
         let mut layer_h = 0.20f32;
         let mut total_layers = 0u32;
         let mut nozzle_t = 0u16;

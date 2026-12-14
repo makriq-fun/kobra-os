@@ -868,7 +868,8 @@ pub(crate) fn scan_usb_gcodes(root: &Path, cache: &mut UsbPreviews) -> Vec<Gcode
                 est_time_sec: 0,
                 filament_g: 0.0,
                 filament_m: 0.0,
-                material: "USB".into(),
+                // Filled from the G-code by the preview worker (`filament_type`).
+                material: String::new(),
                 layer_height_mm: 0.20,
                 total_layers: 0,
                 nozzle_temp: 0,

@@ -143,6 +143,15 @@ fn file_thumbnail_image(f: &GcodeFile, size: u32) -> Image {
     render_thumbnail(f.thumbnail, VisualTheme::AtelierDark, size)
 }
 
+/// Material from the file list, or from the G-code itself once the preview
+/// worker has read it; empty when neither knows.
+fn file_material(f: &GcodeFile) -> String {
+    if !f.material.is_empty() {
+        return f.material.clone();
+    }
+    f.preview.as_ref().and_then(Preview::material).unwrap_or_default()
+}
+
 fn duration_label(seconds: u32, language: Language) -> String {
     if language == Language::En {
         return format_duration(seconds);
@@ -167,7 +176,7 @@ fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemDat
         .map(|f| FileItemData {
             id: f.id.clone().into(),
             name: f.name.clone().into(),
-            material: f.material.clone().into(),
+            material: file_material(f).into(),
             est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, language).into() },
             size_str: format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" }).into(),
             filament_str: if ru {
@@ -309,16 +318,15 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     if let Some(first) = snap.internal_files.first() {
         ui.set_featured_id(first.id.clone().into());
         ui.set_featured_name(first.name.strip_suffix(".gcode").unwrap_or(&first.name).into());
-        ui.set_featured_meta(
-            format!(
-                "{} • {} • {:.0} {}",
-                first.material,
-                duration_label(first.est_time_sec, snap.settings.language),
-                first.filament_g,
-                if snap.settings.language == Language::Ru { "г" } else { "g" }
-            )
-            .into(),
-        );
+        // Only what is known: calibration files have no time or weight metadata.
+        let grams = if snap.settings.language == Language::Ru { "г" } else { "g" };
+        let meta = [
+            file_material(first),
+            if first.est_time_sec > 0 { duration_label(first.est_time_sec, snap.settings.language) } else { String::new() },
+            if first.filament_g > 0.0 { format!("{:.0} {grams}", first.filament_g) } else { String::new() },
+        ];
+        let meta: Vec<_> = meta.into_iter().filter(|part| !part.is_empty()).collect();
+        ui.set_featured_meta(meta.join(" • ").into());
         if force_lists || internal_changed || cache.featured_key != first.id {
             cache.featured_key = first.id.clone();
             ui.set_featured_thumb(file_thumbnail_image(first, 96));

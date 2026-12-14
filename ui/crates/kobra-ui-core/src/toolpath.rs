@@ -51,9 +51,16 @@ struct Machine {
     skip: bool,
     layer: bool,
     unsupported: bool,
-    colour: Option<[u8; 3]>,
+    filament: Filament,
     /// The slicer labels features, so skirts and purges are already skipped.
     typed: bool,
+}
+
+/// What the slicer recorded about the filament, for the file list and details.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filament {
+    pub colour: Option<[u8; 3]>,
+    pub material: Option<String>,
 }
 
 pub(crate) fn parse_colour(value: &str) -> Option<[u8; 3]> {
@@ -65,6 +72,14 @@ pub(crate) fn parse_colour(value: &str) -> Option<[u8; 3]> {
     }
     let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
     Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// Material name from "; filament_type = PETG;PLA": the first tool, at most 10
+/// printable characters, so a broken header cannot flood the chip.
+pub(crate) fn parse_material(value: &str) -> Option<String> {
+    let name = value.trim().trim_matches('"').split([';', ',']).next()?.trim();
+    let ok = !name.is_empty() && name.len() <= 10 && name.chars().all(|c| c.is_ascii_alphanumeric() || "+-_ ".contains(c));
+    ok.then(|| name.to_string())
 }
 
 impl Machine {
@@ -94,13 +109,18 @@ impl Machine {
             .iter()
             .any(|k| kind.starts_with(k));
         }
-        // PrusaSlicer, OrcaSlicer and Bambu Studio: "; filament_colour = #F2754E".
-        if self.colour.is_none() {
-            if let Some((key, value)) = comment.split_once('=') {
-                let key = key.trim();
-                if key == "filament_colour" || key == "filament_color" || key == "extruder_colour" {
-                    self.colour = parse_colour(value);
-                }
+        // PrusaSlicer, OrcaSlicer and Bambu Studio: "; filament_colour = #F2754E"
+        // and "; filament_type = PETG", usually in the config block at the end.
+        if let Some((key, value)) = comment.split_once('=') {
+            let key = key.trim();
+            let filament = &mut self.filament;
+            if filament.colour.is_none()
+                && matches!(key, "filament_colour" | "filament_color" | "extruder_colour")
+            {
+                filament.colour = parse_colour(value);
+            }
+            if filament.material.is_none() && key == "filament_type" {
+                filament.material = parse_material(value);
             }
         }
     }
@@ -254,12 +274,12 @@ fn split(a: Point, b: Point, emit: &mut impl FnMut(Point, Point)) {
     emit(from, b);
 }
 
-/// Streams extrusion segments in machine coordinates. Returns the filament colour
-/// the slicer recorded, if any, and whether features were labelled.
+/// Streams extrusion segments in machine coordinates. Returns what the slicer
+/// recorded about the filament and whether features were labelled.
 fn scan(
     input: &mut impl BufRead,
     mut emit: impl FnMut(Point, Point, bool),
-) -> io::Result<(Option<[u8; 3]>, bool)> {
+) -> io::Result<(Filament, bool)> {
     let mut machine = Machine::default();
     let mut line = Vec::with_capacity(128);
     loop {
@@ -280,7 +300,7 @@ fn scan(
             }
         }
     }
-    Ok((machine.colour, machine.typed))
+    Ok((machine.filament, machine.typed))
 }
 
 /// Per-cell extruded length and projected bounds, gathered in pass 1.
@@ -396,7 +416,7 @@ pub fn render(mut input: impl BufRead + Seek, side: usize) -> Option<Render> {
     let mut footprint = Footprint(vec![0; FOOT * FOOT / 64]);
     let mut lowest = f32::INFINITY;
     let mut layered = false;
-    let (colour, typed) = scan(&mut input, |a, b, layer| {
+    let (filament, typed) = scan(&mut input, |a, b, layer| {
         // Once layer markers appear, moves before the first one are start G-code.
         if layer && !layered {
             layered = true;
@@ -496,14 +516,14 @@ pub fn render(mut input: impl BufRead + Seek, side: usize) -> Option<Render> {
         }
     })
     .ok()?;
-    Some(Render { rgba: shade(&depth, ground, n, side), colour })
+    Some(Render { rgba: shade(&depth, ground, n, side), filament })
 }
 
-/// A rendered preview and the filament colour the slicer recorded.
+/// A rendered preview and what the slicer recorded about the filament.
 #[derive(Debug, PartialEq)]
 pub struct Render {
     pub rgba: Vec<u8>,
-    pub colour: Option<[u8; 3]>,
+    pub filament: Filament,
 }
 
 /// Atelier palette from `theme.slint`: shadowed walls are olive graphite, still
@@ -666,10 +686,10 @@ mod tests {
     #[test]
     fn previews_follow_the_theme_and_report_the_filament_colour() {
         let model = "G90\nM83\nG0 X50 Y50 Z0.2\nG1 X70 E2\nG1 Y70 E2\nG1 X50 E2\nG1 Y50 E2\nG1 Z0.6\nG1 X70 E2\n";
-        let tinted = format!("{model}; filament_colour = #E02020;#00FF00\n");
+        let tinted = format!("{model}; filament_colour = #E02020;#00FF00\n; filament_type = PETG;PLA\n");
         let plain = render(Cursor::new(model), SIDE).unwrap();
         let red = render(Cursor::new(tinted), SIDE).unwrap();
-        assert_eq!((plain.colour, red.colour), (None, Some([0xE0, 0x20, 0x20])));
+        assert_eq!((plain.filament.colour, red.filament.colour), (None, Some([0xE0, 0x20, 0x20])));
         // The filament colour is reported, not painted: every file uses the theme ramp.
         assert_eq!(plain.rgba, red.rgba);
         let lit = plain.rgba.chunks_exact(4).filter(|p| p[3] == 255);
@@ -677,6 +697,10 @@ mod tests {
         assert!(lit.clone().any(|p| p[1] > 0x80));
         assert_eq!(parse_colour(" \"#0a0B0c\" "), Some([10, 11, 12]));
         assert_eq!(parse_colour("\"\""), None);
+        assert_eq!(red.filament.material.as_deref(), Some("PETG"));
+        assert_eq!(parse_material("\"PLA+\""), Some("PLA+".into()));
+        assert_eq!(parse_material("<script>"), None);
+        assert_eq!(parse_material("VeryLongMaterialName"), None);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! to the slicer's embedded thumbnail. Results go to a small PNG cache on the data
 //! partition so a restart does not re-parse every file. The large preview of the
 //! opened file jumps the queue.
-use crate::toolpath::{LARGE_SIDE, SIDE};
+use crate::toolpath::{Filament, LARGE_SIDE, SIDE};
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use image::{ImageFormat, ImageReader, Limits};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -18,11 +18,11 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
-/// What the worker produced: the image, if any, and the slicer's filament colour.
+/// What the worker produced: the image, if any, and what the slicer recorded.
 #[derive(Clone, Debug, Default)]
 struct Rendered {
     pixels: Option<Pixels>,
-    colour: Option<[u8; 3]>,
+    filament: Filament,
 }
 
 type Slot = OnceLock<Rendered>;
@@ -44,7 +44,12 @@ impl Preview {
 
     /// Filament colour from the G-code, for a swatch next to the material.
     pub fn colour(&self) -> Option<[u8; 3]> {
-        self.slot.get()?.colour
+        self.slot.get()?.filament.colour
+    }
+
+    /// Material name from the G-code (`filament_type`), for files without metadata.
+    pub fn material(&self) -> Option<String> {
+        self.slot.get()?.filament.material.clone()
     }
 
     pub fn ready(&self) -> bool {
@@ -67,7 +72,7 @@ static PRINT_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Bump when the renderer output changes so stale cache entries are not reused.
-const RENDER_VERSION: u32 = 3;
+const RENDER_VERSION: u32 = 4;
 /// List thumbnails take 3–10 KiB, details previews 7–30 KiB: at most ~12 MiB on UDISK.
 const CACHE_ENTRIES: usize = 400;
 
@@ -152,9 +157,9 @@ fn render(path: &Path, side: usize) -> Rendered {
     match toolpath {
         Some(r) => Rendered {
             pixels: Some(Pixels::clone_from_slice(&r.rgba, side as u32, side as u32)),
-            colour: r.colour,
+            filament: r.filament,
         },
-        None => Rendered { pixels: embedded(path, side), colour: None },
+        None => Rendered { pixels: embedded(path, side), filament: Filament::default() },
     }
 }
 
@@ -208,8 +213,11 @@ fn write_png(rendered: &Rendered) -> Vec<u8> {
     let mut enc = png::Encoder::new(&mut out, pixels.width(), pixels.height());
     enc.set_color(png::ColorType::Rgba);
     enc.set_compression(png::Compression::Fast);
-    if let Some([r, g, b]) = rendered.colour {
+    if let Some([r, g, b]) = rendered.filament.colour {
         let _ = enc.add_text_chunk("filament".into(), format!("#{r:02X}{g:02X}{b:02X}"));
+    }
+    if let Some(material) = &rendered.filament.material {
+        let _ = enc.add_text_chunk("material".into(), material.clone());
     }
     let ok = enc.write_header().and_then(|mut w| w.write_image_data(pixels.as_bytes())).is_ok();
     if ok { out } else { Vec::new() }
@@ -218,11 +226,11 @@ fn write_png(rendered: &Rendered) -> Vec<u8> {
 fn read_png(bytes: &[u8], side: usize) -> Option<Rendered> {
     let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info().ok()?;
     let info = reader.info();
-    let colour = info
-        .uncompressed_latin1_text
-        .iter()
-        .find(|t| t.keyword == "filament")
-        .and_then(|t| crate::toolpath::parse_colour(&t.text));
+    let text = |key: &str| info.uncompressed_latin1_text.iter().find(|t| t.keyword == key).map(|t| t.text.as_str());
+    let filament = Filament {
+        colour: text("filament").and_then(crate::toolpath::parse_colour),
+        material: text("material").and_then(crate::toolpath::parse_material),
+    };
     if info.color_type != png::ColorType::Rgba
         || info.bit_depth != png::BitDepth::Eight
         || info.width.max(info.height) > side as u32
@@ -232,7 +240,7 @@ fn read_png(bytes: &[u8], side: usize) -> Option<Rendered> {
     let mut buf = vec![0; reader.output_buffer_size()];
     let frame = reader.next_frame(&mut buf).ok()?;
     buf.truncate(frame.buffer_size());
-    Some(Rendered { pixels: Some(Pixels::clone_from_slice(&buf, frame.width, frame.height)), colour })
+    Some(Rendered { pixels: Some(Pixels::clone_from_slice(&buf, frame.width, frame.height)), filament })
 }
 
 /// Keeps the newest `CACHE_ENTRIES` files; runs once per start on the worker.
@@ -255,7 +263,7 @@ const MAX_BYTES: usize = 256 * 1024;
 
 pub(crate) fn remote(bytes: &[u8]) -> Option<Preview> {
     let pixels = Some(decode(bytes, SIDE)?);
-    Some(Preview { slot: Arc::new(OnceLock::from(Rendered { pixels, colour: None })), path: None })
+    Some(Preview { slot: Arc::new(OnceLock::from(Rendered { pixels, filament: Filament::default() })), path: None })
 }
 
 /// Repaints a slicer thumbnail in the theme ramp so it matches our own renders:
@@ -394,10 +402,11 @@ mod tests {
     #[test]
     fn cache_round_trip_keeps_pixels_and_key_tracks_size() {
         let px = Pixels::clone_from_slice(&[1, 2, 3, 255, 4, 5, 6, 0, 7, 8, 9, 128, 0, 0, 0, 0], 2, 2);
-        let rendered = Rendered { pixels: Some(px.clone()), colour: Some([0xF2, 0x75, 0x4E]) };
+        let filament = Filament { colour: Some([0xF2, 0x75, 0x4E]), material: Some("PETG".into()) };
+        let rendered = Rendered { pixels: Some(px.clone()), filament };
         let back = read_png(&write_png(&rendered), SIDE).unwrap();
         assert_eq!(back.pixels.unwrap().as_bytes(), px.as_bytes());
-        assert_eq!(back.colour, rendered.colour);
+        assert_eq!(back.filament, rendered.filament);
         assert!(read_png(&write_png(&rendered), 1).is_none());
         assert!(write_png(&Rendered::default()).is_empty());
         let dir = std::env::temp_dir().join(format!("kobra-preview-key-{}", std::process::id()));
