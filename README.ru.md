@@ -19,9 +19,9 @@
 |---|---|---|---|
 | ![Home](ui/screenshots/atelier/01_home_ready_ru.png) | ![Heating](ui/screenshots/atelier/03_home_heating_en.png) | ![Printing](ui/screenshots/atelier/02_home_printing_ru.png) | ![Files](ui/screenshots/atelier/04_files_ru.png) |
 
-| Управление осями | Карта стола 5×5 | Wi-Fi и QR Mainsail | Система и A/B-слоты |
+| Управление осями | Меню | Карта стола 5×5 | Wi-Fi и QR Mainsail |
 |---|---|---|---|
-| ![Control](ui/screenshots/atelier/05_control_ru.png) | ![Mesh](ui/screenshots/atelier/06_calibrate_mesh_ru.png) | ![WiFi QR](ui/screenshots/atelier/07_system_wifi_ru.png) | ![Diag](ui/screenshots/atelier/08_system_diag_ru.png) |
+| ![Control](ui/screenshots/atelier/05_control_ru.png) | ![Menu](ui/screenshots/atelier/13_menu_ru.png) | ![Mesh](ui/screenshots/atelier/06_calibrate_mesh_ru.png) | ![WiFi QR](ui/screenshots/atelier/07_system_wifi_ru.png) |
 
 Запуск интерактивного симулятора на ПК (Linux / NixOS):
 
