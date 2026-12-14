@@ -155,7 +155,7 @@ export component AtelierControlScreen inherits Rectangle {
                         JogKey { label: "Y−"; horizontal-stretch: 1; enabled: !root.motion-locked; clicked => { root.jog("Y", -root.current-step); } }
                         TactileButton {
                             icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; icon-size: 16px; vertical: true;
-                            label: root.is-ru ? "Моторы" : "Motors"; font-size: 10px; quiet: true; horizontal-stretch: 1;
+                            label: root.is-ru ? "Моторы" : "Motors"; font-size: 11px; quiet: true; horizontal-stretch: 1;
                             enabled: root.motors-on && !root.motion-locked;
                             clicked => { root.motors-off(); }
                         }
@@ -243,7 +243,7 @@ export component AtelierControlScreen inherits Rectangle {
                             background: root.can-extrude ? #173A2A : AtelierTheme.amber-soft;
                             Text {
                                 text: root.can-extrude ? (root.is-ru ? "готово" : "ready") : "< 170°";
-                                font-size: 11px; font-weight: 700; color: root.can-extrude ? AtelierTheme.emerald : AtelierTheme.amber;
+                                font-size: 12px; font-weight: 700; color: root.can-extrude ? AtelierTheme.emerald : AtelierTheme.amber;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -279,7 +279,7 @@ export component AtelierControlScreen inherits Rectangle {
                 Rectangle { vertical-stretch: 1; }
                 feed-hint := Text {
                     text: !root.can-extrude ? root.lbl-cold-warn : (root.is-ru ? "РУЧНАЯ ПОДАЧА · 25 ММ" : "MANUAL FEED · 25 MM");
-                    font-size: 11px; font-weight: 700; color: root.can-extrude ? AtelierTheme.ink-subtle : AtelierTheme.amber;
+                    font-size: 12px; font-weight: 700; color: root.can-extrude ? AtelierTheme.ink-subtle : AtelierTheme.amber;
                     horizontal-alignment: center;
                 }
                 HorizontalLayout {

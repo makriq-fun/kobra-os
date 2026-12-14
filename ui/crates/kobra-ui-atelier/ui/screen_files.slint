@@ -34,7 +34,7 @@ component DetailFact inherits VerticalLayout {
     in property <color> swatch;
     in property <bool> has-swatch;
     spacing: 0px;
-    Text { text: root.label; font-size: 11px; color: AtelierTheme.ink-subtle; }
+    Text { text: root.label; font-size: 12px; color: AtelierTheme.ink-subtle; }
     HorizontalLayout {
         spacing: 5px;
         if root.has-swatch : VerticalLayout { alignment: center; Swatch { tint: root.swatch; } }
@@ -224,7 +224,7 @@ export component AtelierFilesScreen inherits Rectangle {
                             horizontal-stretch: 1; alignment: center; spacing: 3px;
                             Text { text: item.filename; font-size: 14px; font-weight: 600; color: AtelierTheme.ink; overflow: elide; }
                             Text { text: item.outcome + " · " + item.filament + " " + item.material; font-size: 12px; font-weight: 700; color: hcard.outcome-color; overflow: elide; }
-                            Text { text: item.date-str + " · " + item.duration; font-size: 11px; color: AtelierTheme.ink-subtle; overflow: elide; }
+                            Text { text: item.date-str + " · " + item.duration; font-size: 12px; color: AtelierTheme.ink-subtle; overflow: elide; }
                         }
                         VerticalLayout {
                             alignment: center;
