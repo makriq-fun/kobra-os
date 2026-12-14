@@ -1,5 +1,5 @@
 import { AtelierTheme, ProfileItemData } from "theme.slint";
-import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill, StepperRow, ProgressBar } from "components.slint";
+import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill, StepperRow, ProgressBar, PageHeader } from "components.slint";
 
 component AxisReadout inherits Rectangle {
     in property <string> axis;
@@ -14,33 +14,12 @@ component AxisReadout inherits Rectangle {
     }
 }
 
-// One automatic fan: name on the left, an on/off pill on the right.
-component FanStatus inherits HorizontalLayout {
-    in property <string> label;
-    in property <bool> on;
-    in property <bool> is-ru;
-    spacing: 8px;
-    Text { text: root.label; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-    Rectangle {
-        width: 64px; height: 22px; border-radius: 11px;
-        background: root.on ? AtelierTheme.accent-soft : AtelierTheme.well;
-        HorizontalLayout {
-            alignment: center; spacing: 5px;
-            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.on ? AtelierTheme.accent : AtelierTheme.ink-subtle; } }
-            Text {
-                text: root.on ? (root.is-ru ? "вкл" : "on") : (root.is-ru ? "выкл" : "off");
-                font-size: 12px; font-weight: 700; color: root.on ? AtelierTheme.accent : AtelierTheme.ink-subtle; vertical-alignment: center;
-            }
-        }
-    }
-}
-
 component JogKey inherits TactileButton {
     font-size: 18px;
 }
 
 export component AtelierControlScreen inherits Rectangle {
-    in-out property <int> sub-tab: 0; // 0=Axes, 1=Filament, 2=Profiles, 3=Heat
+    in-out property <int> sub-tab: 0; // 0=Axes, 1=Filament, 2=profile editor (opened from Heat), 3=Heat
     in-out property <int> step-idx: 2;
 
     in property <string> pos-x;
@@ -111,11 +90,15 @@ export component AtelierControlScreen inherits Rectangle {
         padding: AtelierTheme.gutter;
         spacing: 8px;
 
-        SegmentTrack {
-            SegmentedPill { label: root.lbl-axes; font-size: 12px; active: root.sub-tab == 0; horizontal-stretch: 1; clicked => { root.sub-tab = 0; } }
-            SegmentedPill { label: root.is-ru ? "Нагрев" : "Heat"; font-size: 12px; active: root.sub-tab == 3; horizontal-stretch: 1; clicked => { root.sub-tab = 3; } }
-            SegmentedPill { label: root.lbl-filament; font-size: 12px; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
-            SegmentedPill { label: root.lbl-profiles; font-size: 12px; active: root.sub-tab == 2; horizontal-stretch: 1; clicked => { root.sub-tab = 2; } }
+        // Material profiles are edited from the heat tab, so three tabs fit with room to spare.
+        if root.sub-tab != 2 : SegmentTrack {
+            SegmentedPill { label: root.lbl-axes; font-size: 13px; active: root.sub-tab == 0; horizontal-stretch: 1; clicked => { root.sub-tab = 0; } }
+            SegmentedPill { label: root.is-ru ? "Нагрев" : "Heat"; font-size: 13px; active: root.sub-tab == 3; horizontal-stretch: 1; clicked => { root.sub-tab = 3; } }
+            SegmentedPill { label: root.lbl-filament; font-size: 13px; active: root.sub-tab == 1; horizontal-stretch: 1; clicked => { root.sub-tab = 1; } }
+        }
+        if root.sub-tab == 2 : PageHeader {
+            title: (root.is-ru ? "Профиль " : "Profile ") + (root.active-profile-idx < root.profiles.length ? root.profiles[root.active-profile-idx].name : "");
+            back => { root.sub-tab = 3; }
         }
 
         // ------------------------------------------------------------- axes
@@ -208,19 +191,36 @@ export component AtelierControlScreen inherits Rectangle {
                 minus-label: "−25"; plus-label: "+25";
                 decrement => { root.delta-fan(-25); } increment => { root.delta-fan(25); }
             }
-            // Automatic fans: read-only, Klipper switches them by temperature.
-            AtelierCard {
-                height: 72px;
-                VerticalLayout {
-                    padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 6px;
-                    FanStatus { label: root.is-ru ? "Вентилятор хотенда" : "Hotend fan"; on: root.hotend-fan-on; is-ru: root.is-ru; }
-                    FanStatus { label: root.is-ru ? "Вентилятор платы" : "Board fan"; on: root.board-fan-on; is-ru: root.is-ru; }
-                }
-            }
             Rectangle { vertical-stretch: 1; }
-            TactileButton {
-                label: root.lbl-cooldown; icon: @image-url("../../../assets/icons/snow.svg"); has-icon: true;
-                height: 52px; secondary-accent: true; font-size: 15px; clicked => { root.cooldown(); }
+            // Presets: pick a material, heat to its profile, or cool everything down.
+            AtelierCard {
+                VerticalLayout {
+                    padding: 8px; spacing: 8px;
+                    SegmentTrack {
+                        for prof[idx] in root.profiles : SegmentedPill {
+                            label: prof.name; active: idx == root.active-profile-idx; horizontal-stretch: 1;
+                            clicked => { root.select-profile(idx); }
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 48px; spacing: 8px;
+                        TactileButton {
+                            label: root.lbl-preheat; primary: true; horizontal-stretch: 1; font-size: 14px;
+                            enabled: root.active-profile-idx < root.profiles.length;
+                            clicked => { root.apply-profile(root.active-profile-idx); }
+                        }
+                        TactileButton {
+                            label: root.lbl-cooldown; secondary-accent: true; horizontal-stretch: 1; font-size: 14px;
+                            clicked => { root.cooldown(); }
+                        }
+                        TactileButton {
+                            width: 48px; quiet: true;
+                            icon: @image-url("../../../assets/icons/sliders.svg"); has-icon: true; icon-size: 18px;
+                            enabled: root.active-profile-idx < root.profiles.length;
+                            clicked => { root.sub-tab = 2; }
+                        }
+                    }
+                }
             }
         }
 
@@ -293,23 +293,13 @@ export component AtelierControlScreen inherits Rectangle {
         // --------------------------------------------------------- profiles
         if root.sub-tab == 2 : VerticalLayout {
             vertical-stretch: 1;
-            spacing: 6px;
-
-            SegmentTrack {
-                for prof[idx] in root.profiles : SegmentedPill {
-                    label: prof.name;
-                    active: idx == root.active-profile-idx;
-                    horizontal-stretch: 1;
-                    clicked => { root.select-profile(idx); }
-                }
-            }
+            spacing: 8px;
 
             if root.active-profile-idx < root.profiles.length : VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 6px;
+                spacing: 8px;
 
                 StepperRow {
-                    height: 48px;
                     label: root.lbl-nozzle;
                     value-text: root.profiles[root.active-profile-idx].nozzle-temp + " °C";
                     accent-color: AtelierTheme.hot;
@@ -317,7 +307,6 @@ export component AtelierControlScreen inherits Rectangle {
                     increment => { root.edit-profile-delta(root.active-profile-idx, "nozzle", 5); }
                 }
                 StepperRow {
-                    height: 48px;
                     label: root.lbl-bed;
                     value-text: root.profiles[root.active-profile-idx].bed-temp + " °C";
                     accent-color: AtelierTheme.cobalt;
@@ -325,14 +314,12 @@ export component AtelierControlScreen inherits Rectangle {
                     increment => { root.edit-profile-delta(root.active-profile-idx, "bed", 5); }
                 }
                 StepperRow {
-                    height: 48px;
                     label: root.lbl-fan;
                     value-text: root.profiles[root.active-profile-idx].fan-pct + " %";
                     decrement => { root.edit-profile-delta(root.active-profile-idx, "fan", -10); }
                     increment => { root.edit-profile-delta(root.active-profile-idx, "fan", 10); }
                 }
                 StepperRow {
-                    height: 48px;
                     label: "Pressure Advance";
                     value-text: root.profiles[root.active-profile-idx].pa-str;
                     decrement => { root.edit-profile-delta(root.active-profile-idx, "pa", -5); }

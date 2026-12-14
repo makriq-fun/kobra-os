@@ -221,7 +221,7 @@ impl Strings {
             fan_hotend: "Хотенд",
             fan_board: "Плата",
             cooldown: "Остудить",
-            preheat: "Нагрев",
+            preheat: "Нагреть",
             off: "Выкл",
             auto_on: "Авто",
 
