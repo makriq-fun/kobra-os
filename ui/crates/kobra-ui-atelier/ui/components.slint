@@ -1,4 +1,5 @@
 import { AtelierTheme } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
 
 // Building blocks of Atelier Graphite.
 //
@@ -415,7 +416,6 @@ component KeyCap inherits Rectangle {
 
 export component PasswordKeyboardDialog inherits Rectangle {
     in property <bool> open;
-    in property <bool> is-ru;
     in property <string> title;
     in property <string> ssid;
     in property <string> connect-label;
@@ -462,7 +462,7 @@ export component PasswordKeyboardDialog inherits Rectangle {
             }
             TactileButton {
                 width: 80px; font-size: 12px;
-                label: root.reveal ? (root.is-ru ? "Скрыть" : "Hide") : (root.is-ru ? "Показать" : "Show");
+                label: root.reveal ? AtelierStrings.pwd-hide : AtelierStrings.pwd-show;
                 clicked => { root.activity(); root.reveal = !root.reveal; }
             }
         }
@@ -485,9 +485,9 @@ export component PasswordKeyboardDialog inherits Rectangle {
         }
         HorizontalLayout {
             height: 42px; spacing: 4px;
-            KeyCap { label: root.is-ru ? "пробел" : "space"; font-size: 13px; horizontal-stretch: 1; clicked => { root.activity(); root.password-text += " "; } }
+            KeyCap { label: AtelierStrings.key-space; font-size: 13px; horizontal-stretch: 1; clicked => { root.activity(); root.password-text += " "; } }
             KeyCap { label: "←"; special: true; width: 62px; clicked => { root.activity(); root.password-text = root.erase(root.password-text); } }
-            KeyCap { label: root.is-ru ? "сброс" : "clear"; special: true; font-size: 13px; width: 70px; clicked => { root.activity(); root.password-text = ""; } }
+            KeyCap { label: AtelierStrings.key-clear; special: true; font-size: 13px; width: 70px; clicked => { root.activity(); root.password-text = ""; } }
         }
         HorizontalLayout {
             spacing: 8px; height: 50px;

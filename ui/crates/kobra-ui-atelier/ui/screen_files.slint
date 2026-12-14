@@ -1,4 +1,5 @@
 import { AtelierTheme, FileItemData, HistoryItemData } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
 import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill } from "components.slint";
 
 // Filament swatch: a ring keeps black and dark filament visible on the dark UI.
@@ -60,15 +61,6 @@ export component AtelierFilesScreen inherits Rectangle {
     in property <[FileItemData]> usb-files;
     in property <[HistoryItemData]> history-items;
 
-    in property <string> lbl-internal;
-    in property <string> lbl-usb;
-    in property <string> lbl-history;
-    in property <string> lbl-no-usb;
-    in property <string> lbl-eject-usb;
-    in property <string> lbl-print;
-    in property <string> lbl-delete;
-    in property <string> lbl-reprint;
-
     callback start-print(string);
     callback request-delete(string, string);
     callback reprint(string);
@@ -76,21 +68,20 @@ export component AtelierFilesScreen inherits Rectangle {
 
     property <[FileItemData]> active-files: root.source-tab == 0 ? root.internal-files : root.usb-files;
 
-    in property <bool> is-ru;
     background: transparent;
 
     VerticalLayout {
         padding: AtelierTheme.gutter; spacing: 8px;
         if !root.has-selection : SegmentTrack {
-            SegmentedPill { label: root.lbl-internal; active: root.source-tab == 0; horizontal-stretch: 1; clicked => { root.source-tab = 0; root.selected-index = -1; } }
-            SegmentedPill { label: root.lbl-usb + (root.usb-mounted ? " •" : ""); active: root.source-tab == 1; horizontal-stretch: 1; clicked => { root.source-tab = 1; root.selected-index = -1; } }
-            SegmentedPill { label: root.lbl-history; active: root.source-tab == 2; horizontal-stretch: 1; clicked => { root.source-tab = 2; } }
+            SegmentedPill { label: AtelierStrings.internal-storage; active: root.source-tab == 0; horizontal-stretch: 1; clicked => { root.source-tab = 0; root.selected-index = -1; } }
+            SegmentedPill { label: AtelierStrings.usb-storage + (root.usb-mounted ? " •" : ""); active: root.source-tab == 1; horizontal-stretch: 1; clicked => { root.source-tab = 1; root.selected-index = -1; } }
+            SegmentedPill { label: AtelierStrings.history; active: root.source-tab == 2; horizontal-stretch: 1; clicked => { root.source-tab = 2; } }
         }
         if root.source-tab == 1 && root.usb-mounted && !root.has-selection : HorizontalLayout {
             height: 40px; spacing: 8px;
             Image { source: @image-url("../../../assets/icons/usb.svg"); width: 18px; height: 18px; y: 11px; colorize: AtelierTheme.cobalt; }
-            Text { text: (root.is-ru ? "Файлов: " : "Files: ") + root.usb-files.length; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-            TactileButton { label: root.lbl-eject-usb; quiet: true; font-size: 13px; width: 104px; clicked => { root.eject-usb(); } }
+            Text { text: AtelierStrings.files-count-prefix + root.usb-files.length; font-size: 13px; color: AtelierTheme.ink-muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            TactileButton { label: AtelierStrings.eject-usb; quiet: true; font-size: 13px; width: 104px; clicked => { root.eject-usb(); } }
         }
 
         if root.source-tab == 2 ? root.history-items.length == 0 : root.active-files.length == 0 || (root.source-tab == 1 && !root.usb-mounted) : AtelierCard {
@@ -110,9 +101,9 @@ export component AtelierFilesScreen inherits Rectangle {
                     }
                 }
                 Text {
-                    text: root.source-tab == 1 && !root.usb-mounted ? root.lbl-no-usb
-                        : root.source-tab == 2 ? (root.is-ru ? "История пуста" : "No print history")
-                        : root.is-ru ? "Нет файлов G-code" : "No G-code files";
+                    text: root.source-tab == 1 && !root.usb-mounted ? AtelierStrings.no-usb
+                        : root.source-tab == 2 ? AtelierStrings.no-history
+                        : AtelierStrings.no-files;
                     font-size: 15px; font-weight: 600; color: AtelierTheme.ink-muted;
                     horizontal-alignment: center; wrap: word-wrap;
                 }
@@ -185,9 +176,9 @@ export component AtelierFilesScreen inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            DetailFact { label: root.is-ru ? "Время" : "Time"; value: detail.file.est-time; horizontal-stretch: 1; }
-                            DetailFact { label: root.is-ru ? "Материал" : "Material"; value: detail.file.material == "" ? "—" : detail.file.material; tint: AtelierTheme.accent; swatch: detail.file.swatch; has-swatch: detail.file.has-swatch; horizontal-stretch: 1; }
-                            DetailFact { label: root.is-ru ? "Нагрев" : "Temps"; value: detail.file.temps-str; tint: AtelierTheme.hot; horizontal-stretch: 1; }
+                            DetailFact { label: AtelierStrings.fact-time; value: detail.file.est-time; horizontal-stretch: 1; }
+                            DetailFact { label: AtelierStrings.fact-material; value: detail.file.material == "" ? "—" : detail.file.material; tint: AtelierTheme.accent; swatch: detail.file.swatch; has-swatch: detail.file.has-swatch; horizontal-stretch: 1; }
+                            DetailFact { label: AtelierStrings.fact-temps; value: detail.file.temps-str; tint: AtelierTheme.hot; horizontal-stretch: 1; }
                         }
                         Text {
                             text: (detail.file.layers-str != "" ? detail.file.layers-str + "  ·  " : "") + (detail.file.filament-str != "" ? detail.file.filament-str + "  ·  " : "") + detail.file.size-str;
@@ -204,7 +195,7 @@ export component AtelierFilesScreen inherits Rectangle {
                     }
                     TactileButton {
                         enabled: root.can-start; horizontal-stretch: 1;
-                        label: root.can-start ? root.lbl-print : root.is-ru ? "Принтер занят" : "Printer busy";
+                        label: root.can-start ? AtelierStrings.start-print : AtelierStrings.printer-busy;
                         icon: @image-url("../../../assets/icons/play.svg"); has-icon: true; icon-size: 20px;
                         primary: true; font-size: 17px; clicked => { root.start-print(root.selected-id); }
                     }

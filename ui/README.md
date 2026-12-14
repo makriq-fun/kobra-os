@@ -182,7 +182,7 @@ ui/
     └── kobra-ui-atelier/                # Визуальный слой Atelier (Slint)
         ├── build.rs
         ├── src/{lib.rs, main.rs}        # Тонкий биндинг Slint <-> AppController
-        └── ui/{theme,components,screen_home,screen_files,screen_control,screen_menu,screen_calibrate,screen_system,main}.slint
+        └── ui/{theme,strings,components,screen_home,screen_files,screen_control,screen_menu,screen_calibrate,screen_system,main}.slint
 ```
 
 ### Аппаратная интеграция R528 (реализовано и проверено на физическом принтере)

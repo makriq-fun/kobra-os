@@ -1,7 +1,7 @@
 pub mod fbdev;
 
 use kobra_ui_core::*;
-use slint::{Color, Image, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -44,96 +44,161 @@ fn state_to_code(s: PrinterState) -> i32 {
 
 fn sync_strings(ui: &AtelierWindow, lang: Language) {
     let s = Strings::for_lang(lang);
-    ui.set_is_ru(lang == Language::Ru);
-    ui.set_l_nav_home(s.nav_home.into());
-    ui.set_l_nav_files(s.nav_files.into());
-    ui.set_l_nav_control(s.nav_control.into());
-    ui.set_l_nav_calib(s.nav_calibrate.into());
-    ui.set_l_nav_system(s.nav_system.into());
-    ui.set_l_estop_short(s.estop_short.into());
-    ui.set_l_nozzle(s.nozzle.into());
-    ui.set_l_bed(s.bed.into());
-    ui.set_l_fan(s.fan_part.into());
-    ui.set_l_speed(s.speed.into());
-    ui.set_l_flow(s.flow.into());
-    ui.set_l_zoff(s.z_offset.into());
-    ui.set_l_pause(s.pause.into());
-    ui.set_l_resume(s.resume.into());
-    ui.set_l_cancel(s.cancel.into());
-    ui.set_l_print(s.start_print.into());
-    ui.set_l_delete(s.delete.into());
-    ui.set_l_reprint(s.reprint.into());
-    ui.set_l_cooldown(s.cooldown.into());
-    ui.set_l_preheat(s.preheat.into());
-    ui.set_l_elapsed(s.elapsed.into());
-    ui.set_l_remaining(s.remaining.into());
-    ui.set_l_layer(s.layer.into());
-    ui.set_l_internal(s.internal_storage.into());
-    ui.set_l_usb(s.usb_storage.into());
-    ui.set_l_history(s.history.into());
-    ui.set_l_no_usb(s.no_usb.into());
-    ui.set_l_eject_usb(s.eject_usb.into());
-    ui.set_l_axes(s.axes.into());
-    ui.set_l_filament(s.nav_filament.into());
-    ui.set_l_profiles(s.profiles.into());
-    ui.set_l_home_all(s.home_all.into());
-    ui.set_l_home_xy(s.home_xy.into());
-    ui.set_l_home_z(s.home_z.into());
-    ui.set_l_motors_off(s.motors_off.into());
-    ui.set_l_load(s.load_filament.into());
-    ui.set_l_unload(s.unload_filament.into());
-    ui.set_l_extrude(s.extrude.into());
-    ui.set_l_retract(s.retract.into());
-    ui.set_l_cold_warn(s.cold_extrude_warn.into());
-    ui.set_l_save(s.save.into());
-    ui.set_l_mesh(s.bed_mesh.into());
-    ui.set_l_pid(s.pid_tune.into());
-    ui.set_l_shaper(s.input_shaper.into());
-    ui.set_l_probe_mesh(s.calibrate_mesh.into());
-    ui.set_l_clear(s.clear.into());
-    ui.set_l_range(s.mesh_range.into());
-    ui.set_l_save_config(s.save_config.into());
-    ui.set_l_unsaved(s.unsaved.into());
-    ui.set_l_pid_hotend(s.pid_hotend.into());
-    ui.set_l_pid_bed(s.pid_bed.into());
-    ui.set_l_shaper_auto(s.shaper_auto.into());
-    ui.set_l_shaper_missing(s.shaper_accel_missing.into());
-    ui.set_l_wifi(s.wifi.into());
-    ui.set_l_settings(s.settings.into());
-    ui.set_l_macros(s.macros.into());
-    ui.set_l_diag(s.diagnostics.into());
-    ui.set_l_scan(s.wifi_scan.into());
-    ui.set_l_disconnect(s.wifi_disconnect.into());
-    ui.set_l_scan_qr(s.scan_for_mainsail.into());
-    ui.set_l_enter_pwd(s.enter_password.into());
-    ui.set_l_connect(s.wifi_connect.into());
-    ui.set_l_brightness(s.brightness.into());
-    ui.set_l_timeout(s.screen_timeout.into());
-    ui.set_l_sleep_now(s.sleep_now.into());
-    ui.set_l_tap_wake(s.tap_to_wake.into());
-    ui.set_l_sound(s.sound_alerts.into());
-    ui.set_l_hw_unsupported(s.hw_unsupported.into());
-    ui.set_l_lang(s.language_label.into());
-    ui.set_l_never(s.never.into());
-    ui.set_l_min(s.min_unit.into());
-    ui.set_l_restart_klipper(s.restart_klipper.into());
-    ui.set_l_restart_moonraker(s.restart_moonraker.into());
-    ui.set_l_reboot(s.reboot_soc.into());
-    ui.set_l_retry(s.retry.into());
-    ui.set_l_all(s.all.into());
-    ui.set_l_errors(s.errors_only.into());
-    ui.set_l_confirm_cancel_t(s.confirm_cancel_title.into());
-    ui.set_l_confirm_cancel_b(s.confirm_cancel_body.into());
-    ui.set_l_confirm_delete_t(s.confirm_delete_title.into());
-    ui.set_l_yes(s.confirm_yes.into());
-    ui.set_l_no(s.confirm_no.into());
-    ui.set_l_estop_title(s.estop_title.into());
-    ui.set_l_estop_desc(s.estop_desc.into());
-    ui.set_l_offline_title(s.disconnected_title.into());
-    ui.set_l_offline_desc(s.disconnected_desc.into());
-    ui.set_l_init_title(s.init_title.into());
-    ui.set_l_sim_title(s.sim_drawer_title.into());
-    ui.set_l_sim_recovery(s.sim_recovery.into());
+    let g = ui.global::<AtelierStrings>();
+    g.set_is_ru(lang == Language::Ru);
+
+    g.set_nav_home(s.nav_home.into());
+    g.set_nav_files(s.nav_files.into());
+    g.set_nav_control(s.nav_control.into());
+    g.set_nav_menu(s.nav_menu.into());
+    g.set_nav_filament(s.nav_filament.into());
+    g.set_estop_short(s.estop_short.into());
+    g.set_wifi_offline_short(s.wifi_offline_short.into());
+
+    g.set_nozzle(s.nozzle.into());
+    g.set_bed(s.bed.into());
+    g.set_fan_part(s.fan_part.into());
+    g.set_speed(s.speed.into());
+    g.set_flow(s.flow.into());
+    g.set_z_offset(s.z_offset.into());
+    g.set_cooldown(s.cooldown.into());
+    g.set_preheat(s.preheat.into());
+    g.set_heater_off(s.heater_off.into());
+    g.set_step_prefix(s.step_prefix.into());
+    g.set_latest_file(s.latest_file.into());
+    g.set_ready_to_print(s.ready_to_print.into());
+    g.set_choose_gcode(s.choose_gcode.into());
+    g.set_open_files(s.open_files.into());
+
+    g.set_start_print(s.start_print.into());
+    g.set_pause(s.pause.into());
+    g.set_resume(s.resume.into());
+    g.set_cancel(s.cancel.into());
+    g.set_reprint(s.reprint.into());
+    g.set_delete(s.delete.into());
+    g.set_elapsed(s.elapsed.into());
+    g.set_remaining(s.remaining.into());
+    g.set_layer(s.layer.into());
+    g.set_internal_storage(s.internal_storage.into());
+    g.set_usb_storage(s.usb_storage.into());
+    g.set_history(s.history.into());
+    g.set_no_usb(s.no_usb.into());
+    g.set_eject_usb(s.eject_usb.into());
+    g.set_files_count_prefix(s.files_count_prefix.into());
+    g.set_no_history(s.no_history.into());
+    g.set_no_files(s.no_files.into());
+    g.set_fact_time(s.fact_time.into());
+    g.set_fact_material(s.fact_material.into());
+    g.set_fact_temps(s.fact_temps.into());
+    g.set_printer_busy(s.printer_busy.into());
+    g.set_unit_mm(s.unit_mm.into());
+    g.set_unit_hz(s.unit_hz.into());
+
+    g.set_axes(s.axes.into());
+    g.set_tab_heat(s.tab_heat.into());
+    g.set_profile_prefix(s.profile_prefix.into());
+    g.set_motion_locked(s.motion_locked.into());
+    g.set_motors_short(s.motors_short.into());
+    g.set_extruder_ready(s.extruder_ready.into());
+    g.set_load_filament(s.load_filament.into());
+    g.set_unload_filament(s.unload_filament.into());
+    g.set_extrude(s.extrude.into());
+    g.set_retract(s.retract.into());
+    g.set_cold_extrude_warn(s.cold_extrude_warn.into());
+    g.set_manual_feed_hint(s.manual_feed_hint.into());
+
+    g.set_section_calibration(s.section_calibration.into());
+    g.set_section_system(s.section_system.into());
+    g.set_unsaved_upper(s.unsaved_upper.into());
+    g.set_unsaved_badge(s.unsaved_badge.into());
+    g.set_bed_mesh(s.bed_mesh.into());
+    g.set_no_mesh_short(s.no_mesh_short.into());
+    g.set_no_mesh_loaded(s.no_mesh_loaded.into());
+    g.set_calibrate_mesh(s.calibrate_mesh.into());
+    g.set_mesh_range(s.mesh_range.into());
+    g.set_menu_z_pa(s.menu_z_pa.into());
+    g.set_z_and_pa_title(s.z_and_pa_title.into());
+    g.set_pid_tune(s.pid_tune.into());
+    g.set_menu_pid_detail(s.menu_pid_detail.into());
+    g.set_pid_hotend(s.pid_hotend.into());
+    g.set_pid_bed(s.pid_bed.into());
+    g.set_pid_start(s.pid_start.into());
+    g.set_input_shaper(s.input_shaper.into());
+    g.set_frequency(s.frequency.into());
+    g.set_shaper_auto(s.shaper_auto.into());
+    g.set_shaper_accel_missing(s.shaper_accel_missing.into());
+    g.set_shaper_measure(s.shaper_measure.into());
+    g.set_menu_tmc_detail(s.menu_tmc_detail.into());
+    g.set_tmc_drivers_title(s.tmc_drivers_title.into());
+    g.set_tmc_unavailable(s.tmc_unavailable.into());
+    g.set_tmc_locked_hint(s.tmc_locked_hint.into());
+    g.set_tmc_hint(s.tmc_hint.into());
+    g.set_save_config(s.save_config.into());
+
+    g.set_network(s.network.into());
+    g.set_menu_wifi_offline(s.menu_wifi_offline.into());
+    g.set_display(s.display.into());
+    g.set_display_and_sound(s.display_and_sound.into());
+    g.set_macros(s.macros.into());
+    g.set_diagnostics(s.diagnostics.into());
+    g.set_menu_diag_detail(s.menu_diag_detail.into());
+    g.set_log_singular(s.log_singular.into());
+    g.set_wifi_scan(s.wifi_scan.into());
+    g.set_wifi_disconnect(s.wifi_disconnect.into());
+    g.set_wifi_is_off(s.wifi_is_off.into());
+    g.set_wifi_none_found(s.wifi_none_found.into());
+    g.set_scan_for_mainsail(s.scan_for_mainsail.into());
+    g.set_tap_to_close(s.tap_to_close.into());
+    g.set_enter_password(s.enter_password.into());
+    g.set_wifi_connect(s.wifi_connect.into());
+    g.set_pwd_hide(s.pwd_hide.into());
+    g.set_pwd_show(s.pwd_show.into());
+    g.set_key_space(s.key_space.into());
+    g.set_key_clear(s.key_clear.into());
+    g.set_brightness(s.brightness.into());
+    g.set_screen_timeout(s.screen_timeout.into());
+    g.set_sleep_now(s.sleep_now.into());
+    g.set_tap_to_wake(s.tap_to_wake.into());
+    g.set_sound_alerts(s.sound_alerts.into());
+    g.set_buzzer_pwm4(s.buzzer_pwm4.into());
+    g.set_hw_unsupported(s.hw_unsupported.into());
+    g.set_language_label(s.language_label.into());
+    g.set_never(s.never.into());
+    g.set_min_unit(s.min_unit.into());
+    g.set_restart_klipper(s.restart_klipper.into());
+    g.set_restart_moonraker(s.restart_moonraker.into());
+    g.set_reboot_soc(s.reboot_soc.into());
+    g.set_slot_update(s.slot_update.into());
+    g.set_slot_rollback(s.slot_rollback.into());
+    g.set_slot_stock(s.slot_stock.into());
+    g.set_retry(s.retry.into());
+    g.set_clear(s.clear.into());
+    g.set_all(s.all.into());
+    g.set_errors_only(s.errors_only.into());
+
+    g.set_confirm_cancel_title(s.confirm_cancel_title.into());
+    g.set_confirm_cancel_body(s.confirm_cancel_body.into());
+    g.set_confirm_cancel_yes(s.confirm_cancel_yes.into());
+    g.set_confirm_delete_title(s.confirm_delete_title.into());
+    g.set_confirm_rollback_title(s.confirm_rollback_title.into());
+    g.set_confirm_rollback_body(s.confirm_rollback_body.into());
+    g.set_confirm_stock_title(s.confirm_stock_title.into());
+    g.set_confirm_stock_body(s.confirm_stock_body.into());
+    g.set_confirm_update_title(s.confirm_update_title.into());
+    g.set_confirm_update_body(s.confirm_update_body.into());
+    g.set_confirm_save_title(s.confirm_save_title.into());
+    g.set_confirm_save_body(s.confirm_save_body.into());
+    g.set_confirm_reboot_body(s.confirm_reboot_body.into());
+    g.set_confirm_yes(s.confirm_yes.into());
+    g.set_confirm_no(s.confirm_no.into());
+    g.set_klipper_error(s.klipper_error.into());
+    g.set_estop_title(s.estop_title.into());
+    g.set_estop_desc(s.estop_desc.into());
+    g.set_disconnected_title(s.disconnected_title.into());
+    g.set_disconnected_desc(s.disconnected_desc.into());
+    g.set_init_title(s.init_title.into());
+    g.set_sim_drawer_title(s.sim_drawer_title.into());
+    g.set_sim_recovery(s.sim_recovery.into());
 }
 
 fn file_thumbnail_image(f: &GcodeFile, size: u32) -> Image {
@@ -168,8 +233,7 @@ fn duration_label(seconds: u32, language: Language) -> String {
     }
 }
 
-fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemData> {
-    let ru = language == Language::Ru;
+fn to_file_items(files: &[GcodeFile], strings: &Strings) -> ModelRc<FileItemData> {
     let mut empty_plate = None;
     let items: Vec<FileItemData> = files
         .iter()
@@ -177,22 +241,22 @@ fn to_file_items(files: &[GcodeFile], language: Language) -> ModelRc<FileItemDat
             id: f.id.clone().into(),
             name: f.name.clone().into(),
             material: file_material(f).into(),
-            est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, language).into() },
+            est_time: if f.est_time_sec == 0 { "—".into() } else { duration_label(f.est_time_sec, strings.lang).into() },
             // Unknown facts stay empty: USB and calibration files have no metadata.
             size_str: if f.size_mb >= 1.0 {
-                format!("{:.1} {}", f.size_mb, if ru { "МБ" } else { "MB" })
+                format!("{:.1} {}", f.size_mb, strings.unit_mb)
             } else {
-                format!("{:.0} {}", (f.size_mb * 1024.0).max(1.0), if ru { "КБ" } else { "KB" })
+                format!("{:.0} {}", (f.size_mb * 1024.0).max(1.0), strings.unit_kb)
             }.into(),
-            filament_str: match (f.filament_g > 0.0, ru) {
-                (false, _) => String::new(),
-                (true, true) => format!("{:.1} г ({:.1} м)", f.filament_g, f.filament_m),
-                (true, false) => format!("{:.1} g ({:.1} m)", f.filament_g, f.filament_m),
+            filament_str: if f.filament_g > 0.0 {
+                format!("{:.1} {} ({:.1} {})", f.filament_g, strings.unit_g, f.filament_m, strings.unit_m)
+            } else {
+                String::new()
             }.into(),
-            layers_str: match (f.total_layers > 0, ru) {
-                (false, _) => String::new(),
-                (true, true) => format!("Слоёв {} • {:.2} мм", f.total_layers, f.layer_height_mm),
-                (true, false) => format!("{} layers • {:.2} mm", f.total_layers, f.layer_height_mm),
+            layers_str: if f.total_layers > 0 {
+                strings.format_layers(f.total_layers, f.layer_height_mm)
+            } else {
+                String::new()
             }.into(),
             temps_str: if f.nozzle_temp == 0 { "—".into() } else { format!("{}°/{}°C", f.nozzle_temp, f.bed_temp).into() },
             modified: f.modified.clone().into(),
@@ -324,11 +388,10 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
         ui.set_featured_id(first.id.clone().into());
         ui.set_featured_name(first.name.strip_suffix(".gcode").unwrap_or(&first.name).into());
         // Only what is known: calibration files have no time or weight metadata.
-        let grams = if snap.settings.language == Language::Ru { "г" } else { "g" };
         let meta = [
             file_material(first),
             if first.est_time_sec > 0 { duration_label(first.est_time_sec, snap.settings.language) } else { String::new() },
-            if first.filament_g > 0.0 { format!("{:.0} {grams}", first.filament_g) } else { String::new() },
+            if first.filament_g > 0.0 { format!("{:.0} {}", first.filament_g, strings.unit_g) } else { String::new() },
         ];
         let meta: Vec<_> = meta.into_iter().filter(|part| !part.is_empty()).collect();
         ui.set_featured_meta(meta.join(" • ").into());
@@ -347,10 +410,10 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
     // Files & History (refresh only on structural changes to eliminate idle CPU!)
     ui.set_usb_mounted(snap.usb_mounted);
     if force_lists || language_changed || internal_changed {
-        ui.set_internal_files(to_file_items(&snap.internal_files, snap.settings.language));
+        ui.set_internal_files(to_file_items(&snap.internal_files, &strings));
     }
     if force_lists || language_changed || usb_changed {
-        ui.set_usb_files(to_file_items(&snap.usb_files, snap.settings.language));
+        ui.set_usb_files(to_file_items(&snap.usb_files, &strings));
     }
 
     let h_key = format!(
@@ -373,7 +436,7 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
                     JobOutcome::Error => 2,
                 },
                 duration: duration_label(h.duration_sec, snap.settings.language).into(),
-                filament: format!("{:.1} {}", h.filament_g, if snap.settings.language == Language::Ru { "г" } else { "g" }).into(),
+                filament: format!("{:.1} {}", h.filament_g, strings.unit_g).into(),
                 material: h.material.clone().into(),
                 date_str: h.date_str.clone().into(),
             })
@@ -516,14 +579,13 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
         let modes = cache.stealth_modes.map(Vec::from).unwrap_or_default();
         ui.set_stealth_modes(ModelRc::new(VecModel::from(modes)));
     }
-    let ru = snap.settings.language == Language::Ru;
     let (progress, status) = match snap.calibration.shaper_stage.as_str() {
-        "preparing" => (5, if ru { "Подготовка" } else { "Preparing" }),
-        "measure_x" => (15, if ru { "Измерение X" } else { "Measuring X" }),
-        "fit_x" => (43, if ru { "Расчёт X" } else { "Fitting X" }),
-        "measure_y" => (55, if ru { "Измерение Y" } else { "Measuring Y" }),
-        "fit_y" => (88, if ru { "Расчёт Y" } else { "Fitting Y" }),
-        "complete" => (100, if ru { "X и Y настроены. Сохраните параметры." } else { "X and Y tuned. Save the settings." }),
+        "preparing" => (5, strings.shaper_stage_label("preparing").unwrap_or("")),
+        "measure_x" => (15, strings.shaper_stage_label("measure_x").unwrap_or("")),
+        "fit_x" => (43, strings.shaper_stage_label("fit_x").unwrap_or("")),
+        "measure_y" => (55, strings.shaper_stage_label("measure_y").unwrap_or("")),
+        "fit_y" => (88, strings.shaper_stage_label("fit_y").unwrap_or("")),
+        "complete" => (100, strings.shaper_stage_label("complete").unwrap_or("")),
         "error" => (0, snap.calibration.shaper_error.as_str()),
         _ => (0, ""),
     };

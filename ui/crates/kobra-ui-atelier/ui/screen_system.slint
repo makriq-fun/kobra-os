@@ -1,4 +1,5 @@
 import { AtelierTheme, WifiItemData, MacroItemData, LogItemData } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
 import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill, StepperRow, TactileSwitch, PageHeader, ProgressBar } from "components.slint";
 
 // System pages of the menu. `sub-tab`: 0 network, 1 display & sound, 2 macros, 3 system, 4 log.
@@ -22,7 +23,6 @@ export component AtelierSystemScreen inherits Rectangle {
     in property <int> screen-off-min;
     in property <bool> sound-enabled;
     in property <bool> buzzer-supported;
-    in property <bool> is-ru;
 
     in property <[MacroItemData]> macros;
     in property <string> ram-str;
@@ -34,28 +34,6 @@ export component AtelierSystemScreen inherits Rectangle {
     in property <bool> has-fallback-slot;
     in property <bool> has-usb-update;
     in property <[LogItemData]> logs;
-
-    in property <string> lbl-wifi;
-    in property <string> lbl-settings;
-    in property <string> lbl-macros;
-    in property <string> lbl-diag;
-    in property <string> lbl-scan;
-    in property <string> lbl-disconnect;
-    in property <string> lbl-scan-qr;
-    in property <string> lbl-brightness;
-    in property <string> lbl-timeout;
-    in property <string> lbl-sleep-now;
-    in property <string> lbl-sound;
-    in property <string> lbl-hw-unsupported;
-    in property <string> lbl-lang;
-    in property <string> lbl-never;
-    in property <string> lbl-min;
-    in property <string> lbl-restart-klipper;
-    in property <string> lbl-restart-moonraker;
-    in property <string> lbl-reboot;
-    in property <string> lbl-all;
-    in property <string> lbl-errors;
-    in property <string> lbl-clear;
 
     callback back();
     callback open-log();
@@ -85,11 +63,11 @@ export component AtelierSystemScreen inherits Rectangle {
         spacing: 8px;
 
         PageHeader {
-            title: root.sub-tab == 0 ? (root.is-ru ? "Сеть" : "Network")
-                : root.sub-tab == 1 ? (root.is-ru ? "Экран и звук" : "Display & sound")
-                : root.sub-tab == 2 ? root.lbl-macros
-                : root.sub-tab == 3 ? root.lbl-diag
-                : (root.is-ru ? "Журнал" : "Log");
+            title: root.sub-tab == 0 ? AtelierStrings.network
+                : root.sub-tab == 1 ? AtelierStrings.display-and-sound
+                : root.sub-tab == 2 ? AtelierStrings.macros
+                : root.sub-tab == 3 ? AtelierStrings.diagnostics
+                : AtelierStrings.log-singular;
             back => { if root.sub-tab == 4 { root.close-log(); } else { root.back(); } }
         }
 
@@ -107,15 +85,15 @@ export component AtelierSystemScreen inherits Rectangle {
                     }
                 }
                 TactileButton {
-                    label: root.wifi-scanning ? "…" : root.lbl-scan; width: 104px;
+                    label: root.wifi-scanning ? "…" : AtelierStrings.wifi-scan; width: 104px;
                     icon: @image-url("../../../assets/icons/refresh.svg"); has-icon: true;
                     enabled: root.wifi-enabled && !root.wifi-scanning; clicked => { root.scan-wifi(); }
                 }
             }
             if !root.wifi-enabled || root.wifi-networks.length == 0 : Text {
                 vertical-stretch: 1; color: AtelierTheme.ink-muted; font-size: 14px;
-                text: !root.wifi-enabled ? (root.is-ru ? "Wi-Fi выключен" : "Wi-Fi is off")
-                    : root.wifi-scanning ? "…" : root.is-ru ? "Сети не найдены" : "No networks found";
+                text: !root.wifi-enabled ? AtelierStrings.wifi-is-off
+                    : root.wifi-scanning ? "…" : AtelierStrings.wifi-none-found;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             if root.wifi-enabled && root.wifi-networks.length > 0 : Flickable {
@@ -145,7 +123,7 @@ export component AtelierSystemScreen inherits Rectangle {
                                 alignment: center;
                                 Image { source: @image-url("../../../assets/icons/lock.svg"); width: 14px; height: 14px; colorize: AtelierTheme.ink-subtle; }
                             }
-                            Text { text: net.connected ? root.lbl-disconnect : net.rssi-pct + "%"; font-size: 12px; font-weight: net.connected ? 700 : 400; color: net.connected ? AtelierTheme.accent : AtelierTheme.ink-muted; vertical-alignment: center; }
+                            Text { text: net.connected ? AtelierStrings.wifi-disconnect : net.rssi-pct + "%"; font-size: 12px; font-weight: net.connected ? 700 : 400; color: net.connected ? AtelierTheme.accent : AtelierTheme.ink-muted; vertical-alignment: center; }
                         }
                     }
                 }
@@ -176,7 +154,7 @@ export component AtelierSystemScreen inherits Rectangle {
             spacing: 8px;
 
             StepperRow {
-                label: root.lbl-brightness;
+                label: AtelierStrings.brightness;
                 value-text: root.brightness-pct + "%";
                 accent-color: AtelierTheme.accent;
                 decrement => { root.delta-brightness(-10); }
@@ -190,14 +168,14 @@ export component AtelierSystemScreen inherits Rectangle {
                     spacing: 8px;
                     HorizontalLayout {
                         height: 32px;
-                        Text { text: root.lbl-timeout; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
-                        TactileButton { label: root.lbl-sleep-now; quiet: true; width: 92px; font-size: 12px; clicked => { root.sleep-now(); } }
+                        Text { text: AtelierStrings.screen-timeout; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; horizontal-stretch: 1; vertical-alignment: center; }
+                        TactileButton { label: AtelierStrings.sleep-now; quiet: true; width: 92px; font-size: 12px; clicked => { root.sleep-now(); } }
                     }
                     SegmentTrack {
-                        SegmentedPill { label: root.lbl-never; active: root.screen-off-min == 0; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(0); } }
-                        SegmentedPill { label: "1 " + root.lbl-min; active: root.screen-off-min == 1; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(1); } }
-                        SegmentedPill { label: "5 " + root.lbl-min; active: root.screen-off-min == 5; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(5); } }
-                        SegmentedPill { label: "15 " + root.lbl-min; active: root.screen-off-min == 15; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(15); } }
+                        SegmentedPill { label: AtelierStrings.never; active: root.screen-off-min == 0; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(0); } }
+                        SegmentedPill { label: "1 " + AtelierStrings.min-unit; active: root.screen-off-min == 1; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(1); } }
+                        SegmentedPill { label: "5 " + AtelierStrings.min-unit; active: root.screen-off-min == 5; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(5); } }
+                        SegmentedPill { label: "15 " + AtelierStrings.min-unit; active: root.screen-off-min == 15; horizontal-stretch: 1; font-size: 11px; clicked => { root.set-screen-off(15); } }
                     }
                 }
             }
@@ -211,9 +189,9 @@ export component AtelierSystemScreen inherits Rectangle {
                         horizontal-stretch: 1;
                         alignment: center;
                         spacing: 1px;
-                        Text { text: root.lbl-sound; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; }
+                        Text { text: AtelierStrings.sound-alerts; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; }
                         Text {
-                            text: root.buzzer-supported ? (root.is-ru ? "Зуммер PWM4" : "PWM4 buzzer") : root.lbl-hw-unsupported;
+                            text: root.buzzer-supported ? AtelierStrings.buzzer-pwm4 : AtelierStrings.hw-unsupported;
                             font-size: 11px;
                             color: root.buzzer-supported ? AtelierTheme.ink-subtle : AtelierTheme.amber;
                             overflow: elide;
@@ -231,10 +209,10 @@ export component AtelierSystemScreen inherits Rectangle {
                 VerticalLayout {
                     padding: 10px;
                     spacing: 6px;
-                    Text { text: root.lbl-lang; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; height: 18px; }
+                    Text { text: AtelierStrings.language-label; font-size: 14px; font-weight: 700; color: AtelierTheme.ink; height: 18px; }
                     SegmentTrack {
-                        SegmentedPill { label: "Русский"; active: root.is-ru; horizontal-stretch: 1; clicked => { root.set-language("ru"); } }
-                        SegmentedPill { label: "English"; active: !root.is-ru; horizontal-stretch: 1; clicked => { root.set-language("en"); } }
+                        SegmentedPill { label: "Русский"; active: AtelierStrings.is-ru; horizontal-stretch: 1; clicked => { root.set-language("ru"); } }
+                        SegmentedPill { label: "English"; active: !AtelierStrings.is-ru; horizontal-stretch: 1; clicked => { root.set-language("en"); } }
                     }
                 }
             }
@@ -299,17 +277,17 @@ export component AtelierSystemScreen inherits Rectangle {
                     HorizontalLayout {
                         spacing: 6px; height: 46px;
                         TactileButton {
-                            label: root.is-ru ? "Обновить" : "Update";
+                            label: AtelierStrings.slot-update;
                             icon: @image-url("../../../assets/icons/usb.svg"); has-icon: true; icon-size: 16px;
                             primary: root.has-usb-update; enabled: root.has-usb-update;
                             font-size: 12px; horizontal-stretch: 1; clicked => { root.request-usb-update(); }
                         }
                         TactileButton {
-                            label: root.is-ru ? "Откат" : "Rollback"; enabled: root.has-fallback-slot; quiet: true;
+                            label: AtelierStrings.slot-rollback; enabled: root.has-fallback-slot; quiet: true;
                             font-size: 12px; width: 66px; clicked => { root.request-rollback(); }
                         }
                         TactileButton {
-                            label: root.is-ru ? "Сток" : "Stock"; font-size: 12px; width: 58px; quiet: true;
+                            label: AtelierStrings.slot-stock; font-size: 12px; width: 58px; quiet: true;
                             clicked => { root.request-switch-stock(); }
                         }
                     }
@@ -317,9 +295,9 @@ export component AtelierSystemScreen inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: 8px; height: 46px;
-                TactileButton { label: root.is-ru ? "Журнал" : "Log"; icon: @image-url("../../../assets/icons/doc.svg"); has-icon: true; icon-size: 16px; width: 108px; clicked => { root.open-log(); } }
+                TactileButton { label: AtelierStrings.log-singular; icon: @image-url("../../../assets/icons/doc.svg"); has-icon: true; icon-size: 16px; width: 108px; clicked => { root.open-log(); } }
                 TactileButton {
-                    label: root.lbl-reboot; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; icon-size: 16px;
+                    label: AtelierStrings.reboot-soc; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; icon-size: 16px;
                     quiet: true; tint: AtelierTheme.crimson-border; horizontal-stretch: 1; clicked => { root.request-reboot(); }
                 }
             }
@@ -332,10 +310,10 @@ export component AtelierSystemScreen inherits Rectangle {
                 spacing: 8px; height: 40px;
                 SegmentTrack {
                     horizontal-stretch: 1;
-                    SegmentedPill { label: root.lbl-all; horizontal-stretch: 1; active: !root.logs-errors-only; clicked => { root.logs-errors-only = false; } }
-                    SegmentedPill { label: root.lbl-errors; horizontal-stretch: 1; active: root.logs-errors-only; clicked => { root.logs-errors-only = true; } }
+                    SegmentedPill { label: AtelierStrings.all; horizontal-stretch: 1; active: !root.logs-errors-only; clicked => { root.logs-errors-only = false; } }
+                    SegmentedPill { label: AtelierStrings.errors-only; horizontal-stretch: 1; active: root.logs-errors-only; clicked => { root.logs-errors-only = true; } }
                 }
-                TactileButton { label: root.lbl-clear; quiet: true; font-size: 12px; width: 88px; clicked => { root.clear-logs(); } }
+                TactileButton { label: AtelierStrings.clear; quiet: true; font-size: 12px; width: 88px; clicked => { root.clear-logs(); } }
             }
             AtelierCard {
                 vertical-stretch: 1;
@@ -378,9 +356,9 @@ export component AtelierSystemScreen inherits Rectangle {
                     Image { source: root.qr-image; width: 200px; height: 200px; }
                 }
             }
-            Text { text: root.lbl-scan-qr; font-size: 15px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: AtelierStrings.scan-for-mainsail; font-size: 15px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
             Text { text: "http://" + root.ip-address; font-family: AtelierTheme.font-mono; font-size: 15px; font-weight: 700; color: AtelierTheme.accent; horizontal-alignment: center; }
-            Text { text: root.is-ru ? "Коснитесь, чтобы закрыть" : "Tap to close"; font-size: 12px; color: AtelierTheme.ink-subtle; horizontal-alignment: center; }
+            Text { text: AtelierStrings.tap-to-close; font-size: 12px; color: AtelierTheme.ink-subtle; horizontal-alignment: center; }
         }
     }
 }

@@ -1,4 +1,5 @@
 import { AtelierTheme } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
 import { AtelierCard, TactileButton, ProgressBar } from "components.slint";
 
 // Idle heater tile: the big number is the measured temperature, the target sits
@@ -69,7 +70,6 @@ component JobStat inherits VerticalLayout {
 }
 
 export component AtelierHomeScreen inherits Rectangle {
-    in property <bool> is-ru;
     callback reprint(string);
     in property <bool> is-printing;
     in property <bool> is-paused;
@@ -100,22 +100,6 @@ export component AtelierHomeScreen inherits Rectangle {
     in property <string> featured-meta;
     in property <image> featured-thumb;
 
-    in property <string> lbl-nozzle;
-    in property <string> lbl-bed;
-    in property <string> lbl-fan;
-    in property <string> lbl-speed;
-    in property <string> lbl-flow;
-    in property <string> lbl-zoff;
-    in property <string> lbl-pause;
-    in property <string> lbl-resume;
-    in property <string> lbl-cancel;
-    in property <string> lbl-print;
-    in property <string> lbl-cooldown;
-    in property <string> lbl-elapsed;
-    in property <string> lbl-remaining;
-    in property <string> lbl-layer;
-    in property <string> lbl-reprint;
-
     callback delta-extruder(int);
     callback delta-bed(int);
     callback delta-speed(int);
@@ -139,11 +123,11 @@ export component AtelierHomeScreen inherits Rectangle {
     property <color> progress-color: root.is-paused ? AtelierTheme.amber
         : root.is-cancelled ? AtelierTheme.ink-muted
         : root.is-complete ? AtelierTheme.emerald : AtelierTheme.accent;
-    property <string> tune-name: root.tune-param == 0 ? root.lbl-nozzle
-        : root.tune-param == 1 ? root.lbl-bed
-        : root.tune-param == 2 ? root.lbl-fan
-        : root.tune-param == 3 ? root.lbl-speed
-        : root.tune-param == 4 ? root.lbl-flow : root.lbl-zoff;
+    property <string> tune-name: root.tune-param == 0 ? AtelierStrings.nozzle
+        : root.tune-param == 1 ? AtelierStrings.bed
+        : root.tune-param == 2 ? AtelierStrings.fan-part
+        : root.tune-param == 3 ? AtelierStrings.speed
+        : root.tune-param == 4 ? AtelierStrings.flow : AtelierStrings.z-offset;
     property <string> tune-step: root.tune-param == 0 || root.tune-param == 1 ? "5°"
         : root.tune-param == 4 ? "5%" : root.tune-param == 5 ? "0.02" : "10%";
 
@@ -177,9 +161,9 @@ export component AtelierHomeScreen inherits Rectangle {
                 }
                 ProgressBar { height: 8px; value: root.job-progress; tint: root.progress-color; }
                 HorizontalLayout {
-                    JobStat { label: root.lbl-layer; value: root.job-layer-str; horizontal-stretch: 1; }
-                    JobStat { label: root.lbl-elapsed; value: root.job-elapsed-str; horizontal-stretch: 1; align: center; }
-                    JobStat { label: root.lbl-remaining; value: root.job-remaining-str; horizontal-stretch: 1; align: right; }
+                    JobStat { label: AtelierStrings.layer; value: root.job-layer-str; horizontal-stretch: 1; }
+                    JobStat { label: AtelierStrings.elapsed; value: root.job-elapsed-str; horizontal-stretch: 1; align: center; }
+                    JobStat { label: AtelierStrings.remaining; value: root.job-remaining-str; horizontal-stretch: 1; align: right; }
                 }
             }
         }
@@ -187,14 +171,14 @@ export component AtelierHomeScreen inherits Rectangle {
             spacing: 6px;
             HorizontalLayout {
                 spacing: 6px; height: 46px;
-                TuneTile { label: root.lbl-nozzle; value: root.ext-cur + "/" + root.ext-tgt + "°"; tint: AtelierTheme.hot; selected: root.tune-param == 0; horizontal-stretch: 1; clicked => { root.tune-param = 0; } }
-                TuneTile { label: root.lbl-bed; value: root.bed-cur + "/" + root.bed-tgt + "°"; tint: AtelierTheme.cobalt; selected: root.tune-param == 1; horizontal-stretch: 1; clicked => { root.tune-param = 1; } }
-                TuneTile { label: root.lbl-fan; value: root.part-fan-pct + "%"; selected: root.tune-param == 2; horizontal-stretch: 1; clicked => { root.tune-param = 2; } }
+                TuneTile { label: AtelierStrings.nozzle; value: root.ext-cur + "/" + root.ext-tgt + "°"; tint: AtelierTheme.hot; selected: root.tune-param == 0; horizontal-stretch: 1; clicked => { root.tune-param = 0; } }
+                TuneTile { label: AtelierStrings.bed; value: root.bed-cur + "/" + root.bed-tgt + "°"; tint: AtelierTheme.cobalt; selected: root.tune-param == 1; horizontal-stretch: 1; clicked => { root.tune-param = 1; } }
+                TuneTile { label: AtelierStrings.fan-part; value: root.part-fan-pct + "%"; selected: root.tune-param == 2; horizontal-stretch: 1; clicked => { root.tune-param = 2; } }
             }
             HorizontalLayout {
                 spacing: 6px; height: 46px;
-                TuneTile { label: root.lbl-speed; value: root.job-speed-pct + "%"; selected: root.tune-param == 3; horizontal-stretch: 1; clicked => { root.tune-param = 3; } }
-                TuneTile { label: root.lbl-flow; value: root.job-flow-pct + "%"; selected: root.tune-param == 4; horizontal-stretch: 1; clicked => { root.tune-param = 4; } }
+                TuneTile { label: AtelierStrings.speed; value: root.job-speed-pct + "%"; selected: root.tune-param == 3; horizontal-stretch: 1; clicked => { root.tune-param = 3; } }
+                TuneTile { label: AtelierStrings.flow; value: root.job-flow-pct + "%"; selected: root.tune-param == 4; horizontal-stretch: 1; clicked => { root.tune-param = 4; } }
                 TuneTile { label: "Z"; value: root.z-offset-str; tint: AtelierTheme.emerald; selected: root.tune-param == 5; horizontal-stretch: 1; clicked => { root.tune-param = 5; } }
             }
         }
@@ -205,7 +189,7 @@ export component AtelierHomeScreen inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1; alignment: center;
                 Text { text: root.tune-name; font-size: 13px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; overflow: elide; }
-                Text { text: (root.is-ru ? "шаг " : "step ") + root.tune-step; font-family: AtelierTheme.font-mono; font-size: 12px; color: AtelierTheme.ink-subtle; horizontal-alignment: center; }
+                Text { text: AtelierStrings.step-prefix + root.tune-step; font-family: AtelierTheme.font-mono; font-size: 12px; color: AtelierTheme.ink-subtle; horizontal-alignment: center; }
             }
             TactileButton { label: "+"; font-size: 24px; width: 64px; repeat: root.tune-param != 5; clicked => { root.tune(1); } }
         }
@@ -213,13 +197,13 @@ export component AtelierHomeScreen inherits Rectangle {
         if root.is-printing || root.is-paused : HorizontalLayout {
             spacing: 10px; height: 54px;
             TactileButton {
-                label: root.is-paused ? root.lbl-resume : root.lbl-pause;
+                label: root.is-paused ? AtelierStrings.resume : AtelierStrings.pause;
                 icon: root.is-paused ? @image-url("../../../assets/icons/play.svg") : @image-url("../../../assets/icons/pause.svg");
                 has-icon: true; primary: true; horizontal-stretch: 1; font-size: 16px; icon-size: 20px;
                 clicked => { root.pause-resume(); }
             }
             TactileButton {
-                label: root.lbl-cancel; icon: @image-url("../../../assets/icons/cancel.svg");
+                label: AtelierStrings.cancel; icon: @image-url("../../../assets/icons/cancel.svg");
                 has-icon: true; quiet: true; tint: AtelierTheme.crimson-border; width: 100px;
                 clicked => { root.request-cancel(); }
             }
@@ -227,12 +211,12 @@ export component AtelierHomeScreen inherits Rectangle {
         if root.is-complete || root.is-cancelled : HorizontalLayout {
             spacing: 10px; height: 54px;
             TactileButton {
-                label: root.lbl-reprint; icon: @image-url("../../../assets/icons/repeat.svg");
+                label: AtelierStrings.reprint; icon: @image-url("../../../assets/icons/repeat.svg");
                 has-icon: true; primary: true; horizontal-stretch: 1; font-size: 16px; enabled: root.job-name != "";
                 clicked => { root.reprint(root.job-name); }
             }
             TactileButton {
-                label: root.is-ru ? "Файлы" : "Files"; icon: @image-url("../../../assets/icons/files.svg");
+                label: AtelierStrings.nav-files; icon: @image-url("../../../assets/icons/files.svg");
                 has-icon: true; width: 100px; clicked => { root.open-files(); }
             }
         }
@@ -255,15 +239,15 @@ export component AtelierHomeScreen inherits Rectangle {
                     VerticalLayout {
                         horizontal-stretch: 1; alignment: center; spacing: 3px;
                         Text {
-                            text: root.featured-id != "" ? (root.is-ru ? "ПОСЛЕДНИЙ ФАЙЛ" : "LATEST FILE") : "KOBRA 2 PRO";
+                            text: root.featured-id != "" ? AtelierStrings.latest-file : "KOBRA 2 PRO";
                             font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: AtelierTheme.ink-subtle;
                         }
                         Text {
-                            text: root.featured-id != "" ? root.featured-name : (root.is-ru ? "Готов к печати" : "Ready to print");
+                            text: root.featured-id != "" ? root.featured-name : AtelierStrings.ready-to-print;
                             font-size: 15px; font-weight: 700; color: AtelierTheme.ink; wrap: char-wrap; overflow: elide; max-height: 40px;
                         }
                         Text {
-                            text: root.featured-id != "" ? root.featured-meta : root.is-ru ? "Выберите файл G-code" : "Choose a G-code file";
+                            text: root.featured-id != "" ? root.featured-meta : AtelierStrings.choose-gcode;
                             font-size: 12px; color: AtelierTheme.ink-muted; overflow: elide;
                         }
                     }
@@ -271,12 +255,12 @@ export component AtelierHomeScreen inherits Rectangle {
                 HorizontalLayout {
                     height: 48px; spacing: 8px;
                     if root.featured-id != "" : TactileButton {
-                        label: root.lbl-print; icon: @image-url("../../../assets/icons/play.svg");
+                        label: AtelierStrings.start-print; icon: @image-url("../../../assets/icons/play.svg");
                         has-icon: true; primary: true; horizontal-stretch: 1; font-size: 16px;
                         clicked => { root.quick-print(root.featured-id); }
                     }
                     TactileButton {
-                        label: root.featured-id != "" ? "" : root.is-ru ? "Открыть файлы" : "Open files";
+                        label: root.featured-id != "" ? "" : AtelierStrings.open-files;
                         icon: @image-url("../../../assets/icons/files.svg"); has-icon: true; icon-size: 20px;
                         primary: root.featured-id == ""; font-size: 15px;
                         width: root.featured-id != "" ? 52px : 228px;
@@ -288,13 +272,13 @@ export component AtelierHomeScreen inherits Rectangle {
         HorizontalLayout {
             spacing: 8px; vertical-stretch: 1;
             HeaterTile {
-                label: root.lbl-nozzle; tint: AtelierTheme.hot; icon: @image-url("../../../assets/icons/nozzle.svg");
-                off-label: root.is-ru ? "выкл" : "off"; current: root.ext-cur; target: root.ext-tgt; power: root.ext-power; step: 10;
+                label: AtelierStrings.nozzle; tint: AtelierTheme.hot; icon: @image-url("../../../assets/icons/nozzle.svg");
+                off-label: AtelierStrings.heater-off; current: root.ext-cur; target: root.ext-tgt; power: root.ext-power; step: 10;
                 horizontal-stretch: 1; change(d) => { root.delta-extruder(d); }
             }
             HeaterTile {
-                label: root.lbl-bed; tint: AtelierTheme.cobalt; icon: @image-url("../../../assets/icons/bed.svg");
-                off-label: root.is-ru ? "выкл" : "off"; current: root.bed-cur; target: root.bed-tgt; power: root.bed-power; step: 5;
+                label: AtelierStrings.bed; tint: AtelierTheme.cobalt; icon: @image-url("../../../assets/icons/bed.svg");
+                off-label: AtelierStrings.heater-off; current: root.bed-cur; target: root.bed-tgt; power: root.bed-power; step: 5;
                 horizontal-stretch: 1; change(d) => { root.delta-bed(d); }
             }
         }
@@ -303,7 +287,7 @@ export component AtelierHomeScreen inherits Rectangle {
             TactileButton { label: "PLA"; font-size: 15px; horizontal-stretch: 1; clicked => { root.preheat-pla(); } }
             TactileButton { label: "PETG"; font-size: 15px; horizontal-stretch: 1; clicked => { root.preheat-petg(); } }
             TactileButton {
-                label: root.lbl-cooldown; icon: @image-url("../../../assets/icons/snow.svg"); has-icon: true;
+                label: AtelierStrings.cooldown; icon: @image-url("../../../assets/icons/snow.svg"); has-icon: true;
                 icon-size: 16px; secondary-accent: root.ext-tgt != "0" || root.bed-tgt != "0"; width: 104px;
                 clicked => { root.cooldown(); }
             }

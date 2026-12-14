@@ -1,4 +1,5 @@
 import { AtelierTheme } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
 import { AtelierCard, TactileButton, SegmentTrack, SegmentedPill, StepperRow, PageHeader, ProgressBar } from "components.slint";
 
 component PidCard inherits AtelierCard {
@@ -33,7 +34,6 @@ component ShaperAxisCard inherits AtelierCard {
     in property <string> kind;
     in property <string> freq;
     in property <color> tint;
-    in property <bool> is-ru;
     callback cycle();
     callback adjust(float);
     VerticalLayout {
@@ -43,8 +43,8 @@ component ShaperAxisCard inherits AtelierCard {
             Text { text: root.axis; font-size: 20px; font-weight: 700; color: root.tint; vertical-alignment: center; width: 22px; }
             VerticalLayout {
                 alignment: center; horizontal-stretch: 1;
-                Text { text: root.is-ru ? "Частота" : "Frequency"; font-size: 12px; color: AtelierTheme.ink-subtle; }
-                Text { text: root.freq + (root.is-ru ? " Гц" : " Hz"); font-family: AtelierTheme.font-mono; font-size: 16px; font-weight: 700; color: AtelierTheme.ink; }
+                Text { text: AtelierStrings.frequency; font-size: 12px; color: AtelierTheme.ink-subtle; }
+                Text { text: root.freq + " " + AtelierStrings.unit-hz; font-family: AtelierTheme.font-mono; font-size: 16px; font-weight: 700; color: AtelierTheme.ink; }
             }
             TactileButton { label: root.kind; width: 70px; font-size: 13px; quiet: true; clicked => { root.cycle(); } }
         }
@@ -88,24 +88,9 @@ export component AtelierCalibrateScreen inherits Rectangle {
     in property <int> shaper-progress;
     in property <string> shaper-status-text;
     in property <[bool]> stealth-modes;
-    in property <bool> is-ru;
 
     in property <bool> unsaved-changes;
     in property <bool> busy;
-
-    in property <string> lbl-mesh;
-    in property <string> lbl-zoff;
-    in property <string> lbl-pid;
-    in property <string> lbl-shaper;
-    in property <string> lbl-probe-mesh;
-    in property <string> lbl-clear;
-    in property <string> lbl-range;
-    in property <string> lbl-save-config;
-    in property <string> lbl-unsaved;
-    in property <string> lbl-pid-hotend;
-    in property <string> lbl-pid-bed;
-    in property <string> lbl-shaper-auto;
-    in property <string> lbl-shaper-missing;
 
     callback back();
     callback start-bed-mesh();
@@ -124,7 +109,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
 
     property <float> z-step: root.z-step-idx == 0 ? 0.01 : root.z-step-idx == 1 ? 0.05 : 0.10;
     property <bool> can-save: !root.busy && !root.mesh-probing && !root.pid-running && !root.shaper-running;
-    property <string> unsaved-mark: root.unsaved-changes ? (root.is-ru ? "● не сохранено" : "● unsaved") : "";
+    property <string> unsaved-mark: root.unsaved-changes ? AtelierStrings.unsaved-badge : "";
 
     background: transparent;
 
@@ -133,11 +118,11 @@ export component AtelierCalibrateScreen inherits Rectangle {
         spacing: 8px;
 
         PageHeader {
-            title: root.sub-tab == 0 ? root.lbl-mesh
-                : root.sub-tab == 1 ? (root.is-ru ? "Z-offset и PA" : "Z offset & PA")
-                : root.sub-tab == 2 ? root.lbl-pid
-                : root.sub-tab == 3 ? root.lbl-shaper
-                : (root.is-ru ? "Драйверы TMC" : "TMC drivers");
+            title: root.sub-tab == 0 ? AtelierStrings.bed-mesh
+                : root.sub-tab == 1 ? AtelierStrings.z-and-pa-title
+                : root.sub-tab == 2 ? AtelierStrings.pid-tune
+                : root.sub-tab == 3 ? AtelierStrings.input-shaper
+                : AtelierStrings.tmc-drivers-title;
             trailing: root.unsaved-mark;
             trailing-color: AtelierTheme.amber;
             back => { root.back(); }
@@ -153,7 +138,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     HorizontalLayout {
                         height: 16px;
                         Text {
-                            text: root.mesh-probing ? root.mesh-probe-status : root.mesh-loaded ? root.lbl-range + " " + root.mesh-range : (root.is-ru ? "Карта не загружена · 5 × 5" : "No mesh loaded · 5 × 5");
+                            text: root.mesh-probing ? root.mesh-probe-status : root.mesh-loaded ? AtelierStrings.mesh-range + " " + root.mesh-range : AtelierStrings.no-mesh-loaded;
                             font-size: 12px; font-weight: 700; color: root.mesh-probing ? AtelierTheme.amber : AtelierTheme.ink; horizontal-alignment: center; horizontal-stretch: 1;
                         }
                     }
@@ -170,15 +155,15 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 }
             }
             TactileButton {
-                label: root.lbl-probe-mesh; icon: @image-url("../../../assets/icons/calibrate.svg");
+                label: AtelierStrings.calibrate-mesh; icon: @image-url("../../../assets/icons/calibrate.svg");
                 has-icon: true; primary: true; height: 52px; font-size: 15px;
                 enabled: !root.busy && !root.mesh-probing;
                 clicked => { root.start-bed-mesh(); }
             }
             HorizontalLayout {
                 spacing: 8px; height: 46px;
-                TactileButton { label: root.lbl-clear; quiet: true; horizontal-stretch: 1; enabled: root.mesh-loaded && !root.mesh-probing && !root.busy; clicked => { root.clear-bed-mesh(); } }
-                TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; enabled: root.can-save; clicked => { root.save-config(); } }
+                TactileButton { label: AtelierStrings.clear; quiet: true; horizontal-stretch: 1; enabled: root.mesh-loaded && !root.mesh-probing && !root.busy; clicked => { root.clear-bed-mesh(); } }
+                TactileButton { label: AtelierStrings.save-config; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; enabled: root.can-save; clicked => { root.save-config(); } }
             }
         }
 
@@ -194,8 +179,8 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     spacing: 8px;
                     HorizontalLayout {
                         height: 28px;
-                        Text { text: root.lbl-zoff; font-size: 13px; font-weight: 700; color: AtelierTheme.ink-muted; horizontal-stretch: 1; vertical-alignment: center; }
-                        Text { text: root.z-offset-str + (root.is-ru ? " мм" : " mm"); font-family: AtelierTheme.font-mono; font-size: 22px; font-weight: 700; color: AtelierTheme.emerald; vertical-alignment: center; }
+                        Text { text: AtelierStrings.z-offset; font-size: 13px; font-weight: 700; color: AtelierTheme.ink-muted; horizontal-stretch: 1; vertical-alignment: center; }
+                        Text { text: root.z-offset-str + " " + AtelierStrings.unit-mm; font-family: AtelierTheme.font-mono; font-size: 22px; font-weight: 700; color: AtelierTheme.emerald; vertical-alignment: center; }
                     }
                     SegmentTrack {
                         height: 38px;
@@ -232,7 +217,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
             Rectangle { vertical-stretch: 1; }
 
             TactileButton {
-                label: root.lbl-save-config;
+                label: AtelierStrings.save-config;
                 secondary-accent: root.unsaved-changes;
                 height: 46px;
                 enabled: root.can-save; clicked => { root.save-config(); }
@@ -245,17 +230,17 @@ export component AtelierCalibrateScreen inherits Rectangle {
             spacing: 8px;
 
             PidCard {
-                title: root.lbl-pid-hotend; tint: AtelierTheme.hot; result: root.pid-ext-str;
+                title: AtelierStrings.pid-hotend; tint: AtelierTheme.hot; result: root.pid-ext-str;
                 target: root.pid-ext-target; enabled: !root.busy && !root.pid-running;
-                start-label: root.is-ru ? "Пуск" : "Start";
+                start-label: AtelierStrings.pid-start;
                 dec => { root.pid-ext-target = max(180, root.pid-ext-target - 10); }
                 inc => { root.pid-ext-target = min(260, root.pid-ext-target + 10); }
                 start => { root.start-pid-hotend(root.pid-ext-target); }
             }
             PidCard {
-                title: root.lbl-pid-bed; tint: AtelierTheme.cobalt; result: root.pid-bed-str;
+                title: AtelierStrings.pid-bed; tint: AtelierTheme.cobalt; result: root.pid-bed-str;
                 target: root.pid-bed-target; enabled: !root.busy && !root.pid-running;
-                start-label: root.is-ru ? "Пуск" : "Start";
+                start-label: AtelierStrings.pid-start;
                 dec => { root.pid-bed-target = max(40, root.pid-bed-target - 10); }
                 inc => { root.pid-bed-target = min(110, root.pid-bed-target + 10); }
                 start => { root.start-pid-bed(root.pid-bed-target); }
@@ -272,7 +257,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 }
             }
             Rectangle { vertical-stretch: 1; }
-            TactileButton { label: root.lbl-save-config; secondary-accent: root.unsaved-changes; height: 46px; enabled: root.can-save; clicked => { root.save-config(); } }
+            TactileButton { label: AtelierStrings.save-config; secondary-accent: root.unsaved-changes; height: 46px; enabled: root.can-save; clicked => { root.save-config(); } }
         }
 
         // ----------------------------------------------------------- shaper
@@ -281,11 +266,11 @@ export component AtelierCalibrateScreen inherits Rectangle {
             spacing: 8px;
 
             ShaperAxisCard {
-                axis: "X"; kind: root.shaper-x-type; freq: root.shaper-x-freq; tint: AtelierTheme.accent; is-ru: root.is-ru;
+                axis: "X"; kind: root.shaper-x-type; freq: root.shaper-x-freq; tint: AtelierTheme.accent;
                 cycle => { root.cycle-shaper-x-type(); } adjust(d) => { root.adjust-shaper-x-freq(d); }
             }
             ShaperAxisCard {
-                axis: "Y"; kind: root.shaper-y-type; freq: root.shaper-y-freq; tint: AtelierTheme.cobalt; is-ru: root.is-ru;
+                axis: "Y"; kind: root.shaper-y-type; freq: root.shaper-y-freq; tint: AtelierTheme.cobalt;
                 cycle => { root.cycle-shaper-y-type(); } adjust(d) => { root.adjust-shaper-y-freq(d); }
             }
 
@@ -294,7 +279,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 VerticalLayout {
                     padding: 10px; spacing: 6px;
                     Text {
-                        text: root.shaper-status-text != "" ? root.shaper-status-text : root.accel-supported ? root.lbl-shaper-auto : root.lbl-shaper-missing;
+                        text: root.shaper-status-text != "" ? root.shaper-status-text : root.accel-supported ? AtelierStrings.shaper-auto : AtelierStrings.shaper-accel-missing;
                         font-size: 12px;
                         font-weight: 600;
                         color: root.accel-supported ? AtelierTheme.ink-muted : AtelierTheme.amber;
@@ -305,8 +290,8 @@ export component AtelierCalibrateScreen inherits Rectangle {
                     if root.shaper-running : ProgressBar { value: root.shaper-progress / 100.0; tint: AtelierTheme.cobalt; }
                     HorizontalLayout {
                         spacing: 8px; height: 44px;
-                        TactileButton { label: root.is-ru ? "Замер X+Y" : "Measure X+Y"; font-size: 13px; primary: root.accel-supported; enabled: root.accel-supported && !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.start-shaper-auto(); } }
-                        TactileButton { label: root.lbl-save-config; font-size: 13px; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; enabled: root.can-save; clicked => { root.save-config(); } }
+                        TactileButton { label: AtelierStrings.shaper-measure; font-size: 13px; primary: root.accel-supported; enabled: root.accel-supported && !root.shaper-running && !root.busy; horizontal-stretch: 1; clicked => { root.start-shaper-auto(); } }
+                        TactileButton { label: AtelierStrings.save-config; font-size: 13px; secondary-accent: root.unsaved-changes; horizontal-stretch: 1; enabled: root.can-save; clicked => { root.save-config(); } }
                     }
                 }
             }
@@ -317,7 +302,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
             spacing: 6px;
             vertical-stretch: 1;
             if root.stealth-modes.length == 0 : Text {
-                text: root.is-ru ? "Управление TMC2209 недоступно" : "TMC2209 controls unavailable";
+                text: AtelierStrings.tmc-unavailable;
                 color: AtelierTheme.ink-muted; font-size: 14px; horizontal-alignment: center; vertical-stretch: 1; vertical-alignment: center;
             }
             for stealth[index] in root.stealth-modes : HorizontalLayout {
@@ -339,9 +324,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 }
             }
             if root.stealth-modes.length > 0 : Text {
-                text: root.busy ? (root.is-ru ? "Во время печати режим драйверов не меняется." : "Driver modes are locked while printing.")
-                    : root.is-ru ? "SpreadCycle — точнее и мощнее, StealthChop — тише. При переключении моторы отключаются."
-                    : "SpreadCycle is stronger, StealthChop is quieter. Motors are disabled when switching.";
+                text: root.busy ? AtelierStrings.tmc-locked-hint : AtelierStrings.tmc-hint;
                 color: root.busy ? AtelierTheme.amber : AtelierTheme.ink-subtle;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -349,7 +332,7 @@ export component AtelierCalibrateScreen inherits Rectangle {
             Rectangle { vertical-stretch: 1; }
             if root.stealth-modes.length > 0 : TactileButton {
                 height: 46px;
-                label: root.lbl-save-config;
+                label: AtelierStrings.save-config;
                 secondary-accent: root.unsaved-changes;
                 enabled: root.unsaved-changes && !root.shaper-running && !root.busy;
                 clicked => { root.save-config(); }

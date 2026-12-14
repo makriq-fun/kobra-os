@@ -2,6 +2,8 @@ import {
     AtelierTheme, FileItemData, HistoryItemData, ProfileItemData,
     WifiItemData, MacroItemData, LogItemData
 } from "theme.slint";
+import { AtelierStrings } from "strings.slint";
+export { AtelierStrings }
 import {
     AtelierCard, TactileButton, ConfirmDialog, PasswordKeyboardDialog, SimDrawerOverlay, ProgressBar
 } from "components.slint";
@@ -206,7 +208,6 @@ export component AtelierWindow inherits Window {
     in property <int> screen-off-min: 15;
     in property <bool> sound-enabled: true;
     in property <bool> buzzer-supported: true;
-    in property <bool> is-ru: true;
     in property <[MacroItemData]> macros;
     in property <string> ram-str: "";
     in property <float> ram-ratio: 0.7;
@@ -214,97 +215,6 @@ export component AtelierWindow inherits Window {
     in property <string> disk-str: "";
     in property <string> versions-str: "";
     in property <[LogItemData]> logs;
-
-    // Localized Strings
-    in property <string> l-nav-home;
-    in property <string> l-nav-files;
-    in property <string> l-nav-control;
-    in property <string> l-nav-calib;
-    in property <string> l-nav-system;
-    in property <string> l-estop-short;
-    in property <string> l-nozzle;
-    in property <string> l-bed;
-    in property <string> l-fan;
-    in property <string> l-speed;
-    in property <string> l-flow;
-    in property <string> l-zoff;
-    in property <string> l-pause;
-    in property <string> l-resume;
-    in property <string> l-cancel;
-    in property <string> l-print;
-    in property <string> l-delete;
-    in property <string> l-reprint;
-    in property <string> l-cooldown;
-    in property <string> l-preheat;
-    in property <string> l-elapsed;
-    in property <string> l-remaining;
-    in property <string> l-layer;
-    in property <string> l-internal;
-    in property <string> l-usb;
-    in property <string> l-history;
-    in property <string> l-no-usb;
-    in property <string> l-eject-usb;
-    in property <string> l-axes;
-    in property <string> l-filament;
-    in property <string> l-profiles;
-    in property <string> l-home-all;
-    in property <string> l-home-xy;
-    in property <string> l-home-z;
-    in property <string> l-motors-off;
-    in property <string> l-load;
-    in property <string> l-unload;
-    in property <string> l-extrude;
-    in property <string> l-retract;
-    in property <string> l-cold-warn;
-    in property <string> l-save;
-    in property <string> l-mesh;
-    in property <string> l-pid;
-    in property <string> l-shaper;
-    in property <string> l-probe-mesh;
-    in property <string> l-clear;
-    in property <string> l-range;
-    in property <string> l-save-config;
-    in property <string> l-unsaved;
-    in property <string> l-pid-hotend;
-    in property <string> l-pid-bed;
-    in property <string> l-shaper-auto;
-    in property <string> l-shaper-missing;
-    in property <string> l-wifi;
-    in property <string> l-settings;
-    in property <string> l-macros;
-    in property <string> l-diag;
-    in property <string> l-scan;
-    in property <string> l-disconnect;
-    in property <string> l-scan-qr;
-    in property <string> l-enter-pwd;
-    in property <string> l-connect;
-    in property <string> l-brightness;
-    in property <string> l-timeout;
-    in property <string> l-sleep-now;
-    in property <string> l-tap-wake;
-    in property <string> l-sound;
-    in property <string> l-hw-unsupported;
-    in property <string> l-lang;
-    in property <string> l-never;
-    in property <string> l-min;
-    in property <string> l-restart-klipper;
-    in property <string> l-restart-moonraker;
-    in property <string> l-reboot;
-    in property <string> l-retry;
-    in property <string> l-all;
-    in property <string> l-errors;
-    in property <string> l-confirm-cancel-t;
-    in property <string> l-confirm-cancel-b;
-    in property <string> l-confirm-delete-t;
-    in property <string> l-yes;
-    in property <string> l-no;
-    in property <string> l-estop-title;
-    in property <string> l-estop-desc;
-    in property <string> l-offline-title;
-    in property <string> l-offline-desc;
-    in property <string> l-init-title;
-    in property <string> l-sim-title;
-    in property <string> l-sim-recovery;
 
     callback erase-last(string) -> string;
     callback user-touch();
@@ -441,7 +351,7 @@ export component AtelierWindow inherits Window {
                             }
                             Text {
                                 visible: root.state-code != 3 && root.state-code != 4;
-                                text: root.wifi-connected ? root.ip-address : root.is-ru ? "нет сети" : "offline";
+                                text: root.wifi-connected ? root.ip-address : AtelierStrings.wifi-offline-short;
                                 font-family: AtelierTheme.font-mono;
                                 font-size: 10px; color: root.wifi-connected ? AtelierTheme.ink-muted : AtelierTheme.crimson-border;
                                 vertical-alignment: center; overflow: elide;
@@ -454,7 +364,7 @@ export component AtelierWindow inherits Window {
                     Rectangle { width: 1px; background: AtelierTheme.border; }
                     TactileButton {
                         width: 72px; height: 32px; y: 4px; radius: 16px;
-                        label: root.l-estop-short; font-size: 12px; icon-size: 15px;
+                        label: AtelierStrings.estop-short; font-size: 12px; icon-size: 15px;
                         has-icon: true; icon: @image-url("../../../assets/icons/stop.svg");
                         danger: true; clicked => { root.confirm-kind = 0; root.wifi-pwd-open = false; root.emergency-stop(); }
                     }
@@ -525,7 +435,6 @@ export component AtelierWindow inherits Window {
 
                     AtelierHomeScreen {
                         x: 0px; y: 0px; width: 272px; height: parent.height;
-                        is-ru: root.is-ru;
                         is-printing: root.state-code == 3;
                         is-paused: root.state-code == 4;
                         is-complete: root.state-code == 5;
@@ -541,12 +450,6 @@ export component AtelierWindow inherits Window {
                         z-offset-str: root.z-offset-str;
                         featured-id: root.featured-id; featured-name: root.featured-name;
                         featured-meta: root.featured-meta; featured-thumb: root.featured-thumb;
-                        lbl-nozzle: root.l-nozzle; lbl-bed: root.l-bed; lbl-fan: root.l-fan;
-                        lbl-speed: root.l-speed; lbl-flow: root.l-flow; lbl-zoff: root.l-zoff;
-                        lbl-pause: root.l-pause; lbl-resume: root.l-resume; lbl-cancel: root.l-cancel;
-                        lbl-print: root.l-print; lbl-cooldown: root.l-cooldown;
-                        lbl-elapsed: root.l-elapsed; lbl-remaining: root.l-remaining;
-                        lbl-layer: root.l-layer; lbl-reprint: root.l-reprint;
                         delta-extruder(d) => { root.user-touch(); root.delta-extruder(d); }
                         delta-bed(d) => { root.user-touch(); root.delta-bed(d); }
                         delta-speed(d) => { root.user-touch(); root.delta-speed(d); }
@@ -565,16 +468,12 @@ export component AtelierWindow inherits Window {
 
                     AtelierFilesScreen {
                         x: 272px; y: 0px; width: 272px; height: parent.height;
-                        is-ru: root.is-ru;
                         can-start: root.state-code == 1 || root.state-code == 2 || root.state-code == 5 || root.state-code == 6;
                         source-tab <=> root.files-subtab;
                         usb-mounted: root.usb-mounted;
                         internal-files: root.internal-files;
                         usb-files: root.usb-files;
                         history-items: root.history-items;
-                        lbl-internal: root.l-internal; lbl-usb: root.l-usb; lbl-history: root.l-history;
-                        lbl-no-usb: root.l-no-usb; lbl-eject-usb: root.l-eject-usb;
-                        lbl-print: root.l-print; lbl-delete: root.l-delete; lbl-reprint: root.l-reprint;
                         detail-image: root.detail-image; detail-image-id: root.detail-image-id;
                         detail-changed(id) => { root.detail-changed(id); }
                         start-print(id) => { root.user-touch(); root.start-print(id); root.active-nav = 0; }
@@ -590,7 +489,6 @@ export component AtelierWindow inherits Window {
 
                     AtelierControlScreen {
                         x: 544px; y: 0px; width: 272px; height: parent.height;
-                        is-ru: root.is-ru;
                         sub-tab <=> root.control-subtab;
                         pos-x: root.pos-x; pos-y: root.pos-y; pos-z: root.pos-z;
                         homed-xyz: root.homed-xyz; motors-on: root.motors-on;
@@ -604,14 +502,6 @@ export component AtelierWindow inherits Window {
                         filament-status-text: root.filament-status-text;
                         active-profile-idx: root.active-profile-idx;
                         profiles: root.profiles;
-                        lbl-axes: root.l-axes; lbl-filament: root.l-filament; lbl-profiles: root.l-profiles;
-                        lbl-home-all: root.l-home-all; lbl-home-xy: root.l-home-xy; lbl-home-z: root.l-home-z;
-                        lbl-motors-off: root.l-motors-off; lbl-nozzle: root.l-nozzle; lbl-bed: root.l-bed;
-                        lbl-fan: root.l-fan; lbl-cooldown: root.l-cooldown;
-                        lbl-load: root.l-load; lbl-unload: root.l-unload;
-                        lbl-extrude: root.l-extrude; lbl-retract: root.l-retract;
-                        lbl-cold-warn: root.l-cold-warn; lbl-cancel: root.l-cancel;
-                        lbl-preheat: root.l-preheat; lbl-save: root.l-save;
                         jog(a, d) => { root.user-touch(); root.jog(a, d); }
                         home-all => { root.user-touch(); root.home-all(); }
                         home-xy => { root.user-touch(); root.home-xy(); }
@@ -633,9 +523,6 @@ export component AtelierWindow inherits Window {
                     AtelierMenuScreen {
                         x: 816px; y: 0px; width: 272px; height: parent.height;
                         visible: root.menu-page < 0;
-                        is-ru: root.is-ru;
-                        lbl-mesh: root.l-mesh; lbl-pid: root.l-pid; lbl-shaper: root.l-shaper;
-                        lbl-macros: root.l-macros; lbl-diag: root.l-diag;
                         mesh-loaded: root.mesh-loaded; mesh-range: root.mesh-range;
                         z-offset-str: root.z-offset-str; pa-str: root.pa-str;
                         shaper-x-freq: root.shaper-x-freq; shaper-y-freq: root.shaper-y-freq;
@@ -648,7 +535,6 @@ export component AtelierWindow inherits Window {
                     AtelierCalibrateScreen {
                         x: 816px; y: 0px; width: 272px; height: parent.height;
                         visible: root.menu-page >= 0 && root.menu-page < 10;
-                        is-ru: root.is-ru;
                         sub-tab: root.menu-page;
                         mesh-image: root.mesh-image; mesh-loaded: root.mesh-loaded;
                         mesh-min: root.mesh-min; mesh-max: root.mesh-max; mesh-range: root.mesh-range;
@@ -663,11 +549,6 @@ export component AtelierWindow inherits Window {
                         stealth-modes: root.stealth-modes;
                         unsaved-changes: root.unsaved-changes;
                         busy: root.state-code == 3 || root.state-code == 4;
-                        lbl-mesh: root.l-mesh; lbl-zoff: root.l-zoff; lbl-pid: root.l-pid; lbl-shaper: root.l-shaper;
-                        lbl-probe-mesh: root.l-probe-mesh; lbl-clear: root.l-clear; lbl-range: root.l-range;
-                        lbl-save-config: root.l-save-config; lbl-unsaved: root.l-unsaved;
-                        lbl-pid-hotend: root.l-pid-hotend; lbl-pid-bed: root.l-pid-bed;
-                        lbl-shaper-auto: root.l-shaper-auto; lbl-shaper-missing: root.l-shaper-missing;
                         back => { root.user-touch(); root.menu-page = -1; }
                         start-bed-mesh => { root.user-touch(); root.start-bed-mesh(); }
                         clear-bed-mesh => { root.user-touch(); root.clear-bed-mesh(); }
@@ -694,17 +575,10 @@ export component AtelierWindow inherits Window {
                         mainsail-url: root.mainsail-url; qr-image: root.qr-image;
                         wifi-networks: root.wifi-networks;
                         brightness-pct: root.brightness-pct; screen-off-min: root.screen-off-min;
-                        sound-enabled: root.sound-enabled; buzzer-supported: root.buzzer-supported; is-ru: root.is-ru;
+                        sound-enabled: root.sound-enabled; buzzer-supported: root.buzzer-supported;
                         macros: root.macros; ram-str: root.ram-str; ram-ratio: root.ram-ratio;
                         cpu-str: root.cpu-str; disk-str: root.disk-str; versions-str: root.versions-str; logs: root.logs;
                         slot-str: root.slot-str; has-fallback-slot: root.has-fallback-slot; has-usb-update: root.has-usb-update;
-                        lbl-wifi: root.l-wifi; lbl-settings: root.l-settings; lbl-macros: root.l-macros; lbl-diag: root.l-diag;
-                        lbl-scan: root.l-scan; lbl-disconnect: root.l-disconnect; lbl-scan-qr: root.l-scan-qr;
-                        lbl-brightness: root.l-brightness; lbl-timeout: root.l-timeout; lbl-sleep-now: root.l-sleep-now;
-                        lbl-sound: root.l-sound; lbl-hw-unsupported: root.l-hw-unsupported;
-                        lbl-lang: root.l-lang; lbl-never: root.l-never; lbl-min: root.l-min;
-                        lbl-restart-klipper: root.l-restart-klipper; lbl-restart-moonraker: root.l-restart-moonraker;
-                        lbl-reboot: root.l-reboot; lbl-all: root.l-all; lbl-errors: root.l-errors; lbl-clear: root.l-clear;
                         back => { root.user-touch(); root.menu-page = -1; }
                         open-log => { root.user-touch(); root.menu-page = 14; }
                         close-log => { root.user-touch(); root.menu-page = 13; }
@@ -734,11 +608,11 @@ export component AtelierWindow inherits Window {
                 background: AtelierTheme.rail;
                 HorizontalLayout {
                     padding-left: 4px; padding-right: 4px;
-                    DockItem { label: root.l-nav-home; icon: @image-url("../../../assets/icons/home.svg"); active: root.active-nav == 0; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 0; } }
-                    DockItem { label: root.l-nav-files; icon: @image-url("../../../assets/icons/files.svg"); active: root.active-nav == 1; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 1; } }
-                    DockItem { label: root.l-nav-control; icon: @image-url("../../../assets/icons/move.svg"); active: root.active-nav == 2; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 2; } }
+                    DockItem { label: AtelierStrings.nav-home; icon: @image-url("../../../assets/icons/home.svg"); active: root.active-nav == 0; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 0; } }
+                    DockItem { label: AtelierStrings.nav-files; icon: @image-url("../../../assets/icons/files.svg"); active: root.active-nav == 1; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 1; } }
+                    DockItem { label: AtelierStrings.nav-control; icon: @image-url("../../../assets/icons/move.svg"); active: root.active-nav == 2; horizontal-stretch: 1; clicked => { root.user-touch(); root.active-nav = 2; } }
                     DockItem {
-                        label: root.is-ru ? "Меню" : "Menu"; icon: @image-url("../../../assets/icons/grid.svg");
+                        label: AtelierStrings.nav-menu; icon: @image-url("../../../assets/icons/grid.svg");
                         active: root.active-nav == 3; horizontal-stretch: 1;
                         // A second tap on the active tab returns to the hub.
                         clicked => { root.user-touch(); if root.active-nav == 3 { root.menu-page = -1; } root.active-nav = 3; }
@@ -764,7 +638,7 @@ export component AtelierWindow inherits Window {
                     }
                 }
                 Text { text: "KOBRA OS"; font-family: AtelierTheme.font-mono; font-size: 12px; font-weight: 700; letter-spacing: 2px; color: AtelierTheme.accent; horizontal-alignment: center; }
-                Text { text: root.l-init-title; font-size: 17px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: AtelierStrings.init-title; font-size: 17px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
                 ProgressBar { height: 8px; value: root.init-progress / 100.0; }
                 Text { text: root.init-stage + " · " + root.init-progress + "%"; font-family: AtelierTheme.font-mono; font-size: 12px; color: AtelierTheme.ink-muted; horizontal-alignment: center; wrap: word-wrap; }
             }
@@ -784,7 +658,7 @@ export component AtelierWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center; horizontal-stretch: 1;
-                        Text { text: root.is-ru ? "Ошибка Klipper" : "Klipper error"; font-size: 18px; font-weight: 700; color: AtelierTheme.ink; }
+                        Text { text: AtelierStrings.klipper-error; font-size: 18px; font-weight: 700; color: AtelierTheme.ink; }
                         Text { text: root.error-code; font-family: AtelierTheme.font-mono; font-size: 12px; font-weight: 700; color: AtelierTheme.crimson-border; overflow: elide; }
                     }
                 }
@@ -796,8 +670,8 @@ export component AtelierWindow inherits Window {
                         message := Text { width: parent.width; text: root.error-message; font-family: AtelierTheme.font-mono; font-size: 13px; color: AtelierTheme.ink; wrap: word-wrap; }
                     }
                 }
-                TactileButton { label: root.l-restart-klipper; icon: @image-url("../../../assets/icons/refresh.svg"); has-icon: true; primary: true; height: 54px; font-size: 16px; clicked => { root.restart-klipper(); } }
-                TactileButton { label: root.l-reboot; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; quiet: true; tint: AtelierTheme.crimson-border; height: 48px; clicked => { root.reboot-soc(); } }
+                TactileButton { label: AtelierStrings.restart-klipper; icon: @image-url("../../../assets/icons/refresh.svg"); has-icon: true; primary: true; height: 54px; font-size: 16px; clicked => { root.restart-klipper(); } }
+                TactileButton { label: AtelierStrings.reboot-soc; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; quiet: true; tint: AtelierTheme.crimson-border; height: 48px; clicked => { root.reboot-soc(); } }
             }
         }
 
@@ -814,11 +688,11 @@ export component AtelierWindow inherits Window {
                         Image { source: @image-url("../../../assets/icons/stop.svg"); width: 44px; height: 44px; colorize: #FFFFFF; }
                     }
                 }
-                Text { text: root.l-estop-title; font-size: 19px; font-weight: 700; color: #FFFFFF; horizontal-alignment: center; wrap: word-wrap; }
-                Text { text: root.l-estop-desc; font-size: 14px; color: #FFD9DD; wrap: word-wrap; horizontal-alignment: center; }
+                Text { text: AtelierStrings.estop-title; font-size: 19px; font-weight: 700; color: #FFFFFF; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: AtelierStrings.estop-desc; font-size: 14px; color: #FFD9DD; wrap: word-wrap; horizontal-alignment: center; }
                 Rectangle { height: 6px; }
-                TactileButton { label: root.l-reboot; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; danger: true; height: 54px; font-size: 16px; clicked => { root.reboot-soc(); } }
-                if root.is-simulator : TactileButton { label: root.l-sim-recovery; quiet: true; height: 44px; clicked => { root.pick-scenario("ready"); } }
+                TactileButton { label: AtelierStrings.reboot-soc; icon: @image-url("../../../assets/icons/power.svg"); has-icon: true; danger: true; height: 54px; font-size: 16px; clicked => { root.reboot-soc(); } }
+                if root.is-simulator : TactileButton { label: AtelierStrings.sim-recovery; quiet: true; height: 44px; clicked => { root.pick-scenario("ready"); } }
             }
         }
 
@@ -835,11 +709,11 @@ export component AtelierWindow inherits Window {
                         Image { source: @image-url("../../../assets/icons/wifi.svg"); width: 34px; height: 34px; colorize: AtelierTheme.amber; }
                     }
                 }
-                Text { text: root.l-offline-title; font-size: 17px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
-                Text { text: root.l-offline-desc + " · " + root.reconnect-sec + "s"; font-family: AtelierTheme.font-mono; font-size: 12px; color: AtelierTheme.ink-muted; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: AtelierStrings.disconnected-title; font-size: 17px; font-weight: 700; color: AtelierTheme.ink; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: AtelierStrings.disconnected-desc + " · " + root.reconnect-sec + "s"; font-family: AtelierTheme.font-mono; font-size: 12px; color: AtelierTheme.ink-muted; horizontal-alignment: center; wrap: word-wrap; }
                 Rectangle { height: 6px; }
-                TactileButton { label: root.l-retry; primary: true; height: 52px; font-size: 15px; clicked => { root.retry-connection(); } }
-                TactileButton { label: root.l-restart-moonraker; quiet: true; height: 46px; clicked => { root.restart-moonraker(); } }
+                TactileButton { label: AtelierStrings.retry; primary: true; height: 52px; font-size: 15px; clicked => { root.retry-connection(); } }
+                TactileButton { label: AtelierStrings.restart-moonraker; quiet: true; height: 46px; clicked => { root.restart-moonraker(); } }
             }
         }
 
@@ -848,24 +722,24 @@ export component AtelierWindow inherits Window {
             open: root.confirm-kind != 0 && root.state-code > 0 && root.state-code < 7;
             danger: root.confirm-kind != 6 && root.confirm-kind != 7;
             break-anywhere: root.confirm-kind == 2;
-            title: root.confirm-kind == 1 ? root.l-confirm-cancel-t
-                : root.confirm-kind == 2 ? root.l-confirm-delete-t
-                : root.confirm-kind == 4 ? (root.is-ru ? "Откатить прошивку?" : "Rollback firmware?")
-                : root.confirm-kind == 5 ? (root.is-ru ? "Загрузить заводскую?" : "Boot stock firmware?")
-                : root.confirm-kind == 6 ? (root.is-ru ? "Обновить с USB?" : "Update from USB?")
-                : root.confirm-kind == 7 ? (root.is-ru ? "Сохранить настройки?" : "Save settings?")
-                : root.l-reboot + "?";
-            body: root.confirm-kind == 1 ? root.l-confirm-cancel-b
+            title: root.confirm-kind == 1 ? AtelierStrings.confirm-cancel-title
+                : root.confirm-kind == 2 ? AtelierStrings.confirm-delete-title
+                : root.confirm-kind == 4 ? AtelierStrings.confirm-rollback-title
+                : root.confirm-kind == 5 ? AtelierStrings.confirm-stock-title
+                : root.confirm-kind == 6 ? AtelierStrings.confirm-update-title
+                : root.confirm-kind == 7 ? AtelierStrings.confirm-save-title
+                : AtelierStrings.reboot-soc + "?";
+            body: root.confirm-kind == 1 ? AtelierStrings.confirm-cancel-body
                 : root.confirm-kind == 2 ? root.pending-delete-name
-                : root.confirm-kind == 4 ? (root.is-ru ? "Переключить на предыдущий слот и перезагрузить." : "Switch to previous A/B slot and reboot.")
-                : root.confirm-kind == 5 ? (root.is-ru ? "Перезагрузить в заводскую прошивку Anycubic (данные сохранятся)." : "Reboot into stock Anycubic firmware (user data preserved).")
-                : root.confirm-kind == 6 ? (root.is-ru ? "Установить пакет с USB в резервный слот и перезагрузить." : "Install USB package into inactive slot and reboot.")
-                : root.confirm-kind == 7 ? (root.is-ru ? "Klipper запишет калибровку в printer.cfg и перезапустится. Это займёт несколько секунд." : "Klipper writes the calibration to printer.cfg and restarts. This takes a few seconds.")
-                : (root.is-ru ? "Плата R528 будет перезапущена." : "The R528 board will restart.");
-            yes-label: root.confirm-kind == 2 ? root.l-delete
-                : root.confirm-kind == 7 ? root.l-save-config
-                : root.confirm-kind == 1 ? (root.is-ru ? "Отменить печать" : "Cancel print") : root.l-yes;
-            no-label: root.l-no;
+                : root.confirm-kind == 4 ? AtelierStrings.confirm-rollback-body
+                : root.confirm-kind == 5 ? AtelierStrings.confirm-stock-body
+                : root.confirm-kind == 6 ? AtelierStrings.confirm-update-body
+                : root.confirm-kind == 7 ? AtelierStrings.confirm-save-body
+                : AtelierStrings.confirm-reboot-body;
+            yes-label: root.confirm-kind == 2 ? AtelierStrings.delete
+                : root.confirm-kind == 7 ? AtelierStrings.save-config
+                : root.confirm-kind == 1 ? AtelierStrings.confirm-cancel-yes : AtelierStrings.confirm-yes;
+            no-label: AtelierStrings.confirm-no;
             confirmed => {
                 if root.confirm-kind == 1 { root.cancel-print(); }
                 else if root.confirm-kind == 2 { root.delete-file(root.pending-delete-id); }
@@ -882,11 +756,10 @@ export component AtelierWindow inherits Window {
         PasswordKeyboardDialog {
             y: 40px; width: 100%; height: parent.height - 40px;
             open: root.wifi-pwd-open && root.state-code > 0 && root.state-code < 7;
-            is-ru: root.is-ru;
             erase(value) => { return root.erase-last(value); }
             activity => { root.user-touch(); }
-            title: root.l-enter-pwd; ssid: root.wifi-pwd-ssid;
-            connect-label: root.l-connect; cancel-label: root.l-cancel;
+            title: AtelierStrings.enter-password; ssid: root.wifi-pwd-ssid;
+            connect-label: AtelierStrings.wifi-connect; cancel-label: AtelierStrings.cancel;
             submit(pwd) => { root.wifi-pwd-open = false; root.connect-wifi(root.wifi-pwd-ssid, pwd); }
             dismissed => { root.wifi-pwd-open = false; }
         }
@@ -908,14 +781,14 @@ export component AtelierWindow inherits Window {
             VerticalLayout {
                 alignment: center; spacing: 8px; padding: 20px;
                 Text { text: root.ext-cur + "°  ·  " + root.bed-cur + "°"; font-family: AtelierTheme.font-mono; font-size: 22px; color: #3C4450; horizontal-alignment: center; }
-                Text { text: root.l-tap-wake; font-size: 12px; color: #4E5866; horizontal-alignment: center; wrap: word-wrap; }
+                Text { text: AtelierStrings.tap-to-wake; font-size: 12px; color: #4E5866; horizontal-alignment: center; wrap: word-wrap; }
             }
         }
 
         SimDrawerOverlay {
             width: 100%; height: 100%;
             open: root.sim-drawer-open;
-            title: root.l-sim-title;
+            title: AtelierStrings.sim-drawer-title;
             usb-mounted: root.usb-mounted;
             accel-supported: root.accel-supported;
             buzzer-supported: root.buzzer-supported;
