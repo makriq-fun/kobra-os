@@ -142,12 +142,15 @@ export component SegmentedPill inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
     in property <length> font-size: 13px;
+    // Disabled pills keep the selection readable but dim it and ignore taps.
+    in property <bool> enabled: true;
     callback clicked();
 
     border-radius: 9px;
-    background: root.active ? AtelierTheme.surface-hi : ta.pressed ? AtelierTheme.surface : transparent;
+    background: root.active ? (root.enabled ? AtelierTheme.surface-hi : AtelierTheme.surface) : ta.pressed ? AtelierTheme.surface : transparent;
 
     ta := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 
@@ -156,7 +159,7 @@ export component SegmentedPill inherits Rectangle {
         font-family: AtelierTheme.font-sans;
         font-size: root.font-size;
         font-weight: root.active ? 700 : 500;
-        color: root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
+        color: !root.enabled ? AtelierTheme.ink-subtle : root.active ? AtelierTheme.ink : AtelierTheme.ink-muted;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;

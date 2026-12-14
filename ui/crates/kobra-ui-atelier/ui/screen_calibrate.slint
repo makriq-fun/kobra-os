@@ -329,20 +329,21 @@ export component AtelierCalibrateScreen inherits Rectangle {
                 SegmentTrack {
                     height: 46px; horizontal-stretch: 1;
                     SegmentedPill {
-                        label: "SpreadCycle"; font-size: 12px; horizontal-stretch: 1; active: !stealth;
+                        label: "SpreadCycle"; font-size: 12px; horizontal-stretch: 1; active: !stealth; enabled: !root.busy && !root.shaper-running;
                         clicked => { if !root.busy && !root.shaper-running && stealth { root.set-stepper-mode(index, false); } }
                     }
                     SegmentedPill {
-                        label: "StealthChop"; font-size: 12px; horizontal-stretch: 1; active: stealth;
+                        label: "StealthChop"; font-size: 12px; horizontal-stretch: 1; active: stealth; enabled: !root.busy && !root.shaper-running;
                         clicked => { if !root.busy && !root.shaper-running && !stealth { root.set-stepper-mode(index, true); } }
                     }
                 }
             }
             if root.stealth-modes.length > 0 : Text {
-                text: root.is-ru ? "SpreadCycle — точнее и мощнее, StealthChop — тише. При переключении моторы отключаются."
+                text: root.busy ? (root.is-ru ? "Во время печати режим драйверов не меняется." : "Driver modes are locked while printing.")
+                    : root.is-ru ? "SpreadCycle — точнее и мощнее, StealthChop — тише. При переключении моторы отключаются."
                     : "SpreadCycle is stronger, StealthChop is quieter. Motors are disabled when switching.";
-                color: AtelierTheme.ink-subtle;
-                font-size: 11px;
+                color: root.busy ? AtelierTheme.amber : AtelierTheme.ink-subtle;
+                font-size: 12px;
                 wrap: word-wrap;
             }
             Rectangle { vertical-stretch: 1; }
