@@ -62,13 +62,16 @@ Stock `dsp0A.bin` ships a Klipper `28f60f7e`-era protocol dictionary inherited f
 
 1. **R528 Hardware Dictionary Corrections:**
    - `CLOCK_FREQ`: rewritten from `180000000` to actual **200,000,000 Hz**.
+   - `RECEIVE_WINDOW`: set to **192 bytes** (omitted in the stock dictionary), capping Klipper's in-flight burst so a transient retransmit cannot trigger a multi-frame NAK cascade on stock `dsp0A.bin` (whose NAK handler dumps both 4 KiB KBUF rings via `printf`, stalling the DSP ~35–45 ms per frame).
    - `enumerations.pin`: rewritten from 16 pins/port (`PA0..PH15`) to **32 pins/port** (`PA0..PG31`, matching R528 GPIO & GPADC numbering `PB13=45`, `PB14=46`).
    - Removed inapplicable STM32 `RESERVE_PINS_crystal` / `RESERVE_PINS_USB`.
 2. **Protocol Translation (`28f60f7e` ↔ `v0.14.0`):**
    - Translates `config` response and `config_stepper` command formats between Klipper `v0.14.0` and the stock DSP firmware without faking unsupported capabilities (`STEPPER_STEP_BOTH_EDGE`, `config_pwm_out`).
 3. **TMC2209 UART Reliability:**
-   - Rewrites `config_tmcuart` `bit_time` to **9000 baud** (`--tmcuart-baud 9000`, default), widening the software UART bit interval 4.4× so all 4 TMC2209 drivers answer reliably without disabling `TMCErrorCheck`.
-4. **Safe `FIRMWARE_RESTART` After Shutdown / `M112`:**
+   - Rewrites `config_tmcuart` `bit_time` to **14400 baud** (`--tmcuart-baud 14400`, default, 2.8× wider bit interval than Klipper's 40 kbaud) and drops `tmcuart_response` replies corrupted by step-IRQ jitter without emitting empty 5-byte frames (which Klipper `serialqueue` would treat as duplicate-ACK NAKs), letting Klipper resend cleanly with `TMCErrorCheck` active.
+4. **Retransmit & Ring Framing Safety:**
+   - Strips Klipper's leading `0x7e` retransmit sync byte before valid frames (working around stock `dsp0A.bin`'s 64-byte frame length overflow bug) and clamps `ArmBuf` writes to complete valid Klipper frames so a frame is never split mid-payload.
+5. **Safe `FIRMWARE_RESTART` After Shutdown / `M112`:**
    - Stock `dsp0A.bin` cannot hot-reset in RAM after entering `shutdown`. When Klipper sends `FIRMWARE_RESTART`, `dsp_bridge` sends DSP emergency stop, cleanly closes RPMsg, and signals `kobra-supervisor` to perform a full SoC reboot so U-Boot reloads a clean DSP state.
 
 For lower-level protocol details, ring buffer layout, and local simulation instructions, see [dsp_bridge/docs/ARCHITECTURE.md](../../dsp_bridge/docs/ARCHITECTURE.md) and [dsp_bridge/docs/KLIPPER_COMPAT.md](../../dsp_bridge/docs/KLIPPER_COMPAT.md).
