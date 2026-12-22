@@ -377,9 +377,24 @@ fn sync_snapshot(ui: &AtelierWindow, snap: &PrinterSnapshot, cache: &mut SyncCac
         }
         ui.set_job_progress(job.progress);
         ui.set_job_pct_str(format!("{:.0}%", job.progress * 100.0).into());
-        ui.set_job_layer_str(format!("{}/{}", job.current_layer, job.total_layers).into());
+        let layer_str = if job.total_layers > 0 {
+            format!("{}/{}", job.current_layer, job.total_layers)
+        } else if job.current_layer > 0 {
+            job.current_layer.to_string()
+        } else {
+            "—".to_string()
+        };
+        ui.set_job_layer_str(layer_str.into());
         ui.set_job_elapsed_str(format_duration_hms(job.elapsed_sec).into());
-        ui.set_job_remaining_str(format_duration_hms(job.remaining_sec).into());
+        let remaining_str = if job.remaining_sec == 0
+            && matches!(snap.state, PrinterState::Printing | PrinterState::Paused)
+            && job.progress < 0.99
+        {
+            "—".to_string()
+        } else {
+            format_duration_hms(job.remaining_sec)
+        };
+        ui.set_job_remaining_str(remaining_str.into());
         ui.set_job_speed_pct(job.speed_factor as i32);
         ui.set_job_flow_pct(job.flow_factor as i32);
     }

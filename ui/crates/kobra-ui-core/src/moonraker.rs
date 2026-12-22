@@ -636,8 +636,35 @@ fn start_if_idle(host: &str, port: u16, filename: &str) {
 
 #[cfg(test)]
 mod job_tests {
-    use super::job_is_idle;
+    use super::{apply_klipper_status, hydrate_active_print_metadata, job_is_idle, PrintTracker};
+    use crate::model::{GcodeFile, PrinterSnapshot, PrinterState, StorageSource, ThumbnailKind};
+    use crate::simulator::SimulatedBackend;
+    use crate::backend::PrinterBackend;
     use serde_json::json;
+
+    fn idle_snapshot() -> PrinterSnapshot {
+        let mut snap = SimulatedBackend::new().snapshot();
+        snap.state = PrinterState::Ready;
+        snap.active_print = None;
+        snap.internal_files = vec![GcodeFile {
+            id: "benchy.gcode".into(),
+            name: "benchy.gcode".into(),
+            source: StorageSource::Internal,
+            size_mb: 2.5,
+            est_time_sec: 1000,
+            filament_g: 12.0,
+            filament_m: 4.0,
+            material: "PETG".into(),
+            layer_height_mm: 0.20,
+            total_layers: 100,
+            nozzle_temp: 235,
+            bed_temp: 75,
+            modified: String::new(),
+            thumbnail: ThumbnailKind::Empty,
+            preview: None,
+        }];
+        snap
+    }
 
     #[test]
     fn require_idle_print_stats_sd_and_pause_state() {
@@ -664,6 +691,130 @@ mod job_tests {
             assert!(!job_is_idle(&status));
             status["pause_resume"]["is_paused"] = json!(false);
         }
+    }
+
+    #[test]
+    fn split_delta_updates_track_progress_layers_and_eta() {
+        let mut snap = idle_snapshot();
+        let mut tracker = PrintTracker::default();
+
+        // Moonraker can deliver filename and state in separate delta updates.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"filename": "benchy.gcode"}
+        }));
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "printing"},
+            "gcode_move": {"speed_factor": 1.2, "extrude_factor": 0.95}
+        }));
+        assert_eq!(snap.state, PrinterState::Printing);
+        let ap = snap.active_print.as_ref().expect("active_print created");
+        assert_eq!(ap.filename, "benchy.gcode");
+        assert_eq!(ap.total_layers, 100);
+        assert_eq!(ap.material, "PETG");
+        assert_eq!(ap.remaining_sec, 1000);
+        assert_eq!(ap.speed_factor, 120);
+        assert_eq!(ap.flow_factor, 95);
+
+        // Subsequent deltas contain only changed fields (no filename or state).
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {
+                "print_duration": 250.0,
+                "info": {"current_layer": 25, "total_layer": 100}
+            },
+            "virtual_sdcard": {"progress": 0.25}
+        }));
+        let ap = snap.active_print.as_ref().unwrap();
+        assert_eq!(ap.elapsed_sec, 250);
+        assert!((ap.progress - 0.25).abs() < 1e-5);
+        assert_eq!(ap.current_layer, 25);
+        assert_eq!(ap.total_layers, 100);
+        assert_eq!(ap.remaining_sec, 750);
+
+        // Pause and resume preserve progress and layers.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "paused"}
+        }));
+        assert_eq!(snap.state, PrinterState::Paused);
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "printing"}
+        }));
+        let ap = snap.active_print.as_ref().unwrap();
+        assert_eq!(ap.elapsed_sec, 250);
+        assert_eq!(ap.current_layer, 25);
+
+        // Completing and reprinting the same file resets counters cleanly.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "complete"}
+        }));
+        assert_eq!(snap.active_print.as_ref().unwrap().remaining_sec, 0);
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "printing", "print_duration": 0.0}
+        }));
+        let ap = snap.active_print.as_ref().unwrap();
+        assert_eq!(ap.filename, "benchy.gcode");
+        assert_eq!(ap.elapsed_sec, 0);
+        assert_eq!(ap.current_layer, 0);
+        assert_eq!(ap.progress, 0.0);
+        assert_eq!(ap.remaining_sec, 1000);
+    }
+
+    #[test]
+    fn z_fallback_tracks_layers_only_during_extrusion_and_skips_zhops() {
+        let mut snap = idle_snapshot();
+        let mut tracker = PrintTracker::default();
+
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "printing", "filename": "benchy.gcode", "filament_used": 0.0},
+            "gcode_move": {"gcode_position": [10.0, 10.0, 10.0, 0.0]}
+        }));
+        // Travel / homing Z=10 before extrusion must not set layer 50.
+        assert_eq!(snap.active_print.as_ref().unwrap().current_layer, 0);
+
+        // First layer extrusion at Z=0.28 -> layer 1.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"filament_used": 12.0},
+            "gcode_move": {"gcode_position": [50.0, 50.0, 0.28, 12.0]}
+        }));
+        assert_eq!(snap.active_print.as_ref().unwrap().current_layer, 1);
+
+        // Z-hop without extrusion must keep layer 1.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "gcode_move": {"gcode_position": [80.0, 80.0, 1.08, 12.0]}
+        }));
+        assert_eq!(snap.active_print.as_ref().unwrap().current_layer, 1);
+
+        // Layer 5 extrusion at Z=1.08 (0.28 + 4*0.20) -> layer 5.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"filament_used": 40.0},
+            "gcode_move": {"gcode_position": [80.0, 80.0, 1.08, 40.0]}
+        }));
+        assert_eq!(snap.active_print.as_ref().unwrap().current_layer, 5);
+    }
+
+    #[test]
+    fn display_status_m73_progress_and_late_metadata_hydration() {
+        let mut snap = idle_snapshot();
+        let file = snap.internal_files.pop().unwrap();
+        let mut tracker = PrintTracker::default();
+
+        // Print starts before file metadata has been refreshed.
+        apply_klipper_status(&mut snap, &mut tracker, &json!({
+            "print_stats": {"state": "printing", "filename": "benchy.gcode", "print_duration": 100.0},
+            "display_status": {"progress": 0.50},
+            "virtual_sdcard": {"progress": 0.40}
+        }));
+        let ap = snap.active_print.as_ref().unwrap();
+        assert!((ap.progress - 0.50).abs() < 1e-5);
+        assert_eq!(ap.remaining_sec, 100);
+        assert_eq!(ap.total_layers, 0);
+
+        // Once Moonraker refreshes internal_files, metadata hydrates total_layers and blends ETA.
+        snap.internal_files.push(file);
+        hydrate_active_print_metadata(&mut snap, &mut tracker);
+        let ap = snap.active_print.as_ref().unwrap();
+        assert_eq!(ap.total_layers, 100);
+        // Blended total at 50%: 0.5 * 1000 + 0.5 * 200 = 600 => remaining 500s.
+        assert_eq!(ap.remaining_sec, 500);
     }
 }
 
@@ -862,7 +1013,112 @@ fn parse_shaper_type(s: &str) -> ShaperType {
     }
 }
 
-fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) {
+#[derive(Default)]
+struct PrintTracker {
+    speed_factor: Option<u16>,
+    flow_factor: Option<u16>,
+    gcode_z_mm: Option<f32>,
+    last_filament_used_mm: f64,
+    has_klipper_current_layer: bool,
+    has_klipper_total_layer: bool,
+    has_display_progress: bool,
+    meta_est_time_sec: u32,
+    meta_layer_height_mm: f32,
+    meta_hydrated_for: String,
+}
+
+impl PrintTracker {
+    fn reset_job(&mut self) {
+        self.last_filament_used_mm = 0.0;
+        self.has_klipper_current_layer = false;
+        self.has_klipper_total_layer = false;
+        self.has_display_progress = false;
+        self.meta_est_time_sec = 0;
+        self.meta_layer_height_mm = 0.0;
+        self.meta_hydrated_for.clear();
+    }
+}
+
+fn estimate_remaining_sec(
+    state: PrinterState,
+    progress: f32,
+    elapsed_sec: u32,
+    slicer_est_sec: u32,
+) -> u32 {
+    if matches!(state, PrinterState::Complete | PrinterState::Cancelled) || progress >= 0.999 {
+        return 0;
+    }
+    if slicer_est_sec > 0 {
+        if progress > 0.02 && elapsed_sec > 5 {
+            let file_total = elapsed_sec as f32 / progress;
+            let slicer_total = slicer_est_sec as f32;
+            let blended_total = slicer_total * (1.0 - progress) + file_total * progress;
+            let rem = blended_total - elapsed_sec as f32;
+            if rem > 0.0 {
+                rem.round() as u32
+            } else {
+                (file_total - elapsed_sec as f32).max(0.0).round() as u32
+            }
+        } else {
+            slicer_est_sec.saturating_sub(elapsed_sec)
+        }
+    } else if progress > 0.02 && elapsed_sec > 5 {
+        let est_total = (elapsed_sec as f32 / progress).round() as u32;
+        est_total.saturating_sub(elapsed_sec)
+    } else {
+        0
+    }
+}
+
+fn estimate_layer_from_z(z_mm: f32, layer_height_mm: f32, total_layers: u32) -> Option<u32> {
+    if z_mm <= 0.01 || layer_height_mm <= 0.01 {
+        return None;
+    }
+    let mut layer = if z_mm <= layer_height_mm * 1.6 {
+        1
+    } else {
+        1 + ((z_mm - layer_height_mm + 0.02) / layer_height_mm)
+            .floor()
+            .max(0.0) as u32
+    };
+    if total_layers > 0 {
+        layer = layer.min(total_layers);
+    }
+    Some(layer)
+}
+
+fn hydrate_active_print_metadata(snap: &mut PrinterSnapshot, tracker: &mut PrintTracker) {
+    let Some(ref mut ap) = snap.active_print else {
+        return;
+    };
+    if ap.filename.is_empty() || tracker.meta_hydrated_for == ap.filename {
+        return;
+    }
+    let Some(file) = snap
+        .internal_files
+        .iter()
+        .find(|f| f.id == ap.filename || f.name == ap.filename)
+    else {
+        return;
+    };
+    tracker.meta_hydrated_for = ap.filename.clone();
+    tracker.meta_est_time_sec = file.est_time_sec;
+    tracker.meta_layer_height_mm = file.layer_height_mm;
+    if !tracker.has_klipper_total_layer && file.total_layers > 0 {
+        ap.total_layers = file.total_layers;
+    }
+    if !file.material.is_empty() {
+        ap.material = file.material.clone();
+    }
+    ap.remaining_sec =
+        estimate_remaining_sec(snap.state, ap.progress, ap.elapsed_sec, tracker.meta_est_time_sec);
+}
+
+fn apply_klipper_status(
+    snap: &mut PrinterSnapshot,
+    tracker: &mut PrintTracker,
+    status: &serde_json::Value,
+) {
     if let Some(ext) = status.get("extruder") {
         if let Some(t) = ext.get("temperature").and_then(|v| v.as_f64()) {
             snap.thermal.extruder_current = t as f32;
@@ -927,18 +1183,27 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
 
     if let Some(gm) = status.get("gcode_move") {
         if let Some(sf) = gm.get("speed_factor").and_then(|v| v.as_f64()) {
+            let pct = (sf * 100.0).round().clamp(1.0, 999.0) as u16;
+            tracker.speed_factor = Some(pct);
             if let Some(ref mut ap) = snap.active_print {
-                ap.speed_factor = (sf * 100.0).round() as u16;
+                ap.speed_factor = pct;
             }
         }
         if let Some(ef) = gm.get("extrude_factor").and_then(|v| v.as_f64()) {
+            let pct = (ef * 100.0).round().clamp(1.0, 999.0) as u16;
+            tracker.flow_factor = Some(pct);
             if let Some(ref mut ap) = snap.active_print {
-                ap.flow_factor = (ef * 100.0).round() as u16;
+                ap.flow_factor = pct;
             }
         }
         if let Some(orig) = gm.get("homing_origin").and_then(|v| v.as_array()) {
             if let Some(z_adj) = orig.get(2).and_then(|v| v.as_f64()) {
                 snap.calibration.z_offset_mm = z_adj as f32;
+            }
+        }
+        if let Some(gpos) = gm.get("gcode_position").and_then(|v| v.as_array()) {
+            if let Some(z) = gpos.get(2).and_then(|v| v.as_f64()) {
+                tracker.gcode_z_mm = Some(z as f32);
             }
         }
     }
@@ -1047,89 +1312,191 @@ fn apply_klipper_status(snap: &mut PrinterSnapshot, status: &serde_json::Value) 
         }
     }
 
+    let mut extruded_now = false;
     if let Some(ps) = status.get("print_stats") {
-        let pstate = ps.get("state").and_then(|v| v.as_str()).unwrap_or("");
-        if !pstate.is_empty() {
-            crate::preview::set_print_active(matches!(pstate, "printing" | "paused"));
+        let pstate = ps.get("state").and_then(|v| v.as_str());
+        if let Some(st) = pstate {
+            crate::preview::set_print_active(matches!(st, "printing" | "paused"));
         }
-        let fname = ps.get("filename").and_then(|v| v.as_str()).unwrap_or("");
-        let elapsed = ps.get("print_duration").and_then(|v| v.as_f64()).unwrap_or(0.0) as u32;
-        let cur_layer = ps
-            .get("info")
+        let fname = ps.get("filename").and_then(|v| v.as_str());
+        let print_duration = ps.get("print_duration").and_then(|v| v.as_f64());
+        let filament_used = ps.get("filament_used").and_then(|v| v.as_f64());
+        let info = ps.get("info");
+        let cur_layer = info
             .and_then(|i| i.get("current_layer"))
             .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-        let tot_layer = ps
-            .get("info")
+            .map(|v| v as u32);
+        let tot_layer = info
             .and_then(|i| i.get("total_layer"))
             .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
+            .map(|v| v as u32);
 
-        if !fname.is_empty() && matches!(pstate, "printing" | "paused" | "complete" | "cancelled") {
-            let ap = snap.active_print.get_or_insert_with(|| ActivePrintState {
-                filename: fname.to_string(),
+        let prev_state = snap.state;
+        if let Some(st) = pstate {
+            if !matches!(
+                snap.state,
+                PrinterState::EmergencyStop | PrinterState::Error | PrinterState::Disconnected
+            ) {
+                match st {
+                    "printing" => snap.state = PrinterState::Printing,
+                    "paused" => snap.state = PrinterState::Paused,
+                    "complete" => snap.state = PrinterState::Complete,
+                    "cancelled" => snap.state = PrinterState::Cancelled,
+                    "error" => {
+                        snap.state = PrinterState::Error;
+                        snap.error_code = "PRINT_ERROR".into();
+                        snap.error_message = ps
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Print failed")
+                            .to_string();
+                    }
+                    "standby" => {
+                        if snap.thermal.extruder_target > 0.0 || snap.thermal.bed_target > 0.0 {
+                            snap.state = PrinterState::Heating;
+                        } else {
+                            snap.state = PrinterState::Ready;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let non_empty_fname = fname.filter(|f| !f.is_empty());
+        let filename_changed = non_empty_fname.is_some_and(|f| {
+            snap.active_print
+                .as_ref()
+                .is_some_and(|ap| !ap.filename.is_empty() && ap.filename != f)
+        });
+        let started_fresh_print = pstate == Some("printing")
+            && !matches!(prev_state, PrinterState::Printing | PrinterState::Paused);
+        let job_state = matches!(
+            pstate,
+            Some("printing" | "paused" | "complete" | "cancelled")
+        ) || matches!(
+            snap.state,
+            PrinterState::Printing
+                | PrinterState::Paused
+                | PrinterState::Complete
+                | PrinterState::Cancelled
+        );
+
+        if pstate == Some("standby") && non_empty_fname.is_none() {
+            snap.active_print = None;
+            tracker.reset_job();
+        } else if filename_changed || started_fresh_print {
+            let kept_name = non_empty_fname
+                .map(|f| f.to_string())
+                .or_else(|| snap.active_print.as_ref().map(|ap| ap.filename.clone()))
+                .unwrap_or_default();
+            tracker.reset_job();
+            snap.active_print = Some(ActivePrintState {
+                filename: kept_name,
                 thumbnail: ThumbnailKind::Empty,
                 progress: 0.0,
                 current_layer: 0,
                 total_layers: 0,
                 elapsed_sec: 0,
                 remaining_sec: 0,
-                speed_factor: 100,
-                flow_factor: 100,
+                speed_factor: tracker.speed_factor.unwrap_or(100),
+                flow_factor: tracker.flow_factor.unwrap_or(100),
                 material: "PLA".into(),
             });
-            ap.filename = fname.to_string();
-            ap.thumbnail = ThumbnailKind::Empty;
-            ap.elapsed_sec = elapsed;
-            if cur_layer > 0 {
-                ap.current_layer = cur_layer;
-            }
-            if tot_layer > 0 {
-                ap.total_layers = tot_layer;
-            }
+        } else if snap.active_print.is_none() && (job_state || non_empty_fname.is_some()) {
+            tracker.reset_job();
+            snap.active_print = Some(ActivePrintState {
+                filename: non_empty_fname.unwrap_or("").to_string(),
+                thumbnail: ThumbnailKind::Empty,
+                progress: 0.0,
+                current_layer: 0,
+                total_layers: 0,
+                elapsed_sec: 0,
+                remaining_sec: 0,
+                speed_factor: tracker.speed_factor.unwrap_or(100),
+                flow_factor: tracker.flow_factor.unwrap_or(100),
+                material: "PLA".into(),
+            });
         }
 
-        if !matches!(
-            snap.state,
-            PrinterState::EmergencyStop | PrinterState::Error | PrinterState::Disconnected
-        ) {
-            match pstate {
-                "printing" => snap.state = PrinterState::Printing,
-                "paused" => snap.state = PrinterState::Paused,
-                "complete" => snap.state = PrinterState::Complete,
-                "cancelled" => snap.state = PrinterState::Cancelled,
-                "error" => {
-                    snap.state = PrinterState::Error;
-                    snap.error_code = "PRINT_ERROR".into();
-                    snap.error_message = ps
-                        .get("message")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Print failed")
-                        .to_string();
+        if let Some(ref mut ap) = snap.active_print {
+            if let Some(f) = non_empty_fname {
+                if ap.filename != f {
+                    ap.filename = f.to_string();
+                    tracker.meta_hydrated_for.clear();
                 }
-                "standby" => {
-                    if snap.thermal.extruder_target > 0.0 || snap.thermal.bed_target > 0.0 {
-                        snap.state = PrinterState::Heating;
-                    } else {
-                        snap.state = PrinterState::Ready;
-                    }
+            }
+            if let Some(dur) = print_duration {
+                ap.elapsed_sec = dur.max(0.0) as u32;
+            }
+            if let Some(tot) = tot_layer {
+                if tot > 0 {
+                    ap.total_layers = tot;
+                    tracker.has_klipper_total_layer = true;
                 }
-                _ => {}
+            }
+            if let Some(cur) = cur_layer {
+                ap.current_layer = cur;
+                tracker.has_klipper_current_layer = true;
+            }
+            if let Some(f) = filament_used {
+                if f > tracker.last_filament_used_mm + 0.05 {
+                    extruded_now = true;
+                }
+                tracker.last_filament_used_mm = f;
+            }
+            if let Some(sf) = tracker.speed_factor {
+                ap.speed_factor = sf;
+            }
+            if let Some(ef) = tracker.flow_factor {
+                ap.flow_factor = ef;
             }
         }
     }
 
-    if let Some(vsd) = status.get("virtual_sdcard") {
-        if let Some(prog) = vsd.get("progress").and_then(|v| v.as_f64()) {
-            let p = (prog as f32).clamp(0.0, 1.0);
-            if let Some(ref mut ap) = snap.active_print {
+    hydrate_active_print_metadata(snap, tracker);
+
+    let ds_progress = status
+        .get("display_status")
+        .and_then(|ds| ds.get("progress"))
+        .and_then(|v| v.as_f64())
+        .map(|p| (p as f32).clamp(0.0, 1.0));
+    let vsd_progress = status
+        .get("virtual_sdcard")
+        .and_then(|vsd| vsd.get("progress"))
+        .and_then(|v| v.as_f64())
+        .map(|p| (p as f32).clamp(0.0, 1.0));
+
+    if let Some(ref mut ap) = snap.active_print {
+        if let Some(p) = ds_progress {
+            ap.progress = p;
+            tracker.has_display_progress = true;
+        } else if let Some(p) = vsd_progress {
+            if !tracker.has_display_progress {
                 ap.progress = p;
-                if p > 0.02 && ap.elapsed_sec > 5 {
-                    let est_total = (ap.elapsed_sec as f32 / p) as u32;
-                    ap.remaining_sec = est_total.saturating_sub(ap.elapsed_sec);
+            }
+        }
+        if snap.state == PrinterState::Complete && ap.progress > 0.0 {
+            ap.progress = 1.0;
+        }
+        if !tracker.has_klipper_current_layer
+            && snap.state == PrinterState::Printing
+            && extruded_now
+        {
+            if let Some(z) = tracker.gcode_z_mm {
+                if let Some(est) =
+                    estimate_layer_from_z(z, tracker.meta_layer_height_mm, ap.total_layers)
+                {
+                    ap.current_layer = est;
                 }
             }
         }
+        ap.remaining_sec = estimate_remaining_sec(
+            snap.state,
+            ap.progress,
+            ap.elapsed_sec,
+            tracker.meta_est_time_sec,
+        );
     }
 
     // Update Ready <-> Heating transition dynamically when not printing/faulted.
@@ -1441,9 +1808,10 @@ fn moonraker_worker(
                     "heater_fan hotend_cooling_fan": ["speed"],
                     "controller_fan board_cooling_fan": ["speed"],
                     "toolhead": ["position", "homed_axes"],
-                    "gcode_move": ["speed_factor", "extrude_factor", "homing_origin"],
+                    "gcode_move": ["speed_factor", "extrude_factor", "homing_origin", "gcode_position"],
                     "print_stats": ["state", "filename", "print_duration", "total_duration", "filament_used", "message", "info"],
                     "virtual_sdcard": ["progress", "is_active"],
+                    "display_status": ["progress"],
                     "bed_mesh": ["profile_name", "probed_matrix", "mesh_matrix"],
                     "configfile": ["save_config_pending", "settings"],
                     "kobra_calibration": ["stage", "results", "error", "modes"]
@@ -1453,12 +1821,15 @@ fn moonraker_worker(
         });
         let _ = ws.send_text(&sub_req.to_string());
 
+        let mut tracker = PrintTracker::default();
+
         // Fetch initial file list & print history.
         let initial_files = fetch_files_and_metadata(&host, port, &paths.data_dir.join("gcodes"), &mut thumb_cache);
         let initial_hist = fetch_history(&host, port);
         if let Ok(mut s) = snap.lock() {
             s.internal_files = initial_files;
             s.history = initial_hist;
+            hydrate_active_print_metadata(&mut s, &mut tracker);
         }
 
         let mut last_ping = Instant::now();
@@ -1526,11 +1897,12 @@ fn moonraker_worker(
                                 "notify_status_update" => {
                                     if let Some(st) = val.get("params").and_then(|p| p.get(0)) {
                                         if let Ok(mut s) = snap.lock() {
-                                            apply_klipper_status(&mut s, st);
+                                            apply_klipper_status(&mut s, &mut tracker, st);
                                         }
                                     }
                                 }
                                 "notify_klippy_ready" => {
+                                    tracker = PrintTracker::default();
                                     if let Ok(mut s) = snap.lock() {
                                         update_klippy_lifecycle(&mut s, "ready", "");
                                         push_log(&mut s, LogLevel::Info, LogSource::Klipper, "Klipper is ready");
@@ -1588,7 +1960,7 @@ fn moonraker_worker(
                         } else if let Some(res) = val.get("result") {
                             if let Some(st) = res.get("status") {
                                 if let Ok(mut s) = snap.lock() {
-                                    apply_klipper_status(&mut s, st);
+                                    apply_klipper_status(&mut s, &mut tracker, st);
                                 }
                             }
                         }
@@ -1609,6 +1981,7 @@ fn moonraker_worker(
                     let fl = fetch_files_and_metadata(&host, port, &paths.data_dir.join("gcodes"), &mut thumb_cache);
                     if let Ok(mut s) = snap.lock() {
                         s.internal_files = fl;
+                        hydrate_active_print_metadata(&mut s, &mut tracker);
                     }
                 }
                 if history_dirty {
