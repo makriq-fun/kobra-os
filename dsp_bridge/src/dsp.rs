@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::error::{Error, Result};
 use crate::ffi::RawFd;
 use crate::kbuf::Kbuf;
-use crate::klipper::{Link, LinkStats};
+use crate::klipper::{framed_prefix_len, Link, LinkStats};
 use crate::ring::{advance_consumer, checked_index, SharedRing, DATA_START};
 use crate::rpmsg::RpmsgEndpoint;
 use crate::share::{ShareInfo, ShareSpace};
@@ -285,7 +285,21 @@ impl DspTransport {
         if dsp_hdr.state == self.config.expect_state {
             self.dsp_read = advance_consumer(self.arm_write, self.dsp_read, dsp_hdr.read);
         }
-        let (n, next_write) = self.arm.write_bytes(self.arm_write, self.dsp_read, data)?;
+        // Stock `dsp0A.bin` (`FUN_32009d58`) rejects any ArmBuf read whose last
+        // byte is not `0x7e` (`MESSAGE_SYNC`). When writing framed Klipper data
+        // into a nearly full ring, clamp to complete frames so we never leave a
+        // truncated frame in ArmBuf.
+        let avail = SharedRing::available_space(self.arm_write, self.dsp_read)?;
+        let to_write = if avail < data.len() {
+            match framed_prefix_len(data, avail) {
+                Some(0) => return Ok(0),
+                Some(n) => &data[..n],
+                None => data,
+            }
+        } else {
+            data
+        };
+        let (n, next_write) = self.arm.write_bytes(self.arm_write, self.dsp_read, to_write)?;
         if n > 0 {
             self.arm_write = next_write;
             self.arm.write_footer(self.arm_read, self.arm_write, 1)?;

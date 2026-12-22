@@ -41,7 +41,7 @@ use std::collections::VecDeque;
 use crate::error::{Error, Result};
 use crate::klipper::{
     check_frame, decode_byte, decode_short, decode_string, decode_uint, encode_frame, encode_uint,
-    MESSAGE_MAX, MESSAGE_MIN, MESSAGE_SEQ_MASK, MESSAGE_TRAILER_SIZE, RESP_IDENTIFY,
+    MESSAGE_MAX, MESSAGE_MIN, MESSAGE_SEQ_MASK, MESSAGE_SYNC, MESSAGE_TRAILER_SIZE, RESP_IDENTIFY,
 };
 
 /// Maximum `step_pulse_ticks` compatible with the DSP's fixed 2 us step pulse
@@ -50,6 +50,18 @@ pub const MAX_DSP_STEP_PULSE_TICKS: u32 = 400;
 
 /// Real R528 DSP timer clock frequency in Hz.
 pub const DSP_CLOCK_FREQ_HZ: u32 = 200_000_000;
+
+/// Advertised Klipper `RECEIVE_WINDOW` for the stock R528 DSP (`dsp0A.bin`).
+///
+/// The stock dictionary omits `RECEIVE_WINDOW`, causing Klipper `serialqueue`
+/// to burst up to `MAX_PENDING_BLOCKS` (12 frames / ~768 bytes) in flight.
+/// Because stock `dsp0A.bin` dumps both full 4 KiB KBUF rings via `printf`
+/// (`FUN_32009818`, ~35-45 ms stall per frame) on every out-of-sequence NAK,
+/// a 12-frame retransmit cascades into `MCU 'mcu' shutdown: Timer too close`.
+/// Capping in-flight data to 192 bytes (standard Klipper serial MCU window,
+/// <= 3 frames) keeps throughput >128 KB/s at 1 ms RTT while preventing large
+/// retransmit cascades and bounding DSP `rx_queue` heap allocations.
+pub const DSP_RECEIVE_WINDOW: u32 = 192;
 
 /// Default TMC2209 bit-bang UART baud rate for R528 DSP (`-O0` firmware).
 ///
@@ -240,6 +252,10 @@ impl ProtocolAdapter {
             "CLOCK_FREQ".to_string(),
             serde_json::json!(DSP_CLOCK_FREQ_HZ),
         );
+        config.insert(
+            "RECEIVE_WINDOW".to_string(),
+            serde_json::json!(DSP_RECEIVE_WINDOW),
+        );
         config.remove("RESERVE_PINS_crystal");
         config.remove("RESERVE_PINS_USB");
 
@@ -299,9 +315,10 @@ impl ProtocolAdapter {
             .map_err(|_| Error::protocol("failed to serialize patched dictionary JSON"))?;
         let patched_zlib = miniz_oxide::deflate::compress_to_vec_zlib(&patched_json, 9);
         crate::log_info!(
-            "protocol: mode={mode:?} patched dictionary ({} JSON -> {} zlib bytes, CLOCK_FREQ=200MHz, PA0..PG31, tmcuart_min_bit_time={}, reset_via_host={})",
+            "protocol: mode={mode:?} patched dictionary ({} JSON -> {} zlib bytes, CLOCK_FREQ=200MHz, RECEIVE_WINDOW={}, PA0..PG31, tmcuart_min_bit_time={}, reset_via_host={})",
             patched_json.len(),
             patched_zlib.len(),
+            DSP_RECEIVE_WINDOW,
             opts.tmcuart_min_bit_time,
             opts.reset_via_host
         );
@@ -366,10 +383,40 @@ impl ProtocolAdapter {
         self.host_buf.extend(incoming);
         let mut events = HostEvents::default();
         while !self.host_buf.is_empty() {
-            match check_frame(self.host_buf.slice()) {
+            let slice = self.host_buf.slice();
+            if slice[0] == MESSAGE_SYNC {
+                // Klipper prepends a leading `0x7e` sync byte on retransmit.
+                // Stock `dsp0A.bin` (`0x32009df0`) folds a leading `0x7e` into
+                // the next frame (`expected = len + 1`), which overflows `64`
+                // on max-size frames, resets `expected = 0`, and triggers an
+                // 8 KiB ring hex-dump (`-ERR length`, ~40 ms DSP stall).
+                // Strip redundant leading `0x7e` bytes whenever a valid Klipper
+                // frame immediately follows them.
+                let syncs = slice.iter().take_while(|&&b| b == MESSAGE_SYNC).count();
+                let rest = &slice[syncs..];
+                if rest.is_empty() {
+                    if syncs > 1 {
+                        self.host_buf.consume(syncs - 1);
+                    }
+                    break;
+                }
+                let header_possible = (MESSAGE_MIN..=MESSAGE_MAX).contains(&(rest[0] as usize))
+                    && (rest.len() < 2 || (rest[1] & !MESSAGE_SEQ_MASK) == crate::klipper::MESSAGE_DEST);
+                if header_possible {
+                    match check_frame(rest) {
+                        0 => break,
+                        n if n > 0 => {
+                            self.host_buf.consume(syncs);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            match check_frame(slice) {
                 0 => break,
                 -1 => {
-                    out.push_back(self.host_buf.slice()[0]);
+                    out.push_back(slice[0]);
                     self.host_buf.consume(1);
                 }
                 n => {
@@ -629,6 +676,18 @@ impl ProtocolAdapter {
         if !modified || MESSAGE_MIN + out_payload.len() > MESSAGE_MAX {
             return None;
         }
+        if out_payload.is_empty() {
+            // Drop the frame completely instead of emitting a 5-byte empty
+            // frame (`len == MESSAGE_MIN`). Klipper's `serialqueue.c` treats
+            // a duplicate 5-byte ACK carrying the current `last_ack_seq` as a
+            // NAK and immediately fast-retransmits all in-flight blocks, which
+            // on stock `dsp0A.bin` triggers 8 KiB ring hex-dumps (~40 ms DSP
+            // stall per frame) and cascades into `Timer too close`. Every
+            // command accepted by `dsp0A.bin` already sends its own real 5-byte
+            // ACK (`0x3200cb28`), so dropping an empty response frame never
+            // loses a sequence acknowledgement.
+            return Some(Vec::new());
+        }
         Some(encode_frame(frame[1] & MESSAGE_SEQ_MASK, &out_payload))
     }
 }
@@ -796,6 +855,7 @@ mod tests {
             miniz_oxide::inflate::decompress_to_vec_zlib(adapter.patched_zlib()).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(v["config"]["CLOCK_FREQ"], 200_000_000);
+        assert_eq!(v["config"]["RECEIVE_WINDOW"], DSP_RECEIVE_WINDOW);
         assert!(v["config"].get("RESERVE_PINS_USB").is_none());
         assert!(v["config"].get("RESERVE_PINS_crystal").is_none());
         assert_eq!(v["enumerations"]["pin"]["PB0"], serde_json::json!([32, 32]));
@@ -1054,16 +1114,22 @@ mod tests {
     }
 
     #[test]
-    fn drops_corrupted_tmcuart_read_reply_but_keeps_ack() {
+    fn drops_corrupted_tmcuart_read_reply_without_fake_nak() {
         let mut adapter =
             ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
         tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
         let mut bad = TMC_REPLY_DRV_STATUS;
         bad[5] ^= 0x10;
 
-        // Only the reply in the frame: forward an empty frame so the sequence ack survives.
+        // Only the reply in the frame: drop the whole frame instead of emitting
+        // a 5-byte empty frame, which Klipper treats as a duplicate-ACK NAK.
         let out = tmcuart_reply(&mut adapter, 4, &bad, false);
-        assert_eq!(out, encode_frame(3, &[]));
+        assert!(out.is_empty());
+        // Real 5-byte DSP ACKs/NAKs still pass through untouched.
+        let mut real_ack_out = VecDeque::new();
+        let real_ack = encode_frame(3, &[]);
+        adapter.process_dsp(&real_ack, &mut real_ack_out);
+        assert_eq!(real_ack_out.into_iter().collect::<Vec<u8>>(), real_ack);
         // Other messages in the same frame are kept.
         let out = tmcuart_reply(&mut adapter, 4, &bad[..0], true);
         let mut clock = Vec::new();
@@ -1077,6 +1143,34 @@ mod tests {
         let out = tmcuart_reply(&mut adapter, 4, &TMC_REPLY_DRV_STATUS, false);
         assert_eq!(check_frame(&out), out.len() as isize);
         assert!(out.len() > MESSAGE_MIN);
+    }
+
+    #[test]
+    fn strips_retransmit_leading_sync_before_valid_frames() {
+        let mut adapter =
+            ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
+        // Max-size 64-byte frame (59-byte payload) that triggers dsp0A.bin's
+        // `expected = len + 1 > 64` bug if preceded by Klipper's retransmit 0x7e.
+        let max_payload = vec![40u8; MESSAGE_MAX - MESSAGE_MIN];
+        let max_frame = encode_frame(6, &max_payload);
+        assert_eq!(max_frame.len(), MESSAGE_MAX);
+
+        let mut retransmit = vec![MESSAGE_SYNC];
+        retransmit.extend_from_slice(&max_frame);
+        let mut out = VecDeque::new();
+        adapter.process_host(&retransmit, &mut out).unwrap();
+        assert_eq!(out.into_iter().collect::<Vec<u8>>(), max_frame);
+
+        // Also handle split delivery (leading 0x7e in one read, frame in next)
+        // and multiple leading 0x7e bytes.
+        let small = encode_frame(7, &[40]);
+        let mut out = VecDeque::new();
+        adapter.process_host(&[MESSAGE_SYNC, MESSAGE_SYNC], &mut out).unwrap();
+        assert!(out.is_empty());
+        adapter.process_host(&small[..3], &mut out).unwrap();
+        assert!(out.is_empty());
+        adapter.process_host(&small[3..], &mut out).unwrap();
+        assert_eq!(out.into_iter().collect::<Vec<u8>>(), small);
     }
 
     #[test]

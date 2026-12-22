@@ -68,6 +68,30 @@ pub fn check_frame(buf: &[u8]) -> isize {
     len as isize
 }
 
+/// If `buf` begins with a complete valid Klipper frame, return the largest byte
+/// prefix `<= max_len` consisting solely of complete Klipper frames (possibly
+/// `0` if even the first frame exceeds `max_len`). Returns `None` if `buf` does
+/// not start with a complete valid Klipper frame.
+pub fn framed_prefix_len(buf: &[u8], max_len: usize) -> Option<usize> {
+    let first = check_frame(buf);
+    if first <= 0 {
+        return None;
+    }
+    let mut pos = 0usize;
+    while pos < buf.len() {
+        let n = check_frame(&buf[pos..]);
+        if n <= 0 {
+            break;
+        }
+        let next = pos + n as usize;
+        if next > max_len {
+            break;
+        }
+        pos = next;
+    }
+    Some(pos)
+}
+
 #[derive(Default)]
 pub struct FrameParser {
     buf: Vec<u8>,
@@ -690,5 +714,27 @@ mod tests {
         client.identify_bounded(250, 5000).unwrap();
         assert_eq!(client.dictionary(), json);
         assert_eq!(client.link().sent_frames, expected_chunks);
+    }
+
+    #[test]
+    fn framed_prefix_len_respects_frame_boundaries_and_interior_sync() {
+        let f1 = encode_frame(1, &[40]);
+        let f2 = encode_frame(2, &[17, MESSAGE_SYNC, 0x22, MESSAGE_SYNC, 0x33]);
+        let mut combined = Vec::new();
+        combined.extend_from_slice(&f1);
+        combined.extend_from_slice(&f2);
+
+        // Full buffer returns both frames.
+        assert_eq!(framed_prefix_len(&combined, combined.len()), Some(combined.len()));
+        // Clamping mid-second-frame (even past interior 0x7e bytes) returns only f1.
+        assert_eq!(framed_prefix_len(&combined, f1.len() + 4), Some(f1.len()));
+        // Clamping smaller than f1 returns Some(0), never a partial frame.
+        assert_eq!(framed_prefix_len(&combined, f1.len() - 1), Some(0));
+        // Partial leading frame returns None.
+        assert_eq!(framed_prefix_len(&f2[..4], 64), None);
+        // Leading non-frame sync byte returns None.
+        let mut with_sync = vec![MESSAGE_SYNC];
+        with_sync.extend_from_slice(&f1);
+        assert_eq!(framed_prefix_len(&with_sync, with_sync.len()), None);
     }
 }

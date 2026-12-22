@@ -131,6 +131,14 @@ impl SharedRing {
         Ok(())
     }
 
+    /// Free payload bytes currently available between `write_idx` and
+    /// `peer_read_idx`, reserving one byte so full and empty remain distinct.
+    pub fn available_space(write_idx: u32, peer_read_idx: u32) -> Result<usize> {
+        let write = checked_index(write_idx)?;
+        let read = checked_index(peer_read_idx)?;
+        Ok(DATA_LEN - distance(write, read) - 1)
+    }
+
     /// Copy as many bytes from `data` as fit in this owner-written page between
     /// `write_idx` and the peer's consumer index `peer_read_idx`, reserving one
     /// byte so full and empty remain distinguishable.  Does not write the footer;
@@ -142,8 +150,7 @@ impl SharedRing {
         data: &[u8],
     ) -> Result<(usize, u32)> {
         let write = checked_index(write_idx)?;
-        let read = checked_index(peer_read_idx)?;
-        let n = data.len().min(DATA_LEN - distance(write, read) - 1);
+        let n = data.len().min(Self::available_space(write, peer_read_idx)?);
         if n == 0 {
             return Ok((0, write));
         }
@@ -396,5 +403,25 @@ mod tests {
         assert_eq!(advance_consumer(w, r1, DATA_END as u32), r1);
         // Catching up to write_idx works.
         assert_eq!(advance_consumer(w, r1, w), w);
+    }
+
+    #[test]
+    fn available_space_matches_empty_full_and_wrapped_ring() {
+        let start = DATA_START as u32;
+        assert_eq!(SharedRing::available_space(start, start).unwrap(), DATA_LEN - 1);
+        assert_eq!(
+            SharedRing::available_space(start + 100, start).unwrap(),
+            DATA_LEN - 101
+        );
+        // Wrapped: write < read with 1 byte left (full).
+        assert_eq!(
+            SharedRing::available_space(start + 9, start + 10).unwrap(),
+            0
+        );
+        // Wrapped across DATA_END: write at DATA_END - 1, read at DATA_START -> full.
+        assert_eq!(
+            SharedRing::available_space((DATA_END - 1) as u32, start).unwrap(),
+            0
+        );
     }
 }

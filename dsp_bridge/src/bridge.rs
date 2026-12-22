@@ -12,7 +12,10 @@ use crate::dsp::{DspConfig, DspTransport};
 use crate::error::{Error, Result};
 use crate::ffi::{self, PollFd, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT};
 use crate::host::HostIo;
-use crate::klipper::{encode_frame, encode_uint, KlipperClient, Link, LinkStats, MESSAGE_SYNC};
+use crate::klipper::{
+    check_frame, encode_frame, encode_uint, framed_prefix_len, KlipperClient, Link, LinkStats,
+    MESSAGE_DEST, MESSAGE_MAX, MESSAGE_MIN, MESSAGE_SEQ_MASK, MESSAGE_SYNC,
+};
 use crate::lock::InstanceLock;
 use crate::proc;
 use crate::protocol::{CompatMode, ProtocolAdapter, ProtocolOptions};
@@ -512,10 +515,28 @@ fn drain_framed(
         return Ok(false);
     }
     let slice = queue.make_contiguous();
-    let flush_len = if let Some(last_sync) = slice.iter().rposition(|&b| b == MESSAGE_SYNC) {
+    let incomplete_frame = (MESSAGE_MIN..=MESSAGE_MAX).contains(&(slice[0] as usize))
+        && (slice.len() < 2 || (slice[1] & !MESSAGE_SEQ_MASK) == MESSAGE_DEST)
+        && check_frame(slice) == 0;
+    let flush_len = if let Some(framed) = framed_prefix_len(slice, slice.len()) {
+        *partial_since = None;
+        framed
+    } else if incomplete_frame {
+        if slice.len() >= MESSAGE_MAX
+            || partial_since
+                .get_or_insert_with(Instant::now)
+                .elapsed()
+                >= partial_flush
+        {
+            *partial_since = None;
+            slice.len()
+        } else {
+            return Ok(false);
+        }
+    } else if let Some(last_sync) = slice.iter().rposition(|&b| b == MESSAGE_SYNC) {
         *partial_since = None;
         last_sync + 1
-    } else if slice.len() >= 64
+    } else if slice.len() >= MESSAGE_MAX
         || partial_since
             .get_or_insert_with(Instant::now)
             .elapsed()
@@ -532,4 +553,49 @@ fn drain_framed(
     }
     queue.drain(..n);
     Ok(n != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_framed_does_not_split_incomplete_frame_containing_sync_byte() {
+        let f1 = encode_frame(1, &[40]);
+        let f2 = encode_frame(2, &[17, MESSAGE_SYNC, 0x01, 0x02, 0x03]);
+        assert!(f2[2..f2.len() - 1].contains(&MESSAGE_SYNC));
+
+        // Queue holds complete f1 + partial f2 cut right after the interior 0x7e.
+        let mut queue = VecDeque::new();
+        queue.extend(&f1);
+        queue.extend(&f2[..5]);
+        let mut partial_since = None;
+        let mut written = Vec::new();
+        assert!(drain_framed(&mut queue, &mut partial_since, Duration::from_millis(50), |b| {
+            written.extend_from_slice(b);
+            Ok(b.len())
+        })
+        .unwrap());
+        assert_eq!(written, f1);
+        assert_eq!(queue.iter().copied().collect::<Vec<_>>(), f2[..5]);
+
+        // Second call must hold the partial f2 instead of flushing at interior 0x7e.
+        written.clear();
+        assert!(!drain_framed(&mut queue, &mut partial_since, Duration::from_millis(50), |b| {
+            written.extend_from_slice(b);
+            Ok(b.len())
+        })
+        .unwrap());
+        assert!(written.is_empty());
+
+        // Completing f2 flushes the whole frame cleanly.
+        queue.extend(&f2[5..]);
+        assert!(drain_framed(&mut queue, &mut partial_since, Duration::from_millis(50), |b| {
+            written.extend_from_slice(b);
+            Ok(b.len())
+        })
+        .unwrap());
+        assert_eq!(written, f2);
+        assert!(queue.is_empty());
+    }
 }
