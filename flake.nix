@@ -367,6 +367,13 @@ print("MOONRAKER_ARMV7_SMOKE_OK", info["software_version"])
             touch "$out"
           '';
 
+          setup-wizard-tests = pkgs.runCommand "setup-wizard-unit-tests" {
+            nativeBuildInputs = [ pkgs.python3 pkgs.git ];
+          } ''
+            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ${./tools} -p 'test_*.py'
+            touch "$out"
+          '';
+
           ui-atelier-smoke =
             let
               u = ui pkgs;

@@ -58,6 +58,16 @@ nix build .#update-package -o result-update
 
 ### 2. First-time installation (from stock 3.1.5)
 
+You can run the minimalist interactive setup wizard (`--dry-run` to preview commands, `--lang en|ru` to choose the language):
+
+```bash
+python3 tools/kobra-setup.py
+```
+
+It verifies the package, guides you through SSH key setup, eMMC backup, USB preparation, launcher provisioning, and trial boot (and can help build `update.bin` for initial root access).
+
+Or follow the manual steps:
+
 1. **Obtain root SSH access** on stock firmware 3.1.5 and back up eMMC partitions:
    - [Initial Root Access Guide](docs/en/root-access.md)
    - [Recovery & eMMC Backup](docs/en/recovery.md)
