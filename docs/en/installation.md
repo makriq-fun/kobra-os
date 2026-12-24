@@ -21,6 +21,26 @@ Supported hardware revision: **Anycubic Kobra 2 Pro**, board **Trigorilla Spe A 
 
 ## 2. First-Time Installation
 
+### Using the interactive setup wizard (recommended)
+
+Run the minimalist setup wizard on your computer (uses Python 3 stdlib only):
+
+```bash
+python3 tools/kobra-setup.py
+# preview commands without making changes:
+python3 tools/kobra-setup.py --dry-run
+```
+
+The wizard displays a live status overview and lets you run the full guided flow or jump to any step:
+- SSH key setup and connection check (`ed25519`, verifies kernel and factory `/rom/app/app` SHA-256, checks that temporary port `2323` is closed);
+- firmware package discovery and SHA-256 verification (`kobra-fw-update.tar.gz`, `installer/`);
+- verified eMMC backup stored outside the Git repository;
+- atomic USB flash drive preparation (`KOBRA_AUTO_UPDATE`, `KOBRA_RECOVERY_STOCK`, or `KOBRA_UNINSTALL`);
+- launcher provisioning (checks Moonraker to refuse running during active/paused prints), `kobra-boot once` trial boot, and confirmed switch to persistent `kobra-boot kobra`;
+- building `update.bin` for initial root access on stock 3.1.5 (safe marker test or bootstrap).
+
+### Manual steps
+
 1. **Prepare a FAT32 USB flash drive:** copy `kobra-fw-update.tar.gz` and `kobra-fw-update.sha256` to the root of the drive and create an empty file named `KOBRA_AUTO_UPDATE`.
 2. **Provision the recoverable Kobra OS launcher** while in stock mode over SSH:
    ```sh
