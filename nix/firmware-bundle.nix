@@ -1,4 +1,4 @@
-{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.1.2" }:
+{ pkgs, dspBridgeArmv7, runtimeArmv7, uiAtelierArmv7 ? null, fwVersion ? "1.1.3" }:
 let
   klipperRev = "c9559fa04ec6b11fb1a9a1610903546319fcf310";
   klipperTag = "v0.14.0";

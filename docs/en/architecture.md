@@ -35,7 +35,7 @@ U-Boot loads `dsp0A` (`bootr`) and Linux `bootA` (`bootm`) on every boot. Kobra 
 |             +---------------+     kobra-supervisor (Rust musl)    |
 |             v                       - /dev/watchdog (16 s)        |
 |      Klipper v0.14.0                - A/B slot confirmation       |
-| (3 patches, nix/klipper-patches)    - Wi-Fi / USB hotplug         |
+| (4 patches, nix/klipper-patches)    - Wi-Fi / USB hotplug         |
 |        |         |                                                |
 |   /dev/pts/N   klipper_mcu (Linux MCU -> LIS2DW12 spidev1.0)      |
 |        |                                                          |
@@ -68,7 +68,7 @@ Stock `dsp0A.bin` ships a Klipper `28f60f7e`-era protocol dictionary inherited f
 2. **Protocol Translation (`28f60f7e` ↔ `v0.14.0`):**
    - Translates `config` response and `config_stepper` command formats between Klipper `v0.14.0` and the stock DSP firmware without faking unsupported capabilities (`STEPPER_STEP_BOTH_EDGE`, `config_pwm_out`).
 3. **TMC2209 UART Reliability:**
-   - Rewrites `config_tmcuart` `bit_time` to **14400 baud** (`--tmcuart-baud 14400`, default, 2.8× wider bit interval than Klipper's 40 kbaud) and drops `tmcuart_response` replies corrupted by step-IRQ jitter without emitting empty 5-byte frames (which Klipper `serialqueue` would treat as duplicate-ACK NAKs), letting Klipper resend cleanly with `TMCErrorCheck` active.
+   - Rewrites `config_tmcuart` `bit_time` to **14400 baud** (`--tmcuart-baud 14400`, default, 2.8× wider bit interval than Klipper's 40 kbaud) and logs telemetry for `tmcuart_response` replies corrupted by step-IRQ jitter while forwarding them unmodified so Klipper retries immediately (~11 ms instead of `RetryAsyncCommand`'s 0.5 s / 5 s timeout loop). Combined with `nix/klipper-patches/0004-tmc-uart-bitbang-retries.patch` (phase-shifted retries in `tmc_uart.py` and transient comm-error tolerance in `TMCErrorCheck`), real driver faults still shut down immediately while transient bit-bang glitches do not abort long prints.
 4. **Retransmit & Ring Framing Safety:**
    - Strips Klipper's leading `0x7e` retransmit sync byte before valid frames (working around stock `dsp0A.bin`'s 64-byte frame length overflow bug) and clamps `ArmBuf` writes to complete valid Klipper frames so a frame is never split mid-payload.
 5. **Safe `FIRMWARE_RESTART` After Shutdown / `M112`:**

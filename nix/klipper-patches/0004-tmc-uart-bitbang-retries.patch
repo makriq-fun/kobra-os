@@ -1,0 +1,97 @@
+Kobra OS: tolerate transient bit-bang TMC2209 UART corruption on stock R528 DSP.
+
+Problem: stock dsp0A.bin is compiled with -O0 and implements TMC2209 UART in
+software timer callbacks sharing the same interrupt queue as stepper pulses.
+On real prints at 14400 baud, ~50% of periodic TMCErrorCheck register reads
+(DRV_STATUS and GSTAT across 4 drivers, 8 reads/s) arrive with corrupted bits.
+Dropping corrupted tmcuart_response frames in dsp_bridge caused Klipper's
+RetryAsyncCommand to wait 0.5 s per retry and fail after 5 s (only 10 attempts)
+with "Timeout on wait for 'tmcuart_response' response", which TMCErrorCheck
+does not retry, aborting prints within minutes. Passing corrupted replies to
+upstream Klipper directly also fails because _do_get_register only retries 5
+times back-to-back without phase shifting, and TMCErrorCheck shuts down on a
+single failed 1-second check cycle. Klipper has no config knob for TMC UART
+retry counts, phase-shifting pauses, or periodic comm-error tolerance, so this
+cannot live in dsp_bridge or an extras module.
+
+Fix:
+1. In tmc_uart.py, retry _do_get_register up to 8 times with short
+   phase-shifting reactor pauses (2/4/6 ms) and set_register up to 10 times
+   with a 4 ms pause. Combined with forwarding tmcuart_response immediately from
+   dsp_bridge (~11 ms/attempt instead of 500 ms), each retry completes rapidly
+   and breaks harmonic phase-lock with stepper interrupts.
+2. In tmc.py (TMCErrorCheck._do_periodic_check), log and tolerate up to 14
+   consecutive failed 1-second check cycles when the failure is strictly a
+   transient UART read error ("Unable to read tmc uart"), resetting the counter
+   on any clean cycle and still shutting down on the 15th consecutive failed
+   cycle (~15+ s / 360+ failed reads). Real driver fault flags (ot, s2g,
+   drv_err, reset, CS_ACTUAL=0) and start_checks() continue to shut down or
+   raise immediately with zero delay.
+
+Status: added after physical print failure on 2026-12-26 (700+ corrupted
+tmcuart_response frames and 5 s timeout shutdown at 5m50s into a PETG print).
+
+Tested by: nix/check-klipper-patches.py
+
+--- a/klippy/extras/tmc_uart.py
++++ b/klippy/extras/tmc_uart.py
+@@ -234,7 +234,10 @@ class MCU_TMC_uart:
+                 'data': 0,
+                 '#receive_time': 0.
+             }
+-        for retry in range(5):
++        reactor = self.printer.get_reactor()
++        for retry in range(8):
++            if retry:
++                reactor.pause(reactor.monotonic() + 0.002 + (retry % 3) * 0.002)
+             val = self.mcu_uart.reg_read(self.instance_id, self.addr, reg)
+             if val['data'] is not None:
+                 return val
+@@ -249,8 +252,11 @@ class MCU_TMC_uart:
+         reg = self.name_to_reg[reg_name]
+         if self.printer.get_start_args().get('debugoutput') is not None:
+             return
++        reactor = self.printer.get_reactor()
+         with self.mutex:
+-            for retry in range(5):
++            for retry in range(10):
++                if retry:
++                    reactor.pause(reactor.monotonic() + 0.004)
+                 ifcnt = self.ifcnt
+                 if ifcnt is None:
+                     self.ifcnt = ifcnt = self._do_get_register("IFCNT")['data']
+--- a/klippy/extras/tmc.py
++++ b/klippy/extras/tmc.py
+@@ -95,6 +95,7 @@ class TMCErrorCheck:
+         self.fields = mcu_tmc.get_fields()
+         self.check_timer = None
+         self.last_drv_status = self.last_drv_fields = None
++        self.comm_error_count = 0
+         # Setup for GSTAT query
+         reg_name = self.fields.lookup_register("drv_err")
+         if reg_name is not None:
+@@ -184,8 +185,16 @@ class TMCErrorCheck:
+             if self.adc_temp_reg is not None:
+                 self._query_temperature()
+         except self.printer.command_error as e:
++            if str(e).startswith("Unable to read tmc uart"):
++                self.comm_error_count += 1
++                if self.comm_error_count < 15:
++                    logging.warning(
++                        "TMC '%s' transient UART read error (%d/15): %s",
++                        self.stepper_name, self.comm_error_count, e)
++                    return self.printer.get_reactor().monotonic() + 1.
+             self.printer.invoke_shutdown(str(e))
+             return self.printer.get_reactor().NEVER
++        self.comm_error_count = 0
+         return eventtime + 1.
+     def stop_checks(self):
+         if self.check_timer is None:
+@@ -196,6 +205,7 @@ class TMCErrorCheck:
+         if self.check_timer is not None:
+             self.stop_checks()
+         cleared_flags = 0
++        self.comm_error_count = 0
+         self._query_register(self.drv_status_reg_info)
+         if self.gstat_reg_info is not None:
+             cleared_flags = self._query_register(self.gstat_reg_info,
