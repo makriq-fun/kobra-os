@@ -33,8 +33,9 @@
 //! unadvertised.
 //!
 //! The adapter also checks TMC UART register reads (`tmcuart_response`) against
-//! the request it saw (`tmcuart_send`). Replies corrupted by the DSP's software
-//! UART are dropped, see [`crate::tmcuart`].
+//! the request it saw (`tmcuart_send`) to count and log replies corrupted by
+//! the DSP's software UART while forwarding them unchanged so Klipper retries
+//! immediately in `tmc_uart.py`; see [`crate::tmcuart`].
 
 use std::collections::VecDeque;
 
@@ -190,7 +191,7 @@ pub struct ProtocolAdapter {
     resp_tmcuart: Option<u32>,
     /// Register of the outstanding TMC read per tmcuart oid.
     tmcuart_pending: [Option<u8>; 256],
-    tmcuart_dropped: u64,
+    tmcuart_corrupted: u64,
     cmd_emergency_stop: Option<u32>,
     cmd_reset: u32,
     resp_config: u32,
@@ -334,7 +335,7 @@ impl ProtocolAdapter {
             cmd_tmcuart_send,
             resp_tmcuart,
             tmcuart_pending: [None; 256],
-            tmcuart_dropped: 0,
+            tmcuart_corrupted: 0,
             cmd_emergency_stop,
             cmd_reset,
             resp_config,
@@ -356,9 +357,9 @@ impl ProtocolAdapter {
         self.cmd_emergency_stop
     }
 
-    /// Corrupted TMC UART read replies dropped since start.
-    pub fn tmcuart_dropped(&self) -> u64 {
-        self.tmcuart_dropped
+    /// Corrupted TMC UART read replies observed since start.
+    pub fn tmcuart_corrupted(&self) -> u64 {
+        self.tmcuart_corrupted
     }
 
     pub fn patched_zlib(&self) -> &[u8] {
@@ -636,20 +637,27 @@ impl ProtocolAdapter {
                 let read = decode_string(payload, &mut pos).ok()?;
                 let slot = &mut self.tmcuart_pending[usize::from(oid)];
                 if let Some(reg) = *slot {
+                    *slot = None;
                     if crate::tmcuart::decode_read_reply(reg, &read).is_none() {
-                        // Klipper resends an unanswered query after 0.5 s and
-                        // fails after 5 s, so a persistent fault still surfaces.
-                        self.tmcuart_dropped += 1;
-                        let n = self.tmcuart_dropped;
-                        if n <= 20 || n.is_multiple_of(100) {
+                        // Forward corrupted replies unchanged instead of dropping
+                        // them: dropping forces Klipper's `RetryAsyncCommand` into
+                        // a 0.5 s/retry, 5 s timeout loop (only 10 attempts, which
+                        // `TMCErrorCheck` does not retry), whereas forwarding lets
+                        // `tmc_uart.py` detect the bad CRC and retry in ~11 ms.
+                        self.tmcuart_corrupted += 1;
+                        let n = self.tmcuart_corrupted;
+                        if n <= 20 {
+                            let hex = format_hex(&read);
                             crate::log_warn!(
-                                "protocol: dropped corrupted tmcuart_response oid={oid} reg={reg:#04x} ({n} total); Klipper will resend"
+                                "protocol: corrupted tmcuart_response oid={oid} reg={reg:#04x} len={} raw={hex} ({n} total)",
+                                read.len()
+                            );
+                        } else if n.is_multiple_of(100) {
+                            crate::log_warn!(
+                                "protocol: corrupted tmcuart_response oid={oid} reg={reg:#04x} ({n} total)"
                             );
                         }
-                        modified = true;
-                        continue;
                     }
-                    *slot = None;
                 }
                 out_payload.extend_from_slice(&payload[msg_start..pos]);
                 continue;
@@ -801,6 +809,16 @@ fn skip_params(data: &[u8], pos: &mut usize, params: &[ParamType]) -> Result<()>
         }
     }
     Ok(())
+}
+
+fn format_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1110,39 +1128,46 @@ mod tests {
         let mut payload = vec![86, 4, 10];
         payload.extend_from_slice(&TMC_REPLY_DRV_STATUS);
         assert_eq!(out, encode_frame(3, &payload));
-        assert_eq!(adapter.tmcuart_dropped(), 0);
+        assert_eq!(adapter.tmcuart_corrupted(), 0);
     }
 
     #[test]
-    fn drops_corrupted_tmcuart_read_reply_without_fake_nak() {
+    fn forwards_corrupted_tmcuart_read_reply_and_counts_it() {
         let mut adapter =
             ProtocolAdapter::from_dictionary(SAMPLE_STOCK_DICT, CompatMode::V14R528).unwrap();
         tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
         let mut bad = TMC_REPLY_DRV_STATUS;
         bad[5] ^= 0x10;
 
-        // Only the reply in the frame: drop the whole frame instead of emitting
-        // a 5-byte empty frame, which Klipper treats as a duplicate-ACK NAK.
+        // Forward corrupted reply unchanged so Klipper sees the bad CRC in ~11 ms
+        // instead of hitting RetryAsyncCommand's 0.5 s / 5 s timeout.
         let out = tmcuart_reply(&mut adapter, 4, &bad, false);
-        assert!(out.is_empty());
+        let mut expected_bad = vec![86, 4, 10];
+        expected_bad.extend_from_slice(&bad);
+        assert_eq!(out, encode_frame(3, &expected_bad));
+
         // Real 5-byte DSP ACKs/NAKs still pass through untouched.
         let mut real_ack_out = VecDeque::new();
         let real_ack = encode_frame(3, &[]);
         adapter.process_dsp(&real_ack, &mut real_ack_out);
         assert_eq!(real_ack_out.into_iter().collect::<Vec<u8>>(), real_ack);
-        // Other messages in the same frame are kept.
-        let out = tmcuart_reply(&mut adapter, 4, &bad[..0], true);
-        let mut clock = Vec::new();
-        encode_uint(71, &mut clock);
-        encode_uint(123_456, &mut clock);
-        assert_eq!(out, encode_frame(3, &clock));
-        assert_eq!(adapter.tmcuart_dropped(), 2);
 
-        // Klipper's resend gets a good reply through.
+        // Multi-message frame with an empty corrupted reply also forwards intact.
+        tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
+        let out = tmcuart_reply(&mut adapter, 4, &[], true);
+        let mut expected_multi = Vec::new();
+        encode_uint(71, &mut expected_multi);
+        encode_uint(123_456, &mut expected_multi);
+        expected_multi.extend_from_slice(&[86, 4, 0]);
+        assert_eq!(out, encode_frame(3, &expected_multi));
+        assert_eq!(adapter.tmcuart_corrupted(), 2);
+
+        // Klipper's immediate retry gets a good reply through without incrementing.
         tmcuart_send(&mut adapter, 4, &TMC_READ_DRV_STATUS, 10);
         let out = tmcuart_reply(&mut adapter, 4, &TMC_REPLY_DRV_STATUS, false);
         assert_eq!(check_frame(&out), out.len() as isize);
         assert!(out.len() > MESSAGE_MIN);
+        assert_eq!(adapter.tmcuart_corrupted(), 2);
     }
 
     #[test]
@@ -1184,7 +1209,7 @@ mod tests {
         // No request seen for this oid: nothing to check against.
         let out = tmcuart_reply(&mut adapter, 5, &[1, 2, 3], false);
         assert_eq!(out, encode_frame(3, &[86, 5, 3, 1, 2, 3]));
-        assert_eq!(adapter.tmcuart_dropped(), 0);
+        assert_eq!(adapter.tmcuart_corrupted(), 0);
     }
 
 }

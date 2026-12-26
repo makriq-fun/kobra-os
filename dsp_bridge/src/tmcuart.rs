@@ -2,8 +2,9 @@
 //!
 //! The R528 DSP samples the shared TMC UART in software. Stepper interrupts
 //! sometimes corrupt a register read. The bridge checks each read reply with
-//! the same rules as Klipper and drops corrupted ones. Klipper then resends
-//! the unanswered query itself, so Klippy stays unmodified.
+//! the same rules as Klipper to count and log corruption telemetry, while
+//! forwarding the reply unmodified so Klipper retries immediately (~11 ms)
+//! instead of hitting `RetryAsyncCommand`'s 0.5 s / 5 s timeout loop.
 
 /// Sync byte Klipper sends in a register read request.
 const REQUEST_SYNC: u8 = 0xf5;
