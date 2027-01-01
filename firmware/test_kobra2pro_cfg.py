@@ -32,6 +32,18 @@ class Kobra2ProConfigTests(unittest.TestCase):
         self.assertGreaterEqual(self.cfg.getfloat("bed_mesh", "fade_start"), 0.5)
         self.assertGreaterEqual(self.cfg.getfloat("bed_mesh", "fade_end"), 5.0)
         self.assertNotIn("fade_target", self.cfg["bed_mesh"])
+        # Default mesh must be autoloaded on startup when present so slicers
+        # without START_PRINT do not print on an uncompensated bed.
+        self.assertIn("delayed_gcode LOAD_DEFAULT_BED_MESH", self.cfg)
+        self.assertGreater(
+            self.cfg.getfloat("delayed_gcode LOAD_DEFAULT_BED_MESH", "initial_duration"),
+            0.0,
+        )
+        autoload_gcode = self.cfg.get(
+            "delayed_gcode LOAD_DEFAULT_BED_MESH", "gcode", raw=True
+        )
+        self.assertIn("'default' in printer.bed_mesh.profiles", autoload_gcode)
+        self.assertIn("BED_MESH_PROFILE LOAD=default", autoload_gcode)
         self.assertEqual(self.cfg.get("lis2dw hotend", "spi_bus"), "spidev1.0")
         self.assertGreaterEqual(self.cfg.getint("lis2dw hotend", "spi_speed"), 4000000)
         self.assertEqual(self.cfg.get("lis2dw bed", "spi_bus"), "spidev0.0")
